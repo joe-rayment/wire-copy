@@ -1149,7 +1149,11 @@ app.whenReady().then(() => {
   const menuTemplate = buildAppMenuTemplate(process.platform)
   Menu.setApplicationMenu(menuTemplate ? Menu.buildFromTemplate(menuTemplate) : null)
 
-  state.win = new BaseWindow({ ...initialBounds(), title: 'Wire Copy', backgroundColor: '#000000' })
+  // App icon (workspace-2o1s3): Linux/Windows take it per window; a mac dev run (plain
+  // `electron .`) takes it on the dock — a packaged mac app gets it from icon.icns instead.
+  const appIcon = path.join(__dirname, 'build', 'icon.png')
+  if (process.platform === 'darwin' && app.dock && !app.isPackaged) app.dock.setIcon(appIcon)
+  state.win = new BaseWindow({ ...initialBounds(), title: 'Wire Copy', backgroundColor: '#000000', icon: appIcon })
 
   const wcSession = session.fromPartition('persist:wirecopy')
   wcSession.setUserAgent(CHROME_UA)

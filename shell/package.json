@@ -38,7 +38,8 @@
       "launcher/**",
       "linktree/**",
       "handle/**",
-      "fonts/**"
+      "fonts/**",
+      "build/icon.png"
     ],
     "extraResources": [
       {
@@ -47,14 +48,17 @@
       }
     ],
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "build"
     },
+    "icon": "build/icon.png",
     "linux": {
       "target": [
         "AppImage",
         "tar.gz"
       ],
       "category": "Network",
+      "icon": "build/icons",
       "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
     },
     "mac": {
@@ -68,6 +72,7 @@
         }
       ],
       "identity": null,
+      "icon": "build/icon.icns",
       "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
     }
   }

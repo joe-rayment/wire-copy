@@ -65,6 +65,11 @@ for d in launcher linktree handle; do
   cp -R "$HERE/$d" "$STAGE/app/"
 done
 cp "$HERE"/fonts/* "$STAGE/app/fonts/"
+# App icon (workspace-2o1s3): electron-builder reads build/ (buildResources) for the
+# package icon, and main.js loads build/icon.png at runtime for the window icon.
+mkdir -p "$STAGE/app/build/icons"
+cp "$HERE"/build/icon.png "$HERE"/build/icon.icns "$STAGE/app/build/"
+cp "$HERE"/build/icons/*.png "$STAGE/app/build/icons/"
 
 echo "build-desktop: installing app runtime deps (node-pty, xterm)..."
 (cd "$STAGE/app" && npm install --omit=dev --no-fund --no-audit >/dev/null)
