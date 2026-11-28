@@ -21,6 +21,12 @@ public partial class BrowserOrchestrator
 {
     private async Task ForceRefreshAsync(string url, RenderOptions options, CancellationToken cancellationToken)
     {
+        // workspace-80vp3: refreshing a document reads its file again; nothing is fetched.
+        if (await TryRefreshDocumentAsync(url, options, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         _preloadService.Pause();
 
         try

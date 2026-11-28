@@ -48,6 +48,15 @@ public class ReadableContent
     /// </summary>
     public bool IsPaywalled { get; private set; }
 
+    /// <summary>
+    /// Indexes into <see cref="Paragraphs"/> that are section headings rather than body
+    /// text (workspace-80vp3: documents keep their headings; web articles have none).
+    /// </summary>
+    public IReadOnlySet<int> HeadingIndexes { get; private set; } = new HashSet<int>();
+
+    /// <summary>True when the paragraph at <paramref name="index"/> is a section heading.</summary>
+    public bool IsHeading(int index) => HeadingIndexes.Contains(index);
+
     private ReadableContent(
         string title,
         string cleanedText,
@@ -91,6 +100,19 @@ public class ReadableContent
             throw new ArgumentException("Paragraphs cannot be empty", nameof(paragraphs));
 
         return new ReadableContent(title, cleanedText, paragraphs, author, publishedDate, isPaywalled);
+    }
+
+    /// <summary>
+    /// Creates readable content whose paragraphs include section headings, at the given
+    /// indexes. Headings are not counted as body words.
+    /// </summary>
+    public static ReadableContent CreateWithHeadings(string title, List<string> paragraphs, IEnumerable<int> headingIndexes)
+    {
+        var headings = new HashSet<int>(headingIndexes ?? Array.Empty<int>());
+        var body = paragraphs?.Where((_, i) => !headings.Contains(i)).ToList() ?? new List<string>();
+        var content = Create(title, string.Join("\n\n", body.Count > 0 ? body : paragraphs ?? new List<string>()), paragraphs!);
+        content.HeadingIndexes = headings;
+        return content;
     }
 
     /// <summary>

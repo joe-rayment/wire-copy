@@ -40,6 +40,11 @@ public sealed class DocumentParser : IDocumentParser
     {
         try
         {
+            if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
+            {
+                return DocumentParseResult.Failed(DocumentParseFailure.Unsupported); // a folder
+            }
+
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
                 return DocumentParseResult.Failed(DocumentParseFailure.NotFound);

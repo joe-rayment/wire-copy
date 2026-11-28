@@ -360,6 +360,13 @@ internal class StatusBarRenderer
             items.Add(StatusItem.Text(StatusChannel.Ambient, StatusStyle.ModeBadge, GetModeLabel(mode)));
         }
 
+        // workspace-80vp3: a dropped document is private. The bar says so for as long as it
+        // is on screen, so there is never a doubt about whether it is being kept.
+        if (mode == ViewMode.Readable && context.CurrentPage?.IsPrivateDocument == true)
+        {
+            items.Add(StatusItem.Text(StatusChannel.Ambient, StatusStyle.ModeBadge, "in memory only"));
+        }
+
         // Reader: "42% \u00b7 ~6 min left" replaces the L12/348 W60 42% trivia.
         if (mode == ViewMode.Readable && readerTotalLines > 0)
         {
@@ -1032,6 +1039,20 @@ internal class StatusBarRenderer
             [
                 [(slowFast, "speed"), (KeyFor(CommandType.ToggleSpeedRead), "stop")],
                 [(KeyFor(CommandType.ToggleSpeedRead), "stop")],
+            ];
+        }
+
+        // workspace-80vp3: a document offers only what works on it — reading. Save, the
+        // live browser and the link list do not exist for a file held in memory.
+        if (mode == ViewMode.Readable && context?.CurrentPage?.IsPrivateDocument == true)
+        {
+            var docWidth = $"{KeyFor(CommandType.DecreaseWidth)}{KeyFor(CommandType.IncreaseWidth)}";
+            var docBack = KeyFor(CommandType.GoBack);
+            return
+            [
+                [(KeyFor(CommandType.ToggleSpeedRead), "speed-read"), (KeyFor(CommandType.Search), "find"), (docWidth, "width"), (KeyFor(CommandType.ForceRefresh), "re-read file"), (docBack, "back")],
+                [(KeyFor(CommandType.ToggleSpeedRead), "speed-read"), (KeyFor(CommandType.Search), "find"), (docBack, "back")],
+                [(KeyFor(CommandType.ToggleSpeedRead), "speed-read"), (docBack, "back")],
             ];
         }
 

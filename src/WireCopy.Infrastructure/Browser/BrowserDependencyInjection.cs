@@ -103,6 +103,7 @@ public static class BrowserDependencyInjection
 
         // Documents dropped on the app (workspace-80vp3): read locally, held in memory only.
         services.AddSingleton<IDocumentParser, DocumentParser>();
+        services.AddSingleton<DocumentShelf>();
 
         // Desktop-shell control channel: live when the single-window shell exports
         // WIRECOPY_SHELL_CHANNEL; NullShellChannel keeps plain-terminal mode zero-cost.

@@ -67,8 +67,14 @@ internal class LineCacheManager
         }
 
         var palette = BuiltInThemes.Get(_themeProvider.CurrentTheme);
-        var headlineLines = BuildHeadlineLines(page.ReadableContent, contentWidth, palette, page.Url);
-        var (contentLines, spans, spanTexts) = WrapAllContentWithSpans(page.ReadableContent, contentWidth);
+
+        // workspace-80vp3: a dropped document has no author, date or site. Its byline says
+        // what it is and — every time it is on screen — that it is held in memory only.
+        var documentByline = page.Document is { } document
+            ? $"{document.Describe()} \u00b7 in memory only \u2014 gone when you quit"
+            : null;
+        var headlineLines = BuildHeadlineLines(page.ReadableContent, contentWidth, palette, page.Url, documentByline);
+        var (contentLines, spans, spanTexts) = WrapAllContentWithSpans(page.ReadableContent, contentWidth, palette);
 
         // Offset paragraph spans by headline line count so they reference absolute indices
         var headlineCount = headlineLines.Count;
@@ -221,7 +227,7 @@ internal class LineCacheManager
     /// matching the launcher tile label style. These lines are prepended to the line cache
     /// so the headline scrolls with the content.
     /// </summary>
-    internal static List<string> BuildHeadlineLines(ReadableContent content, int maxWidth, ThemePalette palette, string? pageUrl = null)
+    internal static List<string> BuildHeadlineLines(ReadableContent content, int maxWidth, ThemePalette palette, string? pageUrl = null, string? bylineOverride = null)
     {
         const string bold = "\x1b[1m";
         const string reset = "\x1b[0m";
@@ -246,12 +252,19 @@ internal class LineCacheManager
         // (workspace-7t0a.6 — domain folds into the byline, no separate row).
         var bylineParts = new List<string>(2);
         var metadata = content.GetMetadataString();
-        if (!string.IsNullOrEmpty(metadata))
+        if (bylineOverride != null)
+        {
+            foreach (var line in UI.Renderers.RenderHelpers.WrapText(bylineOverride, maxWidth - 4))
+            {
+                lines.Add($"  {palette.SecondaryText.AnsiFg}{line}{reset}");
+            }
+        }
+        else if (!string.IsNullOrEmpty(metadata))
         {
             bylineParts.Add(metadata);
         }
 
-        if (!string.IsNullOrEmpty(pageUrl))
+        if (bylineOverride == null && !string.IsNullOrEmpty(pageUrl))
         {
             var domain = UI.Renderers.LauncherRenderer.ExtractDomain(pageUrl);
             if (!string.IsNullOrEmpty(domain))
@@ -318,14 +331,15 @@ internal class LineCacheManager
     /// reader-follow content anchor. Span indices are relative to the returned lines
     /// (not offset by headline).
     /// </summary>
-    internal static (List<string> Lines, List<ParagraphSpan> Spans, List<string> SpanTexts) WrapAllContentWithSpans(ReadableContent content, int maxWidth)
+    internal static (List<string> Lines, List<ParagraphSpan> Spans, List<string> SpanTexts) WrapAllContentWithSpans(ReadableContent content, int maxWidth, ThemePalette? palette = null)
     {
         var allLines = new List<string>();
         var spans = new List<ParagraphSpan>();
         var spanTexts = new List<string>(); // source paragraph text per span, same order
 
-        foreach (var paragraph in content.Paragraphs)
+        for (var index = 0; index < content.Paragraphs.Count; index++)
         {
+            var paragraph = content.Paragraphs[index];
             var wrapped = UI.Renderers.RenderHelpers.WrapText(paragraph, maxWidth - 4);
             if (wrapped.Count == 0)
             {
@@ -333,10 +347,18 @@ internal class LineCacheManager
                 continue;
             }
 
+            // workspace-80vp3: a document's section headings are drawn like the headline,
+            // bold in the title colour, with air above so a long document has landmarks.
+            var heading = palette != null && content.IsHeading(index);
+            if (heading && allLines.Count > 0)
+            {
+                allLines.Add(string.Empty);
+            }
+
             var startLine = allLines.Count;
             foreach (var line in wrapped)
             {
-                allLines.Add($"  {line}");
+                allLines.Add(heading ? $"  \x1b[1m{palette!.HeaderTitleFg.AnsiFg}{line}\x1b[0m" : $"  {line}");
             }
 
             spans.Add(new ParagraphSpan(startLine, allLines.Count - 1));

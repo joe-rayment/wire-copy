@@ -125,17 +125,74 @@ app.userAgentFallback = CHROME_UA
 // Gates isolate their state: a throwaway userData keeps partitions/cookies per run.
 if (process.env.WIRECOPY_SHELL_USERDATA) app.setPath('userData', process.env.WIRECOPY_SHELL_USERDATA)
 
+// ── Documents (workspace-80vp3) ────────────────────────────────────────────────────────
+// A PDF, Word or PowerPoint file handed to the app is read by the TUI where it lies and
+// held in memory only. EVERY way a file can arrive — dropped on the window, named on the
+// command line, sent by a second launch, macOS open-file from the Dock or Finder — ends
+// in openDocuments(), which passes the PATH down the control channel. The shell never
+// copies the file, never logs a path, and never lets a pane navigate to it.
+const documents = { waiting: [], tuiReady: false }
+
+// Files named on a command line: every argument that is an existing regular file. (The
+// app directory `electron shell` is launched with is a directory, flags are not files.)
+function documentsInArgv (argv, cwd) {
+  const found = []
+  for (const arg of (argv || []).slice(1)) {
+    if (typeof arg !== 'string' || !arg || arg.startsWith('-')) continue
+    try {
+      const full = path.resolve(cwd || process.cwd(), arg)
+      if (fs.statSync(full).isFile()) found.push(full)
+    } catch {}
+  }
+  return found
+}
+
+function flushDocuments () {
+  if (!documents.tuiReady || !state.channelServer || !documents.waiting.length) return
+  state.channelServer.broadcast('openDocument', { paths: documents.waiting.splice(0) })
+}
+
+function openDocuments (paths) {
+  const existing = []
+  for (const p of paths || []) {
+    try { if (typeof p === 'string' && p && fs.existsSync(p)) existing.push(path.resolve(p)) } catch {}
+  }
+  if (!existing.length) return
+  if (state.win && !state.win.isDestroyed()) {
+    if (state.win.isMinimized()) state.win.restore()
+    state.win.show()
+    state.win.focus()
+  }
+  // The document opens in the reader: hand the keyboard back to it if the page had it.
+  if (state.termView && state.mode === 'browser') setMode('reader')
+  documents.waiting.push(...existing)
+  flushDocuments()
+}
+
 // One instance only: the TUI owns a shared browser profile + wirecopy.db.
 // app.exit (not quit): quit() is async and pre-ready it can leave the process lingering.
-if (!app.requestSingleInstanceLock()) {
+// A second launch that names files hands them to the running app and leaves.
+if (!app.requestSingleInstanceLock({ documents: documentsInArgv(process.argv, process.cwd()) })) {
   app.exit(0)
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_e, _argv, _cwd, extra) => {
     if (state.win && !state.win.isDestroyed()) {
       if (state.win.isMinimized()) state.win.restore()
       state.win.focus()
     }
+    if (extra && Array.isArray(extra.documents)) openDocuments(extra.documents)
   })
+  // macOS: a file dropped on the Dock or Finder icon, or opened with the app. Registered
+  // before 'ready' because the launching file arrives during start-up.
+  app.on('open-file', (e, file) => {
+    e.preventDefault()
+    openDocuments([file])
+    // Keep the system's recent-documents list for this app empty: a private document
+    // leaves no trace of having been opened here.
+    try { app.clearRecentDocuments() } catch {}
+  })
+  // Files named at launch wait here until the TUI says hello (the window does not exist yet).
+  documents.waiting.push(...documentsInArgv(process.argv, process.cwd()))
 }
 
 const state = {
@@ -1376,7 +1433,12 @@ app.whenReady().then(() => {
     socketPath,
     log: msg => console.error('[shell] ' + msg),
     handlers: {
-      hello: () => ({ cdpEndpoint: `http://127.0.0.1:${CDP_PORT}`, caps: { pickPath: true } }),
+      hello: () => {
+        // The TUI is listening: hand over any document that arrived while it was starting.
+        documents.tuiReady = true
+        setImmediate(flushDocuments)
+        return { cdpEndpoint: `http://127.0.0.1:${CDP_PORT}`, caps: { pickPath: true, documents: true } }
+      },
       pickPath: p => pickPath(p || {}),
       setPane: p => { setPaneVisible(!!p.visible); return { visible: state.revealed } },
       // Deterministic settle signal (workspace-tj1z.3): the TUI rendered a frame at
@@ -1549,6 +1611,13 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.on('pty:input', (_e, d) => { if (state.ptyProc) state.ptyProc.write(d) })
+  // workspace-80vp3: files dropped on one of the app's OWN panes. A web page in the live
+  // pane has no bridge to this and could not name a local file if it did.
+  ipcMain.on('doc:open', (e, paths) => {
+    const own = [state.termView, state.launcherView, state.linkView]
+      .some(v => v && !v.webContents.isDestroyed() && v.webContents === e.sender)
+    if (own && Array.isArray(paths)) openDocuments(paths)
+  })
   ipcMain.on('clip:write', (_e, t) => { if (typeof t === 'string') clipboard.writeText(t) })
   ipcMain.on('term:resize', (_e, dims) => {
     state.ptyDims = dims

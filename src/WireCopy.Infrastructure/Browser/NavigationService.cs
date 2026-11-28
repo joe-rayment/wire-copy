@@ -156,7 +156,7 @@ public class NavigationService : INavigationService
         {
             _backHistory.Push(SnapshotCurrent(_currentPage));
             _logger.LogDebug("Pushed {Title} to back history (count: {Count})",
-                _currentPage.Metadata.Title,
+                _currentPage.LogName,
                 _backHistory.Count);
         }
 
@@ -177,7 +177,7 @@ public class NavigationService : INavigationService
         ClearSearchState();
 
         _logger.LogInformation("Navigated to: {Title} ({Url})",
-            page.Metadata.Title,
+            page.LogName,
             page.Url);
     }
 
@@ -191,7 +191,7 @@ public class NavigationService : INavigationService
         _currentPage = page;
 
         _logger.LogInformation("Replaced current page: {Title} ({Url})",
-            page.Metadata.Title,
+            page.LogName,
             page.Url);
     }
 
@@ -219,7 +219,7 @@ public class NavigationService : INavigationService
         _currentViewMode = entry.ViewMode;
 
         _logger.LogInformation("Navigated back to: {Title} (view: {ViewMode})",
-            _currentPage.Metadata.Title,
+            _currentPage.LogName,
             _currentViewMode);
 
         return _currentPage;
@@ -247,7 +247,7 @@ public class NavigationService : INavigationService
         _currentViewMode = entry.ViewMode;
 
         _logger.LogInformation("Navigated forward to: {Title} (view: {ViewMode})",
-            _currentPage.Metadata.Title,
+            _currentPage.LogName,
             _currentViewMode);
 
         return _currentPage;

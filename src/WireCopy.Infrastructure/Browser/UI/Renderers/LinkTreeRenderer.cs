@@ -57,14 +57,14 @@ internal class LinkTreeRenderer
         _themeProvider = themeProvider;
     }
 
-    public void RenderHeader(PageMetadata metadata, string url, RenderOptions options, int linkCount = 0, int sectionCount = 0)
+    public void RenderHeader(PageMetadata metadata, string url, RenderOptions options, int linkCount = 0, int sectionCount = 0, string? subtitleOverride = null)
     {
         var width = Math.Max(1, options.TerminalWidth - 2);
         var p = BuiltInThemes.Get(_themeProvider.CurrentTheme);
 
         var title = RenderHelpers.TruncateText(metadata.Title ?? "Untitled", Math.Max(1, width / 2));
         var subtitle = RenderHelpers.TruncateText(
-            BuildHeaderSubtitle(metadata, url, linkCount, sectionCount),
+            subtitleOverride ?? BuildHeaderSubtitle(metadata, url, linkCount, sectionCount),
             Math.Max(1, width - 6));
 
         var borderColor = p.GetDimFg().AnsiFg;

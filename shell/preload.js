@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('wc', {
   ready: dims => ipcRenderer.send('term:ready', dims),
   input: d => ipcRenderer.send('pty:input', d),
   copyText: t => ipcRenderer.send('clip:write', String(t)),
+  // workspace-80vp3: hand files to the reader as private documents (paths only).
+  openDocuments: paths => ipcRenderer.send('doc:open', paths),
   resize: dims => ipcRenderer.send('term:resize', dims),
   // dev/gate hooks
   reveal: on => ipcRenderer.send('wcdev:reveal', on),

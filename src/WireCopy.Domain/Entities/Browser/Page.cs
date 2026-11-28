@@ -73,6 +73,25 @@ public class Page
     /// </summary>
     public bool IsSkeleton { get; private set; }
 
+    /// <summary>
+    /// Set when this page is a document the user dropped on the app (workspace-80vp3),
+    /// held in memory only. See <see cref="IsPrivateDocument"/>.
+    /// </summary>
+    public DocumentInfo? Document { get; private set; }
+
+    /// <summary>
+    /// True for a dropped document. Such a page is PRIVATE: it must never be cached,
+    /// saved, logged by title or text, narrated, sent to a model or shown to the live
+    /// browser. Every place that stores or sends a page checks this.
+    /// </summary>
+    public bool IsPrivateDocument => Document != null;
+
+    /// <summary>
+    /// What to call this page in a log line: its title, or — for a private document —
+    /// nothing that identifies it.
+    /// </summary>
+    public string LogName => IsPrivateDocument ? "[private document]" : Metadata.Title;
+
     private Page(string url, string rawHtml, PageMetadata metadata)
     {
         Id = Guid.NewGuid();
@@ -94,6 +113,22 @@ public class Page
             throw new ArgumentNullException(nameof(metadata));
 
         return new Page(url, rawHtml ?? string.Empty, metadata);
+    }
+
+    /// <summary>
+    /// Creates the in-memory page for a dropped document: an article with readable
+    /// content, no HTML and no links, marked private.
+    /// </summary>
+    public static Page CreateDocument(string url, DocumentInfo document, ReadableContent content)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(content);
+
+        var page = Create(url, string.Empty, new PageMetadata { Title = content.Title });
+        page.Document = document;
+        page.ReadableContent = content;
+        page.Classification = PageClassification.Article;
+        return page;
     }
 
     /// <summary>

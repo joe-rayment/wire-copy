@@ -290,9 +290,10 @@ internal static class NavigationCommandHandler
             ctx.LineCacheManager.InvalidateLineCache();
             await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
         }
-        else if (viewMode == ViewMode.Readable)
+        else if (viewMode == ViewMode.Readable && ctx.NavigationService.CurrentPage?.IsPrivateDocument != true)
         {
-            // Readable view with no history — fall back to link view of same page
+            // Readable view with no history — fall back to link view of same page.
+            // (A dropped document has no link view: it falls through to the launcher.)
             ctx.NavigationService.SetViewMode(ViewMode.Hierarchical);
             ctx.LineCacheManager.InvalidateLineCache();
             await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);

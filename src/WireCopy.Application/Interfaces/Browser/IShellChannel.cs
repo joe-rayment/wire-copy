@@ -15,6 +15,25 @@ public interface IShellChannel
     /// <summary>Raised when the shell switches input mode ("reader" or "browser").</summary>
     event Action<string>? ModeChanged;
 
+    /// <summary>
+    /// Raised when the shell hands over files to read as documents (workspace-80vp3): a file
+    /// dropped on the window or the app icon, or passed on the command line. The paths wait
+    /// in the channel until <see cref="TryTakeDocument"/> takes them, so one that arrives
+    /// before anyone is listening is not lost.
+    /// </summary>
+    event Action? DocumentsWaiting
+    {
+        add { }
+        remove { }
+    }
+
+    /// <summary>Takes the next waiting document path, oldest first. False when none waits.</summary>
+    bool TryTakeDocument(out string path)
+    {
+        path = string.Empty;
+        return false;
+    }
+
     /// <summary>True when a live shell connection exists (running under the desktop shell).</summary>
     bool IsConnected { get; }
 

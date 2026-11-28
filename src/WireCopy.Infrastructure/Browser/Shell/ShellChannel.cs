@@ -30,6 +30,7 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement?>> _pending = new();
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly ConcurrentQueue<string> _documents = new();
     private readonly object _endpointGate = new();
     private Task<string?>? _endpointTask;
     private long _nextId;
@@ -45,6 +46,9 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
 
     /// <inheritdoc />
     public event Action<string>? ModeChanged;
+
+    /// <inheritdoc />
+    public event Action? DocumentsWaiting;
 
     /// <inheritdoc />
     public bool IsConnected => !_dead;
@@ -75,6 +79,19 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
             logger.LogWarning(ex, "Shell channel socket {Path} unreachable; continuing without a shell", socketPath);
             return null;
         }
+    }
+
+    /// <inheritdoc />
+    public bool TryTakeDocument(out string path)
+    {
+        if (_documents.TryDequeue(out var next))
+        {
+            path = next;
+            return true;
+        }
+
+        path = string.Empty;
+        return false;
     }
 
     /// <inheritdoc />
@@ -295,12 +312,30 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
             return;
         }
 
-        if (msg.TryGetProperty("event", out var evEl) && evEl.GetString() == "mode"
-            && msg.TryGetProperty("params", out var p)
-            && p.TryGetProperty("mode", out var modeEl)
-            && modeEl.GetString() is { } mode)
+        if (!msg.TryGetProperty("event", out var evEl) || !msg.TryGetProperty("params", out var p))
+        {
+            return;
+        }
+
+        var name = evEl.GetString();
+        if (name == "mode" && p.TryGetProperty("mode", out var modeEl) && modeEl.GetString() is { } mode)
         {
             ModeChanged?.Invoke(mode);
+        }
+        else if (name == "openDocument" && p.TryGetProperty("paths", out var paths) && paths.ValueKind == JsonValueKind.Array)
+        {
+            // workspace-80vp3: files to read as documents. Never logged: a path can be sensitive.
+            var any = false;
+            foreach (var path in paths.EnumerateArray().Select(e => e.GetString()).Where(e => !string.IsNullOrEmpty(e)))
+            {
+                _documents.Enqueue(path!);
+                any = true;
+            }
+
+            if (any)
+            {
+                DocumentsWaiting?.Invoke();
+            }
         }
     }
 

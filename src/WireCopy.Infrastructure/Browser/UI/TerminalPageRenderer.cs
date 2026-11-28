@@ -243,10 +243,14 @@ public class TerminalPageRenderer : IPageRenderer
 
         // Title bar matching LinkView format: "Title                              domain"
         var titleText = page.ReadableContent?.Title ?? page.Metadata?.Title ?? "Untitled";
+
+        // workspace-80vp3: where a web page shows its site, a dropped document shows the
+        // file it came from and that it is not being kept.
         _linkTreeRenderer.RenderHeader(
             page.Metadata ?? new Domain.ValueObjects.Browser.PageMetadata { Title = titleText },
             page.Url,
-            options);
+            options,
+            subtitleOverride: page.Document is { } document ? $"{document.FileName} \u00b7 private document, not saved" : null);
 
         if (page.ReadableContent == null)
         {

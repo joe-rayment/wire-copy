@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using WireCopy.Application.DTOs.Browser;
 using WireCopy.Application.Interfaces;
 using WireCopy.Application.Interfaces.Browser;
+using WireCopy.Application.Interfaces.Documents;
 using WireCopy.Application.Interfaces.Podcast;
 using WireCopy.Domain.Entities.Browser;
 using WireCopy.Domain.Entities.Collections;
@@ -15,6 +16,7 @@ using WireCopy.Domain.ValueObjects.Browser;
 using WireCopy.Infrastructure.Browser.CommandHandlers;
 using WireCopy.Infrastructure.Browser.Themes;
 using WireCopy.Infrastructure.Browser.UI;
+using WireCopy.Infrastructure.Documents;
 
 namespace WireCopy.Infrastructure.Browser;
 
@@ -160,7 +162,9 @@ public partial class BrowserOrchestrator : IBrowserService
         PageLoadPipeline pipeline,
         ILayoutVariantProvider layoutVariantProvider,
         DockSpotlight dockSpotlight,
-        IShellChannel? shellChannel = null)
+        IShellChannel? shellChannel = null,
+        IDocumentParser? documentParser = null,
+        DocumentShelf? documentShelf = null)
     {
         _pageLoader = pageLoader;
         _treeBuilder = treeBuilder;
@@ -183,6 +187,13 @@ public partial class BrowserOrchestrator : IBrowserService
         _themeProvider = themeProvider;
         _dockSpotlight = dockSpotlight;
         _shellChannel = shellChannel;
+        _documentParser = documentParser;
+        _documentShelf = documentShelf ?? new DocumentShelf();
+        if (_shellChannel != null)
+        {
+            _shellChannel.DocumentsWaiting += OnDocumentsWaiting;
+        }
+
         _dockSpotlight.StatusMessageSink = message => _navigationService.SetStatusMessage(message);
 
         // workspace-mctt: the user navigated the lens themselves — offer to read it
@@ -561,6 +572,13 @@ public partial class BrowserOrchestrator : IBrowserService
                 // Re-read terminal dimensions on every iteration to handle resize
                 options = GetCurrentRenderOptions();
 
+                // workspace-80vp3: a document dropped on the app (window, icon, ./run <file>)
+                // opens here, where no modal screen owns the terminal.
+                if (await OpenWaitingDocumentsAsync(options, cancellationToken).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
                 // workspace-vkhr Phase D acceptance: if a detached podcast
                 // generation has finished while the user is on a regular view,
                 // pop the completion / error screen automatically. We can only
@@ -581,7 +599,7 @@ public partial class BrowserOrchestrator : IBrowserService
                 pendingInput ??= RoutineEditorHandler.TakeParked(_commandContext) ?? _inputHandler.WaitForInputAsync(cancellationToken);
 
                 // Build the race: input, timer, and optionally background load + speed read + quality retry
-                var raceTasks = new List<Task> { pendingInput, Task.Delay(500, cancellationToken) };
+                var raceTasks = new List<Task> { pendingInput, Task.Delay(500, cancellationToken), _documentSignal.Task };
                 if (_backgroundPageLoad != null)
                 {
                     raceTasks.Add(_backgroundPageLoad);
@@ -912,6 +930,12 @@ public partial class BrowserOrchestrator : IBrowserService
 
     private async Task NavigateToAsync(string url, RenderOptions options, CancellationToken cancellationToken)
     {
+        // workspace-80vp3: a document lives on the shelf, in memory — never fetched, never cached.
+        if (await TryShowDocumentUrlAsync(url, options, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         // Cancel any existing background load and quality retry
         CancelBackgroundLoad();
         _qualityRetryTask = null;

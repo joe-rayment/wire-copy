@@ -151,6 +151,14 @@ public sealed class DockSpotlight : IDisposable, IAsyncDisposable
             return null;
         }
 
+        // workspace-80vp3: a dropped document is private. The live browser must never be
+        // sent its address, and the paragraph under the reader's cursor must never be
+        // handed to a web page to scroll to. No target: the pane parks.
+        if (page.IsPrivateDocument)
+        {
+            return null;
+        }
+
         // Reader view: the whole article IS the content, so there is no anchor to
         // highlight — just keep the live page on the url the terminal is reading. This is
         // the lens-coupling case main's link-tree spotlight didn't cover: cache hits and
