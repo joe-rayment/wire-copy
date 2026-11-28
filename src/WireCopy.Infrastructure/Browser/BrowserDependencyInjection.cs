@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WireCopy.Application.Interfaces;
 using WireCopy.Application.Interfaces.Browser;
+using WireCopy.Application.Interfaces.Documents;
 using WireCopy.Infrastructure.Browser.Cache;
 using WireCopy.Infrastructure.Browser.CommandHandlers;
 using WireCopy.Infrastructure.Browser.Shell;
@@ -17,6 +18,7 @@ using WireCopy.Infrastructure.Browser.Themes;
 using WireCopy.Infrastructure.Browser.UI;
 using WireCopy.Infrastructure.Configuration;
 using WireCopy.Infrastructure.Configuration.Validation;
+using WireCopy.Infrastructure.Documents;
 using WireCopy.Infrastructure.Security;
 using WireCopy.Infrastructure.Storage;
 
@@ -98,6 +100,9 @@ public static class BrowserDependencyInjection
                     CookieContainer = container
                 };
             });
+
+        // Documents dropped on the app (workspace-80vp3): read locally, held in memory only.
+        services.AddSingleton<IDocumentParser, DocumentParser>();
 
         // Desktop-shell control channel: live when the single-window shell exports
         // WIRECOPY_SHELL_CHANNEL; NullShellChannel keeps plain-terminal mode zero-cost.

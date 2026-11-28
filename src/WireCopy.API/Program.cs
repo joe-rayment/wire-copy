@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using WireCopy.Application.DTOs.Documents;
 using WireCopy.Application.Interfaces;
 using WireCopy.Application.Interfaces.Browser;
 using WireCopy.Infrastructure.Bookmarks;
@@ -15,6 +16,7 @@ using WireCopy.Infrastructure.Browser;
 using WireCopy.Infrastructure.BrowserExtension;
 using WireCopy.Infrastructure.Collections;
 using WireCopy.Infrastructure.Configuration;
+using WireCopy.Infrastructure.Documents;
 using WireCopy.Infrastructure.Podcast;
 using WireCopy.Infrastructure.Scheduling;
 using WireCopy.Persistence;
@@ -99,6 +101,13 @@ public class Program
         if (args.Length >= 1 && args[0].Equals("run-recipe", StringComparison.OrdinalIgnoreCase))
         {
             return await RunRecipeAsync(args);
+        }
+
+        // workspace-80vp3: print a document's text as the reader would show it — one flow,
+        // page furniture stripped. stdout only; nothing is written anywhere and no network is used.
+        if (args.Length >= 1 && args[0].Equals("parse-document", StringComparison.OrdinalIgnoreCase))
+        {
+            return RunParseDocument(args);
         }
 
         // Single arg that looks like a URL: shortcut for browse <url>
@@ -291,6 +300,33 @@ public class Program
         {
             return Array.Empty<object>();
         }
+    }
+
+    private static int RunParseDocument(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("usage: parse-document <file.pdf|file.docx|file.pptx>");
+            return 2;
+        }
+
+        var result = new DocumentParser().Parse(args[1], CancellationToken.None);
+        if (result.Document is not { } document)
+        {
+            Console.Error.WriteLine($"parse-document: {result.Failure}");
+            return 1;
+        }
+
+        Console.WriteLine($"TITLE: {document.Title}");
+        Console.WriteLine($"KIND: {document.Kind}  PAGES: {document.PageCount}  BLOCKS: {document.Blocks.Count}");
+        Console.WriteLine();
+        foreach (var block in document.Blocks)
+        {
+            Console.WriteLine(block.Kind == DocumentBlockKind.Heading ? "# " + block.Text : block.Text);
+            Console.WriteLine();
+        }
+
+        return 0;
     }
 
     private static async Task<int> RunResolveSectionAsync(string[] args)
