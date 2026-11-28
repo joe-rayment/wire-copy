@@ -199,7 +199,8 @@ public partial class BrowserOrchestrator
         }
         else if (opened > 1)
         {
-            _navigationService.SetStatusMessage($"{opened} documents open · in memory only", TimeSpan.FromSeconds(8));
+            var key = UI.KeyRegistry.KeyFor(CommandType.OpenDocuments);
+            _navigationService.SetStatusMessage($"{opened} documents open · in memory only · {key} lists them", TimeSpan.FromSeconds(8));
         }
 
         await RenderCurrentPageAsync(options, cancellationToken).ConfigureAwait(false);
@@ -224,6 +225,66 @@ public partial class BrowserOrchestrator
         _navigationService.NavigateTo(page);
         _navigationService.SetViewMode(ViewMode.Readable);
         _navigationService.SetCacheInfo(false, null);
+        _lineCacheManager.InvalidateLineCache();
+    }
+
+    /// <summary>
+    /// The Documents screen: the documents open this session. Enter reads one, x forgets one.
+    /// </summary>
+    private async Task OpenDocumentsScreenAsync(RenderOptions options, CancellationToken cancellationToken)
+    {
+        if (_documentShelf.Count == 0)
+        {
+            _navigationService.SetStatusMessage(
+                "No documents open \u2014 drop a PDF, Word or PowerPoint file on the window to read it privately",
+                TimeSpan.FromSeconds(6));
+            await RenderCurrentPageAsync(options, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var (outcome, page) = await CommandHandlers.DocumentsScreenHandler
+            .OpenAsync(_commandContext, _documentShelf, ForgetDocument, _documentSignal.Task, cancellationToken)
+            .ConfigureAwait(false);
+        Console.Write("\x1b[2J\x1b[H");
+        if (outcome == CommandHandlers.DocumentsScreenHandler.Outcome.Open && page != null)
+        {
+            if (_navigationService.CurrentPage?.Url != page.Url || _navigationService.CurrentContext.ViewMode != ViewMode.Readable)
+            {
+                ShowDocument(page);
+            }
+        }
+        else if (outcome == CommandHandlers.DocumentsScreenHandler.Outcome.Empty)
+        {
+            _navigationService.SetStatusMessage("No documents open \u2014 nothing is kept", TimeSpan.FromSeconds(5));
+        }
+
+        _lineCacheManager.InvalidateLineCache();
+        await RenderCurrentPageAsync(GetCurrentRenderOptions(), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Forgets a document NOW: off the shelf, out of the history, its rendered lines dropped.
+    /// If it is the page on screen the reader leaves it for wherever the user was before.
+    /// (Its marks stay — they are one-way hashes, not text — so a late log line still cannot carry it.)
+    /// </summary>
+    private void ForgetDocument(Page page)
+    {
+        _documentShelf.Remove(page.Url);
+        _navigationService.ForgetPage(page.Url);
+        if (_navigationService.CurrentPage?.Url == page.Url)
+        {
+            if (_navigationService.CanGoBack)
+            {
+                _navigationService.GoBack();
+                _navigationService.ForgetPage(page.Url); // Back parked it on the forward side
+            }
+            else
+            {
+                _navigationService.ClearHistory();
+                _navigationService.EnterLauncher();
+            }
+        }
+
         _lineCacheManager.InvalidateLineCache();
     }
 

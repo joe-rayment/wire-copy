@@ -105,6 +105,9 @@ public enum CommandType
     AddBookmark,
     OpenLauncher,
 
+    /// <summary>The list of private documents open this session (workspace-80vp3).</summary>
+    OpenDocuments,
+
     // Width control
     IncreaseWidth,
     DecreaseWidth,

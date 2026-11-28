@@ -128,6 +128,7 @@ internal static class KeybindingPopup
                 ("J / K", "reorder bookmarks"),
                 (":rename", "rename bookmark"),
                 (KeyFor(CommandType.OpenCollections), "Setup / settings"),
+                (KeyFor(CommandType.OpenDocuments), "private documents open now (drop a file to add one)"),
                 ("e", "add Wire Copy to your browser"),
                 (KeyFor(CommandType.CycleTheme), "cycle theme"),
                 ("q / Ctrl+C", "quit"),
@@ -195,6 +196,34 @@ internal static class KeybindingPopup
     /// </summary>
     public static int Render(ViewMode mode, ThemePalette palette, int terminalWidth, int terminalHeight)
         => RenderCore(GetBindings(mode), StatusBarRenderer.GetModeLabel(mode), palette, terminalWidth, terminalHeight);
+
+    /// <summary>
+    /// workspace-80vp3: the keys that work on a private document. The reader's other keys
+    /// (save, podcast, live browser, AI layout) are refused there, so they are not listed.
+    /// </summary>
+    public static (string Key, string Description)[] GetDocumentBindings() =>
+    [
+        ($"{KeyFor(CommandType.MoveDown)} / {KeyFor(CommandType.MoveUp)}", "scroll down / up"),
+        ($"{KeyFor(CommandType.PageDown)} / {KeyFor(CommandType.PageUp)}", "page down / up"),
+        ($"{KeyFor(CommandType.GoToTop)} / {KeyFor(CommandType.GoToBottom)}", "top / bottom"),
+        (KeyFor(CommandType.ToggleSpeedRead), "speed read on/off"),
+        ($"{KeyFor(CommandType.SpeedReadSlower)} / {KeyFor(CommandType.SpeedReadFaster)}", "slower / faster WPM"),
+        ($"{KeyFor(CommandType.DecreaseWidth)} / {KeyFor(CommandType.IncreaseWidth)}", "narrow / widen width"),
+        (KeyFor(CommandType.Search), "search"),
+        ($"{KeyFor(CommandType.SearchNext)} / {KeyFor(CommandType.SearchPrevious)}", "next / prev match"),
+        ("R", "read the file again"),
+        (KeyFor(CommandType.OpenDocuments), "the documents open now (Enter reads, x forgets)"),
+        ("Esc", "go back"),
+        (KeyFor(CommandType.CycleTheme), "cycle theme"),
+        ("q / Ctrl+C", "quit \u2014 the document is gone"),
+        (string.Empty, "In memory only: nothing is saved, logged or sent."),
+        (string.Empty, "Save, podcast, live browser and AI layout are off here."),
+    ];
+
+    /// <summary>Renders the help for a private document (workspace-80vp3).</summary>
+    /// <returns>The number of terminal lines the popup occupies.</returns>
+    public static int RenderDocument(ThemePalette palette, int terminalWidth, int terminalHeight)
+        => RenderCore(GetDocumentBindings(), "Document", palette, terminalWidth, terminalHeight);
 
     /// <summary>
     /// workspace-syj1.4 — renders the ':' command reference popup (same chrome as the

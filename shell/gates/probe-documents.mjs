@@ -701,6 +701,16 @@ async function stageArrive () {
   const refused = await pollTermText(term, 'not .txt files', 15000)
   check('A7 a file that is not a document is refused in one line', refused.ok, (await termText(term)).slice(-200))
 
+  // typed where a web address goes: a path, then a file: address — each opens as a document
+  await sleep(9000)
+  env.key('colon'); await sleep(500); env.type('open ' + files.docx); await sleep(400); env.key('Return')
+  const typedPath = await pollTermText(term, 'Word · 1 page · in memory only', 20000)
+  await sleep(800); shot('arrive-typed-path')
+  check('A7b a path typed after :open opens the file as a document, not as a web address', typedPath.ok, (await termText(term)).slice(0, 200))
+  env.key('colon'); await sleep(500); env.type('open file://' + encodeURI(files.pptx)); await sleep(400); env.key('Return')
+  const typedUrl = await pollTermText(term, 'PowerPoint · 4 slides · in memory only', 20000)
+  check('A7c a file: address typed after :open opens the file as a document', typedUrl.ok, (await termText(term)).slice(0, 200))
+
   // onto the LIVE WEB PAGE: a site with upload boxes of its own must not get the file
   env.key('colon'); await sleep(500); env.type('open http:/'); await sleep(200); env.type(`/127.0.0.1:${port}/desk`); await sleep(400); env.key('Return')
   const desk = await pollTermText(term, 'Upload Desk', 30000)
@@ -779,7 +789,201 @@ async function stageArrive () {
   env.down()
 }
 
-const run = { open: stageOpen, leaks: stageLeaks, arrive: stageArrive }
+// ── shelf: several documents at once, the Documents screen, forget ──────────────────────
+async function stageShelf () {
+  console.log('\n— shelf: several documents, the Documents screen (g d), forget —')
+  let { shell, term } = await boot()
+  const listed = async () => (await launcherText())
+  const openList = async () => { env.key('g'); await sleep(250); env.key('d'); await sleep(1800) }
+
+  await hand(term, [files.pdf, files.docx, files.pptx])
+  const first = await pollTermText(term, 'PDF · 4 pages · in memory only', 25000)
+  const counted = await pollTermText(term, '3 documents open · in memory only · g d lists them', 8000)
+  shot('shelf-three-dropped')
+  check('H1 three files handed over together: the first is on screen and the status line counts three and names the key',
+    first.ok && counted.ok, (await termText(term)).slice(-220))
+
+  await openList()
+  let list = await listed()
+  shot('shelf-documents-screen')
+  check('H2 g d from the reader lists the three documents, each with its kind and file name',
+    /3 documents/.test(list) && /PDF · 4 pages · ZQXCANARY-FILE board memo\.pdf/.test(list) &&
+    /Word · 1 page · ZQXCANARY-FILE capital plan\.docx/.test(list) && /PowerPoint · 4 slides · ZQXCANARY-FILE strategy\.pptx/.test(list), list.slice(0, 400))
+  check('H3 the screen says the documents are in memory only', /In memory only — gone when you quit/.test(list), list.slice(0, 200))
+
+  env.key('Down'); await sleep(500); env.key('Return')
+  const second = await pollTermText(term, 'Word · 1 page · in memory only', 15000)
+  await sleep(800); shot('shelf-second-opened')
+  check('H4 Down then Enter opens the second document', second.ok && (await mode(term)).launcher === false, (await termText(term)).slice(0, 160))
+
+  // ? on a document lists what works on it, and nothing that would store or send it
+  env.key('question'); await sleep(1500)
+  const help = await termText(term)
+  shot('shelf-document-help')
+  check('H4b ? on a document lists only its own keys and says nothing is saved',
+    /read the file again/.test(help) && /In memory only: nothing is saved, logged or sent/.test(help) && !/save to reading list|open in browser|tune article layout/.test(help), help.slice(0, 300))
+  env.key('Escape'); await sleep(900)
+
+  // back out to the launcher: its footer now shows the documents key
+  for (let i = 0; i < 4 && !(await mode(term)).launcher; i++) { env.key('Escape'); await sleep(1300) }
+  let home = await listed()
+  shot('shelf-launcher-footer')
+  check('H5 on the launcher the footer shows the key and the count while documents are open', /g d\]?:?\s*3 documents/.test(home), home.slice(-260))
+  await openList()
+  list = await listed()
+  check('H6 g d from the launcher opens the list again', /3 documents/.test(list) && /In memory only/.test(list), list.slice(0, 200))
+
+  // forget one
+  env.key('x'); await sleep(1500)
+  list = await listed()
+  shot('shelf-one-forgotten')
+  check('H7 x forgets the selected document: two are left and the screen says nothing of it is kept',
+    /2 documents/.test(list) && !/board memo\.pdf/.test(list) && /Forgotten — nothing of it is kept/.test(list), list.slice(0, 400))
+
+  // forget the one that is on screen in the reader
+  env.key('Down'); await sleep(400); env.key('Return')
+  const deck = await pollTermText(term, 'PowerPoint · 4 slides · in memory only', 15000)
+  await openList()
+  list = await listed()
+  const deckRow = list.indexOf('strategy.pptx') > list.indexOf('capital plan.docx') ? 1 : 0
+  if (deckRow === 1) { env.key('Down'); await sleep(400) }
+  env.key('x'); await sleep(1500)
+  list = await listed()
+  env.key('Escape'); await sleep(1800)
+  const after = await termText(term)
+  shot('shelf-forgot-the-open-one')
+  check('H8 forgetting the document that was on screen takes it off the screen too',
+    deck.ok && /1 document/.test(list) && !/strategy\.pptx/.test(list) && !/Strategy 2027/.test(after) && !/PowerPoint · 4 slides/.test(after), `list: ${list.slice(0, 160)} | reader: ${after.slice(0, 160)}`)
+
+  // forget the last one: nothing left, the footer is as it was
+  await openList()
+  env.key('x'); await sleep(1800)
+  for (let i = 0; i < 4 && !(await mode(term)).launcher; i++) { env.key('Escape'); await sleep(1300) }
+  home = await listed()
+  shot('shelf-none-left')
+  check('H9 with the last one forgotten the launcher footer no longer shows the documents key', !/documents?\b/.test(home.slice(-200)) && /all keys/.test(home), home.slice(-260))
+  await openList()
+  home = await listed()
+  check('H10 g d with nothing open says so in one line', /No documents open/.test(home + ' ' + await termText(term)), home.slice(-260))
+
+  // quit and start again on the same profile: nothing comes back
+  await hand(term, [files.pdf])
+  check('H11 a document is open again before quitting', (await pollTermText(term, 'PDF · 4 pages · in memory only', 20000)).ok)
+  env.activate(); await sleep(300); env.key('q')
+  for (let i = 0; i < 40 && shell.exitCode === null; i++) await sleep(500)
+  await sleep(1000)
+  shell = env.launchShell({ ...cableEnv() })
+  term = await attach(CDP_PORT, 'term.html', 'terminal pane')
+  await sleep(6000); env.activate()
+  home = await listed()
+  shot('shelf-after-relaunch')
+  await openList()
+  const said = (await listed()) + ' ' + await termText(term)
+  check('H12 after quitting and starting again nothing is listed: the footer has no documents key and g d says none are open',
+    !/\d documents?/.test(home) && /No documents open/.test(said) && !/zqxcanary/i.test(home + said), `footer: ${home.slice(-200)}`)
+  env.down()
+}
+
+// ── icon: the droplet and the packaged app take a file ───────────────────────────────────
+async function stageIcon () {
+  console.log('\n— icon: a file handed to the droplet, and to the packaged app —')
+  const before = snapshot()
+  const appEnv = { ...process.env, DISPLAY, ELECTRON_DISABLE_SECURITY_WARNINGS: '1', WIRECOPY_SHELL_NO_SANDBOX: '1', WIRECOPY_SHELL_CDP_PORT: String(CDP_PORT), ...env.extraEnv, ...cableEnv() }
+  const cdpUp = () => fetch(`http://127.0.0.1:${CDP_PORT}/json`).then(r => r.ok).catch(() => false)
+  const untilUp = async seconds => { for (let i = 0; i < seconds; i++) { if (await cdpUp()) return true; await sleep(1000) } return false }
+  const untilDown = async seconds => { for (let i = 0; i < seconds; i++) { if (!(await cdpUp())) return true; await sleep(1000) } return false }
+  const endApp = () => {
+    // Launched by the desktop's launcher, not by this probe: find what is left and end it.
+    for (const l of execFileSync('ps', ['-eo', 'pid=,args=']).toString().split('\n')) {
+      const m = l.trim().match(/^(\d+) (.*)$/)
+      if (m && (/\/dist\/electron shell( |$)/.test(m[2]) || /linux(-arm64)?-unpacked\//.test(m[2]))) { try { process.kill(+m[1], 'SIGTERM') } catch {} }
+    }
+  }
+
+  // 1. The droplet, launched the way a desktop launches an icon a file was dropped on.
+  const dropletDir = fs.mkdtempSync(path.join(base, 'droplet-'))
+  const made = spawnSync('bash', [path.join(ROOT, 'scripts', 'make-droplet.sh'), dropletDir], { encoding: 'utf8' })
+  const desktop = made.stdout.trim()
+  const valid = spawnSync('desktop-file-validate', [desktop], { encoding: 'utf8' })
+  check('I1 the droplet is made and is a well-formed desktop launcher', made.status === 0 && fs.existsSync(desktop) && valid.status === 0,
+    `${path.basename(desktop)}; desktop-file-validate: ${valid.error ? 'not installed (scripts/sandbox-x-env.sh)' : (valid.stdout + valid.stderr).trim() || 'clean'}`)
+  const dropOnIcon = file => spawnSync('gio', ['launch', desktop, file], { env: appEnv, encoding: 'utf8' })
+
+  await env.up()
+  const firstDrop = dropOnIcon(files.pdf)
+  const started = await untilUp(240)
+  let term = started ? await attach(CDP_PORT, 'term.html', 'terminal pane') : null
+  let opened = term ? await pollTermText(term, 'ZQXCANARY-TITLE Annual Capital Plan', 60000) : { ok: false }
+  if (term) { await sleep(1500); env.activate(); shot('icon-droplet-first-file') }
+  check('I2 a file dropped on the droplet starts the app straight into that document',
+    firstDrop.status === 0 && opened.ok && /PDF · 4 pages · in memory only/.test(await termText(term)), `gio launch exit ${firstDrop.status} ${firstDrop.error || ''}`)
+  const secondDrop = dropOnIcon(files.docx)
+  opened = term ? await pollTermText(term, 'Word · 1 page · in memory only', 60000) : { ok: false }
+  if (term) { await sleep(1200); shot('icon-droplet-second-file') }
+  check('I3 a second file dropped on the droplet goes to the app already running', secondDrop.status === 0 && opened.ok)
+  if (term) { env.activate(); await sleep(300); env.key('q') }
+  if (!(await untilDown(25))) endApp()
+  env.down(); await sleep(1500)
+
+  // 2. The packaged app (bash shell/build-desktop.sh --dir), started with a file.
+  const last = path.join(SHELL_DIR, '.last-desktop-build')
+  const stage = fs.existsSync(last) ? fs.readFileSync(last, 'utf8').trim() : ''
+  const unpacked = path.join(stage, 'app', 'dist', process.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked')
+  const exe = ['wirecopy-desktop', 'WireCopy', 'wirecopy'].map(n => path.join(unpacked, n)).find(f => fs.existsSync(f))
+  const asar = path.join(unpacked, 'resources', 'app.asar')
+  const packed = exe && fs.existsSync(asar) ? fs.readFileSync(asar) : Buffer.alloc(0)
+  check('I4 the packaged app is built from this tree: it carries drop.js and takes files on its command line',
+    !!exe && packed.includes('drop.js') && packed.includes('documentsInArgv') && packed.includes('registerPreloadScript'),
+    exe ? unpacked : 'no packaged build: run bash shell/build-desktop.sh --dir')
+  if (exe) {
+    await env.up()
+    const packEnv = { ...appEnv, XDG_DATA_HOME: path.join(base, 'packaged-xdg'), WIRECOPY_SHELL_USERDATA: path.join(base, 'packaged-electron') }
+    const startPackaged = arg => {
+      const p = spawn(exe, ['--no-sandbox', '--disable-dev-shm-usage', arg], { detached: true, stdio: 'ignore', env: packEnv })
+      p.ownGroup = true
+      env.procs.push(p)
+      return p
+    }
+    const first = startPackaged(files.pdf)
+    const up = await untilUp(120)
+    term = up ? await attach(CDP_PORT, 'term.html', 'terminal pane') : null
+    opened = term ? await pollTermText(term, 'ZQXCANARY-TITLE Annual Capital Plan', 60000) : { ok: false }
+    if (term) { await sleep(1500); env.activate(); shot('icon-packaged-with-a-file') }
+    check('I5 the packaged app started with a file opens straight into it', opened.ok && /PDF · 4 pages · in memory only/.test(await termText(term)))
+
+    // A desktop hands a dropped file to an installed app as a file: address (%U).
+    const second = startPackaged('file://' + encodeURI(files.pptx))
+    let left = false
+    for (let i = 0; i < 60 && !left; i++) { await sleep(500); left = second.exitCode !== null }
+    opened = term ? await pollTermText(term, 'PowerPoint · 4 slides · in memory only', 30000) : { ok: false }
+    if (term) { await sleep(1200); shot('icon-packaged-second-file') }
+    check('I6 a second start with a file: address hands it to the running packaged app and leaves', left && opened.ok && first.exitCode === null, `second exit=${second.exitCode}`)
+
+    // …and a real drag onto the packaged app's window (the drop handler shipped in the package).
+    if (term) {
+      const wid = env.activate()
+      env.x('windowmove', wid, '0', '0'); await sleep(1200)
+      const st = await paneState(term)
+      const hinted = await dragFiles([files.docx], { x: st.contentBounds.x + st.termBounds.x + st.termBounds.width / 2, y: st.contentBounds.y + st.termBounds.y + st.termBounds.height / 2 },
+        async () => { shot('icon-packaged-drag-over'); return hintIn('term.html', 'terminal pane') })
+      opened = await pollTermText(term, 'Word · 1 page · in memory only', 20000)
+      check('I7 a file dragged onto the packaged app\'s window shows the hint and opens', hinted === true && opened.ok)
+      env.activate(); await sleep(300); env.key('q')
+      for (let i = 0; i < 40 && first.exitCode === null; i++) await sleep(500)
+    }
+    env.down(); await sleep(1500)
+  }
+
+  const changed = changedSince(before)
+  const found = scan(changed, 'ZQXCANARY')
+  console.log('\n   scan after the icon stage:')
+  report('icon', changed, found.bytes)
+  check('S8 nothing of the files was written anywhere by the droplet or the packaged app', found.hits.length === 0,
+    found.hits.map(h => `${h.file} [${h.how}]`).join('; '))
+  console.log('      NOT run here (no Mac in this environment): a file dropped on the packaged app\'s Dock icon, and the macOS droplet applet.')
+}
+
+const run = { open: stageOpen, leaks: stageLeaks, arrive: stageArrive, shelf: stageShelf, icon: stageIcon }
 try {
   for (const s of stages) {
     if (!run[s]) { check(`stage --${s} exists`, false, 'not written yet'); continue }

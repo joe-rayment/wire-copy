@@ -91,6 +91,12 @@ internal class CommandContext
     public required Func<string, RenderOptions, CancellationToken, Task> NavigateToAsync { get; init; }
 
     /// <summary>
+    /// Opens files on this computer as private documents, held in memory only (workspace-80vp3).
+    /// Null in hosts that cannot read documents.
+    /// </summary>
+    public Func<IReadOnlyList<string>, RenderOptions, CancellationToken, Task>? OpenDocumentsAsync { get; init; }
+
+    /// <summary>
     /// Applies a finished background page load (skeleton -> real page) when a handler owns the input
     /// loop and the main loop is therefore not running. Returns true while a load is still in flight.
     /// </summary>

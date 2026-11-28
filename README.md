@@ -17,6 +17,7 @@ A quiet, keyboard-driven reader for the web — one screen, no ads, no popovers,
 - **Save articles to reading lists** for later, with read / unread tracking and per-item caching so everything still works after you've closed the tab.
 - **Turn a reading list into a narrated audiobook** — generate an M4B with chapter markers and (optionally) publish it as a podcast feed so you can subscribe in your podcast app. Generation runs in the background: back out of the progress screen any time and the run keeps going.
 - **Schedule recurring episodes** — recipes pull named sections from your sites on a schedule (unattended), assemble an episode, and publish it, with a quality floor so you never get a near-empty one.
+- **Read a private document on a comfortable screen** — drop a PDF, Word or PowerPoint file on the app and read it in the reader as one uninterrupted flow, with page numbers and running headers stripped. It is held in memory only and is gone when you quit; nothing about it is saved, logged or sent anywhere, and it works with no network. See [Private documents](#private-documents-pdf-word-powerpoint).
 - *(advanced)* **Anti-detection browsing** via patched Playwright for sites that block bots, and **paste-once login cookies** (encrypted at rest) for paywalled sources you already pay for.
 
 <p align="center">
@@ -49,6 +50,7 @@ See [docs/SETUP.md](docs/SETUP.md) for full setup, including credential configur
 - **Link Tree** — Browse a page's links in a categorized, collapsible tree (content, navigation, external, footer), with aggregator-aware classification
 - **Live browser sidecar** — A real browser docks beside the terminal showing the page zoomed out, in its desktop layout, so a whole run of stories is in view; it follows your selection, and the highlight travels from story to story as you move; `y` adopts whatever page you navigated it to
 - **AI site setup** (`g l`) — A preview-first wizard infers a durable, reusable layout per site; what you confirm is the real rendered tree, not a description of it
+- **Private documents** — Drop a PDF, Word or PowerPoint file to read it as clean text, held in memory only (`g d` lists the ones open)
 - **Reader View** — Distraction-free article reading with adjustable width, search, speed-reading, and a visual layout tuner (`L`) for stubborn sites
 - **Collections** — Save articles to reading lists with read/unread tracking and per-item caching
 - **Podcast generation** — Convert a reading list into a narrated M4B with chapter markers; runs in the background with live progress in the status bar
@@ -57,6 +59,31 @@ See [docs/SETUP.md](docs/SETUP.md) for full setup, including credential configur
 - **In-app log viewer** (`:logs`) — scroll, filter by level, search, and **copy** (OSC 52 clipboard) or **export to a file** the recent log entries, so you can capture a problem's exact details without leaving the app
 - **Page caching** for instant back/forward navigation, plus background prefetch of likely next reads
 - **Anti-detection browsing** via Patchright (patched Playwright) for sites with bot protection
+
+## Private documents (PDF, Word, PowerPoint)
+
+For the document you would rather not read on a laptop page view and cannot send to another device.
+
+**Hand it to the app** — any of these:
+
+- **Drop it on the window.** While a file is over the window the app says *Drop to read*. It does not matter which part you drop it on: a web page showing in the live pane never sees the file.
+- **Drop it on the icon.** The packaged app takes PDF, Word and PowerPoint files on its Dock icon. When you run from the repo with `./run`, the Dock icon is Electron's own and refuses files, so `./run` makes a droplet for it — `shell/deps/<platform>/Wire Copy.app` on macOS (a `.desktop` launcher on Linux). Drag that into the Dock once and drop files on it; it starts the app, or hands the file to the app if it is already running.
+- **Name it:** `./run report.pdf notes.docx`, or type a path (or a `file:` address) after `:open`.
+
+**What you get.** One clean column of text in the reader: page numbers, running headers and footers and the table of contents are removed; a paragraph cut by a page break is joined back together and line-end hyphens are repaired; columns are read in order; a footnote follows the paragraph it belongs to as a *Note:*; tables read row by row; slides come in order with their notes. Search (`/`), speed-reading (`f`), width (`[` `]`) and themes work as for any article. `Shift+R` reads the file again.
+
+Several documents can be open at once: `g d` lists them (Enter reads one, `x` forgets one immediately).
+
+**What is kept: nothing.** A document lives in the app's memory and nowhere else.
+
+- It is never written to the page cache, the article cache, a reading list, a bookmark or the log, and it is never narrated, sent to the AI layout service or shown in the live browser. The keys that would do any of that answer with one line instead (for example *Not saved — documents stay in memory only and are gone when you quit*).
+- A log line that would mention a document — its path, file name, title or any five words running from its text — is replaced by `[withheld: this line mentioned a private document]`.
+- Quitting the app is the end of it; `x` in the list forgets one sooner.
+- Nothing here needs a network connection.
+
+**What it cannot read.** Scans (pictures of pages with no text), password-protected files and the old `.doc` / `.ppt` formats are refused with the reason. Magazine-style pages (three columns with boxed tables) can come out in the wrong order.
+
+The claims above are checked by `shell/gates/probe-documents.mjs` (`--open`, `--leaks`, `--arrive`, `--shelf`; add `--offline` to pull the network cable): it drives the real app, then searches every file the session wrote for strings planted in the documents.
 
 ## Site layout setup (`g l`)
 

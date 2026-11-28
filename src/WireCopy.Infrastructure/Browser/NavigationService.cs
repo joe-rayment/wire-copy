@@ -195,6 +195,12 @@ public class NavigationService : INavigationService
             page.Url);
     }
 
+    public void ForgetPage(string url)
+    {
+        _backHistory.RemoveWhere(e => e.Page.Url == url);
+        _forwardHistory.RemoveWhere(e => e.Page.Url == url);
+    }
+
     public Page? GoBack()
     {
         if (!CanGoBack)
@@ -1097,6 +1103,20 @@ public class NavigationService : INavigationService
         }
 
         public void Clear() => _entries.Clear();
+
+        public void RemoveWhere(Func<HistoryEntry, bool> match)
+        {
+            for (var node = _entries.First; node != null;)
+            {
+                var next = node.Next;
+                if (match(node.Value))
+                {
+                    _entries.Remove(node);
+                }
+
+                node = next;
+            }
+        }
 
         public IEnumerator<HistoryEntry> GetEnumerator() => _entries.GetEnumerator();
 

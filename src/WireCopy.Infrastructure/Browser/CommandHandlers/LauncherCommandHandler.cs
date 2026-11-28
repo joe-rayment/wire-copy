@@ -547,6 +547,14 @@ internal static class LauncherCommandHandler
             return null;
         }
 
+        // workspace-80vp3: a file on this computer typed or pasted into the bar opens as a
+        // private document; there is then no web address to go to.
+        if (ctx.OpenDocumentsAsync != null && NavigationUrl.TryLocalFile(input, out var localFile))
+        {
+            await ctx.OpenDocumentsAsync([localFile], options, ct).ConfigureAwait(false);
+            return null;
+        }
+
         // workspace-khpe.3: validate the typed target before navigating so a
         // malformed entry (spaces, control characters, empty host) reports a
         // clear message on the launcher instead of an opaque load failure.

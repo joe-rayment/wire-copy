@@ -30,7 +30,7 @@ public static class DocumentCommandPolicy
 
         // Leaving (the document stays on the shelf, in memory).
         CommandType.GoBack, CommandType.GoForward, CommandType.Navigate, CommandType.GoToUrl,
-        CommandType.OpenLauncher, CommandType.OpenCollections, CommandType.Quit,
+        CommandType.OpenLauncher, CommandType.OpenCollections, CommandType.OpenDocuments, CommandType.Quit,
 
         // The app itself.
         CommandType.NoOp, CommandType.ShowHelp, CommandType.OpenCommandLine, CommandType.TerminalResized,

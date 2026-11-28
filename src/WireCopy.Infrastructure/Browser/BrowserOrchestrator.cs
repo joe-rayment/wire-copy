@@ -228,6 +228,7 @@ public partial class BrowserOrchestrator : IBrowserService
             LayoutVariantProvider = layoutVariantProvider,
             DisableAnimations = _browserConfig.DisableAnimations,
             NavigateToAsync = NavigateToAsync,
+            OpenDocumentsAsync = OpenDocumentsAsync,
             PumpBackgroundLoadAsync = async (opts, ct) =>
             {
                 if (_backgroundPageLoad is { IsCompleted: true })
@@ -1195,6 +1196,13 @@ public partial class BrowserOrchestrator : IBrowserService
             && _commandContext.PendingUndo != null)
         {
             await UndoCommandHandler.ClearOnAction(_commandContext, cancellationToken).ConfigureAwait(false);
+        }
+
+        // workspace-80vp3: g d lists the documents open this session, from any screen.
+        if (command.Type == CommandType.OpenDocuments)
+        {
+            await OpenDocumentsScreenAsync(options, cancellationToken).ConfigureAwait(false);
+            return true;
         }
 
         // workspace-80vp3: with a private document on screen only reading and leaving are

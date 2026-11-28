@@ -28,6 +28,15 @@ internal static class NavigationUrl
             return false;
         }
 
+        // workspace-80vp3: a file on this computer is never turned into a web address (the
+        // path would be fetched, logged and cached as one). Where a document can be opened
+        // the caller asks TryLocalFile first; everywhere else it is refused here.
+        if (TryLocalFile(input, out _))
+        {
+            error = "That is a file on this computer, not a web address";
+            return false;
+        }
+
         var candidate = input.Trim();
         if (!candidate.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
             !candidate.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
@@ -45,5 +54,51 @@ internal static class NavigationUrl
 
         url = candidate;
         return true;
+    }
+
+    /// <summary>
+    /// workspace-80vp3: true when what was typed where an address is expected names a file on
+    /// this computer — a <c>file:</c> address, or a full path (or <c>~/…</c>) that exists.
+    /// Such input is opened as a private document, never as a web page.
+    /// </summary>
+    public static bool TryLocalFile(string? input, out string path)
+    {
+        path = string.Empty;
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return false;
+        }
+
+        var text = input.Trim().Trim('"', '\'');
+        try
+        {
+            if (text.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || !uri.IsFile)
+                {
+                    return false;
+                }
+
+                path = uri.LocalPath; // missing or not: the reader says which
+                return true;
+            }
+
+            if (text.StartsWith("~/", StringComparison.Ordinal))
+            {
+                text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), text[2..]);
+            }
+
+            if (!Path.IsPathFullyQualified(text) || !File.Exists(text))
+            {
+                return false;
+            }
+
+            path = text;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }

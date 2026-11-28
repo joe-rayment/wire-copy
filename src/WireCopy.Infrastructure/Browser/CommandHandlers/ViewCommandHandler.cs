@@ -171,10 +171,23 @@ internal static class ViewCommandHandler
     public static Task HandleShowHelp(CommandContext ctx, RenderOptions options, CancellationToken ct)
     {
         var mode = ctx.NavigationService.CurrentContext.ViewMode;
+
+        // workspace-80vp3: a private document lists only the keys that work on it.
+        var document = mode == ViewMode.Readable && ctx.NavigationService.CurrentPage?.IsPrivateDocument == true;
         return ShowHelpPopupAsync(
             ctx,
             options,
-            (palette, opts) => UI.Components.KeybindingPopup.Render(mode, palette, opts.TerminalWidth, opts.TerminalHeight),
+            (palette, opts) =>
+            {
+                if (document)
+                {
+                    UI.Components.KeybindingPopup.RenderDocument(palette, opts.TerminalWidth, opts.TerminalHeight);
+                }
+                else
+                {
+                    UI.Components.KeybindingPopup.Render(mode, palette, opts.TerminalWidth, opts.TerminalHeight);
+                }
+            },
             ct);
     }
 

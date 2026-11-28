@@ -207,7 +207,7 @@ internal class LauncherRenderer
     /// Version is not shown here — it lives under the tagline in the header
     /// card (workspace-m8x2).
     /// </summary>
-    public void RenderFooter(int width, int bookmarkCount, string? scheduledRunBadge = null, string? statusMessage = null, bool extensionHint = false)
+    public void RenderFooter(int width, int bookmarkCount, string? scheduledRunBadge = null, string? statusMessage = null, bool extensionHint = false, int openDocuments = 0)
     {
         var p = BuiltInThemes.Get(_themeProvider.CurrentTheme);
         var contentWidth = ContentWidthFor(width);
@@ -251,10 +251,7 @@ internal class LauncherRenderer
         // rather than sitting on the footer of the very first screen forever.
         // workspace-ej1i.3: "?" is labelled "all keys" so it reads as the gateway
         // to the full binding list.
-        var hintPairs = new (string Key, string Action)[]
-        {
-            ("Enter", "open"), ("1-9", "jump"), ("o", "go to url"), ("a", "add"), ("?", "all keys"),
-        };
+        var hintPairs = FooterHints(openDocuments);
         var hints = string.Join("  ", hintPairs.Select(h => FormatKbdHint(h.Key, h.Action, p)));
         var hintsVisibleLength = hintPairs.Sum(h => h.Key.Length + h.Action.Length + 3) +
                                  ((hintPairs.Length - 1) * 2);
@@ -698,6 +695,12 @@ internal class LauncherRenderer
             ModeVariant = options.UiModeVariant,
             Eyebrow = options.LauncherEyebrow,
             FooterHint = options.LauncherFooterHint,
+
+            // workspace-80vp3: null keeps the pane's own default hints; with documents open
+            // the same hints plus the key that lists them.
+            Hints = options.OpenDocuments > 0
+                ? FooterHints(options.OpenDocuments).Select(h => new LauncherHint { Key = h.Key, Label = h.Action }).ToList()
+                : null,
             Slots = slots,
             SelectedIndex = selectedIndex >= 0 ? selectedIndex - offset : -1,
             Columns = columns,
@@ -710,6 +713,25 @@ internal class LauncherRenderer
             Tagline = tagline,
             Version = version,
         };
+    }
+
+    /// <summary>
+    /// The launcher's footer hints. While private documents are open (workspace-80vp3) the
+    /// key that lists them is among them; otherwise the footer is the usual five.
+    /// </summary>
+    private static (string Key, string Action)[] FooterHints(int openDocuments)
+    {
+        if (openDocuments <= 0)
+        {
+            return [("Enter", "open"), ("1-9", "jump"), ("o", "go to url"), ("a", "add"), ("?", "all keys")];
+        }
+
+        var documents = openDocuments == 1 ? "1 document" : $"{openDocuments} documents";
+        return
+        [
+            ("Enter", "open"), ("1-9", "jump"), ("o", "go to url"), ("a", "add"),
+            (KeyRegistry.KeyFor(CommandType.OpenDocuments), documents), ("?", "all keys"),
+        ];
     }
 
     /// <summary>

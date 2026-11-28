@@ -181,7 +181,12 @@ internal static class SearchCommandHandler
                 {
                     // workspace-khpe.3: validate before navigating so a mistyped or
                     // special-character argument gets a clear message, not a load error.
-                    if (NavigationUrl.TryNormalize(parts[1], out var url, out var urlError))
+                    if (ctx.OpenDocumentsAsync != null && NavigationUrl.TryLocalFile(parts[1], out var localFile))
+                    {
+                        // workspace-80vp3: a file on this computer opens as a private document.
+                        await ctx.OpenDocumentsAsync([localFile], options, ct).ConfigureAwait(false);
+                    }
+                    else if (NavigationUrl.TryNormalize(parts[1], out var url, out var urlError))
                     {
                         await ctx.NavigateToAsync(url, options, ct).ConfigureAwait(false);
                     }

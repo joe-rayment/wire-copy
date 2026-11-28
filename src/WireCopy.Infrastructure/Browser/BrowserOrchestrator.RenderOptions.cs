@@ -108,6 +108,7 @@ public partial class BrowserOrchestrator
             ScheduledRunBadge = isLauncher ? GetScheduledRunBadge() : null,
             ReadingListItemCount = isLauncher ? GetReadingListItemCount() : null,
             RoutinesHint = isLauncher ? GetRoutinesHint() : null,
+            OpenDocuments = isLauncher ? _documentShelf.Count : 0,
             RequiredAction = requiredAction,
             ShowPreloadDetail = _commandContext.IsPreloadDetailVisible,
             BrowserDocked = browserDocked,

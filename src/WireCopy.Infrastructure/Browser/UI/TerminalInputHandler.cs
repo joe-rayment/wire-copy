@@ -819,6 +819,13 @@ public class TerminalInputHandler : IInputHandler
             return new NavigationCommand { Type = CommandType.AddToSchedule };
         }
 
+        // workspace-80vp3: g d = go to the documents open this session.
+        if (secondKey.Key == ConsoleKey.D
+            && (secondKey.Modifiers & (ConsoleModifiers.Control | ConsoleModifiers.Alt | ConsoleModifiers.Shift)) == 0)
+        {
+            return new NavigationCommand { Type = CommandType.OpenDocuments };
+        }
+
         return new NavigationCommand { Type = CommandType.NoOp };
     }
 

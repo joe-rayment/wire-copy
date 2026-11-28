@@ -109,6 +109,9 @@ internal static class KeyRegistry
             // Scheduling (workspace-42q8.4)
             [CommandType.AddToSchedule] = "g s",
 
+            // Private documents (workspace-80vp3)
+            [CommandType.OpenDocuments] = "g d",
+
             // Job control
             [CommandType.CancelRun] = "x",
             [CommandType.Undo] = "z",

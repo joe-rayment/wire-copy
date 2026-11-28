@@ -1050,7 +1050,8 @@ internal class StatusBarRenderer
             var docBack = KeyFor(CommandType.GoBack);
             return
             [
-                [(KeyFor(CommandType.ToggleSpeedRead), "speed-read"), (KeyFor(CommandType.Search), "find"), (docWidth, "width"), (KeyFor(CommandType.ForceRefresh), "re-read file"), (docBack, "back")],
+                [(KeyFor(CommandType.ToggleSpeedRead), "speed-read"), (KeyFor(CommandType.Search), "find"), (docWidth, "width"), (KeyFor(CommandType.ForceRefresh), "re-read file"), (KeyFor(CommandType.OpenDocuments), "documents"), (docBack, "back")],
+                [(KeyFor(CommandType.ToggleSpeedRead), "speed-read"), (KeyFor(CommandType.Search), "find"), (KeyFor(CommandType.OpenDocuments), "documents"), (docBack, "back")],
                 [(KeyFor(CommandType.ToggleSpeedRead), "speed-read"), (KeyFor(CommandType.Search), "find"), (docBack, "back")],
                 [(KeyFor(CommandType.ToggleSpeedRead), "speed-read"), (docBack, "back")],
             ];

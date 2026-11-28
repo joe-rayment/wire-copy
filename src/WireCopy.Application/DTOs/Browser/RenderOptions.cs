@@ -20,6 +20,12 @@ public record RenderOptions
     public string? LauncherFooterHint { get; init; }
 
     /// <summary>
+    /// How many private documents are open this session (workspace-80vp3). Above zero, the
+    /// launcher footer shows the key that lists them; at zero the footer is as it always was.
+    /// </summary>
+    public int OpenDocuments { get; init; }
+
+    /// <summary>
     /// Routine pick-mode overlay for the link tree (workspace-wyvga.6); null unless a
     /// pick session is active.
     /// </summary>

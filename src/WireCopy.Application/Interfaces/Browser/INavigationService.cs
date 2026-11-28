@@ -70,6 +70,15 @@ public interface INavigationService
     void ClearHistory();
 
     /// <summary>
+    /// Drops every back/forward entry for the page at <paramref name="url"/>, so nothing of it
+    /// stays reachable (workspace-80vp3: forgetting a private document). The current page is
+    /// not touched; the caller moves off it first.
+    /// </summary>
+    void ForgetPage(string url)
+    {
+    }
+
+    /// <summary>
     /// Gets whether speed reading mode is currently active.
     /// </summary>
     bool IsSpeedReadActive { get; }
