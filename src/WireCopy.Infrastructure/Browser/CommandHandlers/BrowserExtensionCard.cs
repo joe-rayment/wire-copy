@@ -11,7 +11,7 @@ namespace WireCopy.Infrastructure.Browser.CommandHandlers;
 /// Settings "Browser extension" card (workspace-m7aml.3, workspace-rzz8o.2): a 1Password-style install guide.
 /// Lists the browsers found on this computer, each in one of three states the user can read at a glance —
 /// not added yet, waiting (the guide page is open in that browser and the card polls for its hello), or
-/// added. Enter opens the local step-by-step guide page in the selected browser; 'f' shows the extension
+/// added. Enter runs the step-by-step walkthrough (<see cref="ExtensionSetupFlow"/>) for the selected browser; 'f' shows the extension
 /// folder. The status text and row summary are pure functions so they are unit-testable.
 /// </summary>
 internal static class BrowserExtensionCard
@@ -185,6 +185,24 @@ internal static class BrowserExtensionCard
         return string.Join(";", rows) + $"|{selectedIndex}|{message}|{width}x{height}";
     }
 
+    /// <summary>Detects the browsers and writes the extension folder and host manifests; null when that failed.</summary>
+    internal static Task<IReadOnlyList<BrowserRegistration>?> StartRegister() => Task.Run(
+        () =>
+        {
+            try
+            {
+                var result = NativeHostRegistrar.Register(
+                    NativeHostEnvironment.FromCurrentProcess(),
+                    NativeHostCommand.FromCurrentProcess());
+                _cachedRegistrations = result;
+                return (IReadOnlyList<BrowserRegistration>?)result;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        });
+
     /// <summary>Runs the card until Esc; the caller re-renders the Settings screen afterwards.</summary>
     internal static async Task RunAsync(CommandContext ctx, RenderOptions options, CancellationToken ct)
     {
@@ -296,18 +314,14 @@ internal static class BrowserExtensionCard
                         continue;
                     }
 
+                    // workspace-vkog4: Enter runs the step-by-step walkthrough for the selected browser — the
+                    // same one the Reading List's set-up row and the launcher's 'e' open.
                     var browser = detected[selected];
                     message = null;
-                    if (await OpenGuideAsync(browser).ConfigureAwait(false))
-                    {
-                        openFailed.Remove(browser.Id);
-                        waiting.Add(browser.Id);
-                    }
-                    else
-                    {
-                        waiting.Remove(browser.Id);
-                        openFailed.Add(browser.Id);
-                    }
+                    await ExtensionSetupFlow.RunAsync(ctx, "Settings", browser.Id, ct).ConfigureAwait(false);
+                    ctx.Renderer.LeaveHtmlPanes();
+                    options = ctx.GetCurrentRenderOptions();
+                    lastState = string.Empty;
                 }
             }
         }
@@ -356,32 +370,6 @@ internal static class BrowserExtensionCard
 
         return openFailed?.Contains(browser.Id) == true ? CardState.OpenFailed : CardState.NotAdded;
     }
-
-    private static Task<IReadOnlyList<BrowserRegistration>?> StartRegister() => Task.Run(
-        () =>
-        {
-            try
-            {
-                var result = NativeHostRegistrar.Register(
-                    NativeHostEnvironment.FromCurrentProcess(),
-                    NativeHostCommand.FromCurrentProcess());
-                _cachedRegistrations = result;
-                return (IReadOnlyList<BrowserRegistration>?)result;
-            }
-            catch (Exception)
-            {
-                return null;
-            }
-        });
-
-    /// <summary>Opens the local step-by-step guide page in the browser; true when the browser took it.</summary>
-    private static Task<bool> OpenGuideAsync(BrowserRegistration browser) => Task.Run(() =>
-    {
-        var guide = BrowserExtensionPaths.GuidePath();
-        return File.Exists(guide)
-            && BrowserExtensionLauncher.OpenGuidePage(
-                browser, ShortName(browser.DisplayName), guide, BrowserExtensionPaths.ExtensionDir());
-    });
 
     private static Task<string> RevealFolderAsync() => Task.Run(() =>
     {
@@ -450,7 +438,7 @@ internal static class BrowserExtensionCard
         switch (state)
         {
             case CardState.NotAdded:
-                WriteWrapped(helpers, width, palette.PrimaryText.AnsiFg, $"Takes about a minute — {name} walks you through it.");
+                WriteWrapped(helpers, width, palette.PrimaryText.AnsiFg, $"Takes about a minute — Enter walks you through it, one step at a time.");
                 break;
             case CardState.Waiting:
                 WriteWrapped(

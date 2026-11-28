@@ -1,9 +1,9 @@
 <!doctype html>
 <!-- Licensed under the MIT License. See LICENSE in the repository root. -->
 <!-- Wire Copy "add the extension" guide: written by the app next to the exported extension and opened
-     by Settings > Browser extension. Chromium drops chrome:// URLs passed on the command line, so this
+     by step 1 of the app's set-up walkthrough (ExtensionSetupFlow), whose three steps it mirrors. Chromium drops chrome:// URLs passed on the command line, so this
      local file: page walks the user through the extensions page instead. Self-contained, no network.
-     Query: ?browser=<short browser name>&folder=<absolute path of the exported extension folder>
+     Query: ?browser=<short browser name>&folder=<absolute path of the exported extension folder>&ext=<the browser's extensions URL>
      Once the extension is installed the page notices (it polls the extension's web-accessible icon)
      and hands over to the extension's own welcome page. -->
 <html lang="en">
@@ -128,36 +128,38 @@ p.soft { color: var(--wc-text-soft); font-size: 15px; margin: 0; }
     <li>
       <span class="num">1</span>
       <div class="body">
-        <h2>Copy the Wire Copy folder</h2>
-        <div class="copy-row">
-          <code id="folder">the WireCopy-Extension folder</code>
-          <button class="btn primary" type="button" data-copy="folder" id="copy-folder">Copy</button>
-        </div>
-        <p class="soft">You’ll paste it in step 3 — no need to come back here.</p>
+        <h2>Open Extensions</h2>
+        <p>Open a new tab and paste the Extensions address — Wire Copy has already copied it for you:</p>
+        <p class="keys" data-platform="mac">
+          <span class="chord"><kbd>⌘</kbd><kbd>T</kbd></span><span class="arrow">→</span>
+          <span class="chord"><kbd>⌘</kbd><kbd>V</kbd></span><span class="arrow">→</span>
+          <kbd>return</kbd>
+        </p>
+        <p class="keys" data-platform="win linux">
+          <span class="chord"><kbd>Ctrl</kbd><span class="plus">+</span><kbd>T</kbd></span><span class="arrow">→</span>
+          <span class="chord"><kbd>Ctrl</kbd><span class="plus">+</span><kbd>V</kbd></span><span class="arrow">→</span>
+          <kbd>Enter</kbd>
+        </p>
+        <p class="soft">Or type <code class="inline ext-url">chrome://extensions</code> yourself. This tab stays here.</p>
       </div>
     </li>
     <li>
       <span class="num">2</span>
       <div class="body">
-        <h2>Open Extensions, turn on Developer mode</h2>
-        <p class="keys" data-platform="mac">
-          <span class="chord"><kbd>⌘</kbd><kbd>T</kbd></span><span class="arrow">→</span>
-          <span>type</span> <code class="inline">chrome://extensions</code><span class="arrow">→</span>
-          <kbd>return</kbd>
-        </p>
-        <p class="keys" data-platform="win linux">
-          <span class="chord"><kbd>Ctrl</kbd><span class="plus">+</span><kbd>T</kbd></span><span class="arrow">→</span>
-          <span>type</span> <code class="inline">chrome://extensions</code><span class="arrow">→</span>
-          <kbd>Enter</kbd>
-        </p>
-        <p>Then flip the <span class="illus devmode" aria-hidden="true"><span>Developer mode</span><span class="toggle"></span></span>
-          switch in the top-right corner.</p>
+        <h2>Turn on Developer mode</h2>
+        <p>Flip the <span class="illus devmode" aria-hidden="true"><span>Developer mode</span><span class="toggle"></span></span>
+          switch in the top-right corner of the Extensions page.</p>
       </div>
     </li>
     <li>
       <span class="num">3</span>
       <div class="body">
         <h2>Load Wire Copy</h2>
+        <p>Copy the Wire Copy folder:</p>
+        <div class="copy-row">
+          <code id="folder">the WireCopy-Extension folder</code>
+          <button class="btn primary" type="button" data-copy="folder" id="copy-folder">Copy</button>
+        </div>
         <p>Click <span class="illus chip" aria-hidden="true">Load unpacked</span><span class="sr-only">Load unpacked</span>
           at the top-left, then paste the folder into the picker:</p>
         <p class="keys" data-platform="mac">
@@ -167,6 +169,7 @@ p.soft { color: var(--wc-text-soft); font-size: 15px; margin: 0; }
           <span class="ui-btn">Select</span>
         </p>
         <p class="keys" data-platform="linux">
+          <span class="ui-btn">Home</span><span class="arrow">→</span>
           <span class="chord"><kbd>Ctrl</kbd><span class="plus">+</span><kbd>L</kbd></span><span class="arrow">→</span>
           <span class="chord"><kbd>Ctrl</kbd><span class="plus">+</span><kbd>V</kbd></span><span class="arrow">→</span>
           <span class="ui-btn">Open</span>
@@ -200,6 +203,10 @@ p.soft { color: var(--wc-text-soft); font-size: 15px; margin: 0; }
   var params = new URLSearchParams(window.location.search);
   var browserName = (params.get('browser') || '').trim() || 'your browser';
   var folder = (params.get('folder') || '').trim();
+  var extUrl = (params.get('ext') || '').trim();
+  if (/^[a-z]+:\/\/extensions$/.test(extUrl)) {
+    document.querySelectorAll('.ext-url').forEach(function (el) { el.textContent = extUrl; });
+  }
 
   document.title = 'Add Wire Copy to ' + browserName;
   document.getElementById('heading').textContent = 'Add Wire Copy to ' + browserName;

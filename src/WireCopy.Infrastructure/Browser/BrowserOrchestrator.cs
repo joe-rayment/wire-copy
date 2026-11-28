@@ -1435,6 +1435,14 @@ public partial class BrowserOrchestrator : IBrowserService
                     await AdjustSpeedReadAsync(-25, options, cancellationToken).ConfigureAwait(false);
                     break;
 
+                case CommandType.RegenerateArticleLayout
+                    when _navigationService.CurrentContext.ViewMode == ViewMode.CollectionItems
+                         && ReadingListSetupRow.Shows(_navigationService.ActiveCollection):
+                    // workspace-vkog4: in the Reading List, 'e' starts the browser-button walkthrough
+                    // (the same as Enter on its set-up row and 'e' on the launcher).
+                    await ExtensionSetupFlow.RunAsync(_commandContext, "Reading List", null, cancellationToken).ConfigureAwait(false);
+                    await RenderCurrentPageAsync(GetCurrentRenderOptions(), cancellationToken).ConfigureAwait(false);
+                    break;
                 case CommandType.RegenerateArticleLayout:
                     await ArticleLayoutCommandHandler.HandleRegenerateAsync(_commandContext, options, cancellationToken).ConfigureAwait(false);
                     break;

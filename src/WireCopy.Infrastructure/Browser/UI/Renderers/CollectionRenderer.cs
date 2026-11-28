@@ -174,6 +174,11 @@ internal class CollectionRenderer
             // the user is inside the collection view here, so "go back to your
             // articles" is the missing step, not just the `s` key.
             _helpers.WriteLine($"  {p.SecondaryText.AnsiFg}Nothing saved yet — go back to your articles ({Reset}{p.GetAccentFg().AnsiFg}b{Reset}{p.SecondaryText.AnsiFg}) and press{Reset} {p.GetAccentFg().AnsiFg}s{Reset} {p.SecondaryText.AnsiFg}to add them here{Reset}");
+            if (ReadingListSetupRow.Shows(collection))
+            {
+                _helpers.WriteLine(string.Empty);
+                RenderSetupRow(selectedIndex == 0, isCompact, width, p);
+            }
         }
         else if (isCompact)
         {
@@ -209,6 +214,13 @@ internal class CollectionRenderer
         return Math.Max(1, (remainingHeight + 1) / 3);
     }
 
+    private static string PreferredBrowserName()
+    {
+        var detected = (CommandHandlers.BrowserExtensionCard.CachedRegistrations ?? []).Where(r => r.Detected).ToList();
+        var pick = detected.FirstOrDefault(r => r.Id == "chrome") ?? detected.FirstOrDefault();
+        return pick is null ? "Chrome" : CommandHandlers.BrowserExtensionCard.ShortName(pick.DisplayName);
+    }
+
     private static string ExtractDomain(string url)
     {
         try
@@ -236,10 +248,18 @@ internal class CollectionRenderer
         RenderOptions options,
         ThemePalette p)
     {
-        var startIndex = Math.Max(0, Math.Min(scrollOffset, collection.Items.Count - maxItems));
-        var endIndex = Math.Min(collection.Items.Count, startIndex + maxItems);
+        // workspace-vkog4: the Reading List's set-up row is one more row after the last article.
+        var totalRows = ReadingListSetupRow.LastIndex(collection) + 1;
+        var startIndex = Math.Max(0, Math.Min(scrollOffset, totalRows - maxItems));
+        var endIndex = Math.Min(totalRows, startIndex + maxItems);
         for (var i = startIndex; i < endIndex; i++)
         {
+            if (i == collection.Items.Count)
+            {
+                RenderSetupRow(i == selectedIndex, false, width, p);
+                continue;
+            }
+
             var item = collection.Items[i];
             var isSelected = i == selectedIndex;
 
@@ -306,10 +326,18 @@ internal class CollectionRenderer
         RenderOptions options,
         ThemePalette p)
     {
-        var startIndex = Math.Max(0, Math.Min(scrollOffset, collection.Items.Count - maxItems));
-        var endIndex = Math.Min(collection.Items.Count, startIndex + maxItems);
+        // workspace-vkog4: the Reading List's set-up row is one more row after the last article.
+        var totalRows = ReadingListSetupRow.LastIndex(collection) + 1;
+        var startIndex = Math.Max(0, Math.Min(scrollOffset, totalRows - maxItems));
+        var endIndex = Math.Min(totalRows, startIndex + maxItems);
         for (var i = startIndex; i < endIndex; i++)
         {
+            if (i == collection.Items.Count)
+            {
+                RenderSetupRow(i == selectedIndex, true, width, p);
+                continue;
+            }
+
             var item = collection.Items[i];
             var isSelected = i == selectedIndex;
             var domain = ExtractDomain(item.Url);
@@ -358,6 +386,50 @@ internal class CollectionRenderer
         if (collection.Items.Count > endIndex)
         {
             _helpers.WriteLine($"  {p.SecondaryText.AnsiFg}... {collection.Items.Count - endIndex} more items below{Reset}");
+        }
+    }
+
+    /// <summary>
+    /// The Reading List's set-up row (workspace-vkog4): "+ Save articles from Chrome" until a browser has the
+    /// Wire Copy button, then "✓ Saving from Chrome is set up". Enter on it starts the walkthrough.
+    /// </summary>
+    private void RenderSetupRow(bool isSelected, bool compact, int width, ThemePalette p)
+    {
+        var summary = CommandHandlers.BrowserExtensionCard.RowSummary(
+            CommandHandlers.BrowserExtensionCard.CachedRegistrations ?? [],
+            BrowserExtension.BrowserConnections.Read(BrowserExtension.BrowserExtensionPaths.ConnectionsPath()));
+        var connected = summary.StartsWith("Connected · ", StringComparison.Ordinal);
+        var name = connected ? summary["Connected · ".Length..] : PreferredBrowserName();
+        var title = connected ? $"✓ Saving from {name} is set up" : $"+ Save articles from {name}";
+        var sub = connected
+            ? "Click the Wire Copy button on any article to save it here · Enter to add another browser"
+            : "Add the Wire Copy button in about a minute — Enter walks you through it, step by step";
+        var displayTitle = RenderHelpers.TruncateText(title, Math.Max(10, width - 4));
+        var displaySub = RenderHelpers.TruncateText(sub, Math.Max(10, width - 8));
+        var titleFg = connected ? p.GetSuccessFg().AnsiFg : p.PrimaryText.AnsiFg;
+
+        if (isSelected)
+        {
+            var contentWidth = width - 1;
+            var titlePad = Math.Max(0, contentWidth - 1 - RenderHelpers.GetDisplayWidth(displayTitle));
+            _helpers.WriteLine(
+                $" {p.HeaderBorderFg.AnsiFg}▌{Reset}" +
+                $"{p.SelectedItemBg.AnsiBg}{p.SelectedItemFg.AnsiFg}{Bold} {displayTitle}{new string(' ', titlePad)}{Reset}");
+            if (!compact)
+            {
+                var subPad = Math.Max(0, contentWidth - 5 - RenderHelpers.GetDisplayWidth(displaySub));
+                _helpers.WriteLine(
+                    $" {p.HeaderBorderFg.AnsiFg}▌{Reset}" +
+                    $"{p.SelectedItemBg.AnsiBg}{p.SecondaryText.AnsiFg}     {displaySub}{new string(' ', subPad)}{Reset}");
+            }
+        }
+        else
+        {
+            _helpers.WriteLine($"  {titleFg}{Bold}{displayTitle}{Reset}");
+            if (!compact)
+            {
+                _helpers.WriteLine($"       {p.SecondaryText.AnsiFg}{displaySub}{Reset}");
+            }
         }
     }
 }

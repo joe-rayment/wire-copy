@@ -56,6 +56,9 @@ public sealed record TileScreen
 
     /// <summary>A question shown in the footer row instead of the hints.</summary>
     public PromptLineState? Confirm { get; init; }
+
+    /// <summary>True: tiles take the routine accent (amber); false: plain launcher tiles in the screen's own colours (workspace-vkog4).</summary>
+    public bool RoutineTiles { get; init; } = true;
 }
 
 /// <summary>A grid cell: one whole tile, OR a boxed pair of two half tiles with a legend, OR empty (all null).</summary>

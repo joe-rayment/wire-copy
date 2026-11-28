@@ -19,19 +19,22 @@ public static class BrowserExtensionLauncher
     /// <param name="guidePath">Absolute path of <c>add-extension.html</c>.</param>
     /// <param name="browserName">Short browser name shown in the page title.</param>
     /// <param name="folder">Absolute path of the exported extension folder.</param>
+    /// <param name="extensionsUrl">The browser's own extensions page (e.g. <c>vivaldi://extensions</c>); null keeps the page's default.</param>
     /// <returns>An absolute <c>file:</c> URL; the query values are percent-escaped.</returns>
-    public static string BuildGuideUrl(string guidePath, string browserName, string folder) =>
+    public static string BuildGuideUrl(string guidePath, string browserName, string folder, string? extensionsUrl = null) =>
         new Uri(Path.GetFullPath(guidePath)).AbsoluteUri
         + "?browser=" + Uri.EscapeDataString(browserName)
-        + "&folder=" + Uri.EscapeDataString(folder);
+        + "&folder=" + Uri.EscapeDataString(folder)
+        + (extensionsUrl is null ? string.Empty : "&ext=" + Uri.EscapeDataString(extensionsUrl));
 
     /// <summary>Opens the guide page in the given browser, detached from this app.</summary>
     /// <param name="browser">A registration with a <see cref="BrowserRegistration.LaunchExecutable"/>.</param>
     /// <param name="browserName">Short browser name shown in the page title.</param>
     /// <param name="guidePath">Absolute path of <c>add-extension.html</c>.</param>
     /// <param name="folder">Absolute path of the exported extension folder.</param>
+    /// <param name="extensionsUrl">The browser's own extensions page; null keeps the page's default.</param>
     /// <returns>True when the browser process was started.</returns>
-    public static bool OpenGuidePage(BrowserRegistration browser, string browserName, string guidePath, string folder)
+    public static bool OpenGuidePage(BrowserRegistration browser, string browserName, string guidePath, string folder, string? extensionsUrl = null)
     {
         if (string.IsNullOrEmpty(browser.LaunchExecutable))
         {
@@ -40,7 +43,7 @@ public static class BrowserExtensionLauncher
 
         try
         {
-            var url = BuildGuideUrl(guidePath, browserName, folder);
+            var url = BuildGuideUrl(guidePath, browserName, folder, extensionsUrl);
             if (OperatingSystem.IsWindows())
             {
                 var psi = new ProcessStartInfo(browser.LaunchExecutable)

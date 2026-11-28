@@ -1076,7 +1076,8 @@ internal class StatusBarRenderer
             ],
             ViewMode.CollectionItems =>
             [
-                [(open, "open"), (KeyFor(CommandType.GeneratePodcast), "podcast"), ("J/K", "reorder"), (KeyFor(CommandType.DeleteItem), "remove"), (KeyFor(CommandType.ClearCollection), "clear"), (KeyFor(CommandType.OpenCommandLine), "cmd"), (back, "back")],
+                [(open, "open"), (KeyFor(CommandType.GeneratePodcast), "podcast"), ("e", "save from browser"), ("J/K", "reorder"), (KeyFor(CommandType.DeleteItem), "remove"), (KeyFor(CommandType.ClearCollection), "clear"), (KeyFor(CommandType.OpenCommandLine), "cmd"), (back, "back")],
+                [(open, "open"), (KeyFor(CommandType.GeneratePodcast), "podcast"), ("e", "save from browser"), (KeyFor(CommandType.DeleteItem), "remove"), (back, "back")],
                 [(open, "open"), (KeyFor(CommandType.GeneratePodcast), "podcast"), (KeyFor(CommandType.DeleteItem), "remove"), (back, "back")],
                 [(open, "open"), (back, "back")],
                 [(open, "open")],

@@ -525,6 +525,14 @@ internal static class CollectionCommandHandler
         try
         {
             ctx.NavigationService.EnterCollections();
+
+            // workspace-vkog4: the Reading List exists before anything is saved, so a first-time user opening
+            // it lands on the (empty) list and its "Save articles from Chrome" row — not on "No collections yet".
+            using (var scope = ctx.ScopeFactory.CreateScope())
+            {
+                await ctx.CreateCollectionService(scope).GetReadingListAsync(ct).ConfigureAwait(false);
+            }
+
             await ctx.RefreshCollectionsAsync(ct).ConfigureAwait(false);
 
             // Auto-enter the sole collection to skip the list screen

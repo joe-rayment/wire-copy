@@ -800,8 +800,8 @@ public class NavigationService : INavigationService
                 return idx;
             }
 
-            var count = _collectionState.ActiveCollection?.Items.Count ?? 0;
-            return Math.Min(idx, Math.Max(0, count - 1));
+            // workspace-vkog4: the Reading List's set-up row sits one past the last article.
+            return Math.Min(idx, Math.Max(0, ReadingListSetupRow.LastIndex(_collectionState.ActiveCollection)));
         }
         set => _collectionState.CollectionItemSelectedIndex = value;
     }

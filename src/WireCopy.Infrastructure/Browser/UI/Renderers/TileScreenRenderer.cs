@@ -50,7 +50,7 @@ internal static class TileScreenRenderer
                     selectedSlot = slots.Count;
                 }
 
-                slots.Add(Slot(cell.Tile, index, "routine", null, null, screen.Numbered));
+                slots.Add(Slot(cell.Tile, index, screen.RoutineTiles ? "routine" : "tile", null, null, screen.Numbered));
                 emitted++;
             }
             else if (cell.Top != null || cell.Bottom != null)
@@ -62,7 +62,7 @@ internal static class TileScreenRenderer
                         selectedSlot = slots.Count;
                     }
 
-                    slots.Add(Slot(cell.Top, index++, "routines", "top", cell.Legend, screen.Numbered));
+                    slots.Add(Slot(cell.Top, index++, screen.RoutineTiles ? "routines" : "tile", "top", cell.Legend, screen.Numbered));
                     emitted++;
                 }
 
@@ -73,7 +73,7 @@ internal static class TileScreenRenderer
                         selectedSlot = slots.Count;
                     }
 
-                    slots.Add(Slot(cell.Bottom, index, "routines", "bottom", null, screen.Numbered));
+                    slots.Add(Slot(cell.Bottom, index, screen.RoutineTiles ? "routines" : "tile", "bottom", null, screen.Numbered));
                     emitted++;
                 }
             }

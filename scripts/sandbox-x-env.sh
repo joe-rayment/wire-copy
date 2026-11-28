@@ -116,6 +116,15 @@ if [ -n "$Q" ]; then
   # shellcheck disable=SC2046
   "$Q" $(find "$A/pkgs" -path '*gdk-pixbuf-2.0*loaders*' -name '*.so') > "$ETC/gdk-loaders.cache" 2>/dev/null || true
 fi
+# dpkg -x runs no triggers, so the shared-mime-info database is never compiled. GTK sniffs image
+# types through it: without mime.cache every SVG icon is "unrecognized" and a GTK file chooser
+# (Chromium's "Load unpacked" folder window) aborts the browser.
+UMD="$A/pkgs/usr/bin/update-mime-database"
+[ -x "$UMD" ] && [ -d "$A/pkgs/usr/share/mime/packages" ] && "$UMD" "$A/pkgs/usr/share/mime" >/dev/null 2>&1 || true
+# Same for GSettings: GTK's file chooser reads org.gtk.Settings.FileChooser and aborts the process
+# ("No GSettings schemas are installed") when the schemas were never compiled.
+GCS="$(find "$A/pkgs" -name glib-compile-schemas -type f | head -1)"
+[ -n "$GCS" ] && [ -d "$A/pkgs/usr/share/glib-2.0/schemas" ] && "$GCS" "$A/pkgs/usr/share/glib-2.0/schemas" >/dev/null 2>&1 || true
 # The gates call `import`; Ubuntu ships it as import-im6.q16 behind an alternatives link
 # that dpkg -x does not create.
 IMPORT_BIN="$(ls "$A"/pkgs/usr/bin/import-im6* 2>/dev/null | head -1)"

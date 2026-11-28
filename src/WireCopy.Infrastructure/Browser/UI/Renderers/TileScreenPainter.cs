@@ -28,7 +28,7 @@ internal static class TileScreenPainter
         var contentWidth = LauncherRenderer.ContentWidthFor(width);
         var margin = new string(' ', LauncherRenderer.ColumnLeftMargin(width));
         var inner = Math.Max(4, contentWidth - 1);
-        var accent = palette.GetRoutineAccentFg().AnsiFg;
+        var accent = screen.RoutineTiles ? palette.GetRoutineAccentFg().AnsiFg : palette.PrimaryText.AnsiFg;
         var muted = palette.GetMutedFg().AnsiFg;
         var dim = palette.GetDimFg().AnsiFg;
         var primary = palette.PrimaryText.AnsiFg;

@@ -56,7 +56,7 @@ internal static class NavigationCommandHandler
             {
                 var maxVisible = CollectionRenderer.GetCollectionItemsVisibleCount(options.TerminalHeight, options.TerminalWidth, string.Equals(options.LayoutVariant, "Compact", StringComparison.Ordinal));
                 var halfPage = Math.Max(1, maxVisible / 2);
-                var maxIdx = Math.Max(0, activeCol.Items.Count - 1);
+                var maxIdx = Math.Max(0, ReadingListSetupRow.LastIndex(activeCol));
                 ctx.NavigationService.CollectionItemSelectedIndex =
                     Math.Min(ctx.NavigationService.CollectionItemSelectedIndex + halfPage, maxIdx);
                 AdjustCollectionItemScroll(ctx, options);
@@ -195,7 +195,7 @@ internal static class NavigationCommandHandler
             var activeCol = ctx.NavigationService.ActiveCollection;
             if (activeCol != null)
             {
-                ctx.NavigationService.CollectionItemSelectedIndex = Math.Max(0, activeCol.Items.Count - 1);
+                ctx.NavigationService.CollectionItemSelectedIndex = Math.Max(0, ReadingListSetupRow.LastIndex(activeCol));
                 AdjustCollectionItemScroll(ctx, options);
             }
         }
@@ -423,6 +423,15 @@ internal static class NavigationCommandHandler
 
             var activeCol = ctx.NavigationService.ActiveCollection;
             var activateIdx = ctx.NavigationService.CollectionItemSelectedIndex;
+
+            // workspace-vkog4: the set-up row walks the user through adding the browser button.
+            if (ReadingListSetupRow.IsRow(activeCol, activateIdx))
+            {
+                await ExtensionSetupFlow.RunAsync(ctx, "Reading List", null, ct).ConfigureAwait(false);
+                await ctx.RenderCurrentPageAsync(ctx.GetCurrentRenderOptions(), ct).ConfigureAwait(false);
+                return;
+            }
+
             if (activeCol != null && activateIdx >= 0 && activateIdx < activeCol.Items.Count)
             {
                 var selectedItem = activeCol.Items[activateIdx];
@@ -578,7 +587,7 @@ internal static class NavigationCommandHandler
             var activeCol = ctx.NavigationService.ActiveCollection;
             if (activeCol != null)
             {
-                var maxItemIdx = activeCol.Items.Count - 1;
+                var maxItemIdx = ReadingListSetupRow.LastIndex(activeCol);
                 if (maxItemIdx >= 0)
                 {
                     ctx.NavigationService.CollectionItemSelectedIndex =
@@ -654,7 +663,7 @@ internal static class NavigationCommandHandler
             var activeCol = ctx.NavigationService.ActiveCollection;
             if (activeCol != null)
             {
-                var maxItemIdx = Math.Max(0, activeCol.Items.Count - 1);
+                var maxItemIdx = Math.Max(0, ReadingListSetupRow.LastIndex(activeCol));
                 ctx.NavigationService.CollectionItemSelectedIndex = Math.Clamp(index, 0, maxItemIdx);
                 AdjustCollectionItemScroll(ctx, options);
             }

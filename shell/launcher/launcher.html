@@ -346,16 +346,20 @@ window.__renderLauncher = function (msg) {
 function fitTitle () {
   const t = $('apptitle')
   t.style.fontSize = ''
-  const row = $('title-row')
   const inner = $('masthead-inner')
   const right = $('header-right')
   const gap = parseFloat(getComputedStyle(inner).columnGap) || 0
   const room = inner.clientWidth - (right.offsetWidth ? right.offsetWidth + gap : 0) - 2
-  if (room <= 0 || row.scrollWidth <= room) return
+  // What the title row needs: the text plus the cursor beside it. Not row.scrollWidth — the row is a
+  // block that stretches to the column, so a long tagline would make it look too wide at any size.
+  const cursor = $('cursor-block')
+  const cs = getComputedStyle(cursor)
+  const need = () => t.scrollWidth + cursor.offsetWidth + (parseFloat(cs.marginLeft) || 0)
+  if (room <= 0 || need() <= room) return
   let px = parseFloat(getComputedStyle(t).fontSize)
-  px = Math.max(22, Math.floor(px * room / row.scrollWidth))
+  px = Math.max(22, Math.floor(px * room / need()))
   t.style.fontSize = px + 'px'
-  while (row.scrollWidth > room && px > 22) t.style.fontSize = --px + 'px'
+  while (need() > room && px > 22) t.style.fontSize = --px + 'px'
 }
 window.addEventListener('resize', () => { if (lastMsg) fitTitle() })
 
