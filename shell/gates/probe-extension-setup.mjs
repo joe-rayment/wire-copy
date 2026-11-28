@@ -241,6 +241,22 @@ try {
   check('11 launcher e opens the walkthrough (already added)', /^Wire Copy is in Chromium/.test(s.title || '') && /Launcher/.test(s.eyebrow || ''), s.title)
   shot('launcher-e')
   await k('Escape', 1500)
+
+  // 12. Settings > Browser extension > Enter: the same walkthrough, for the browser picked there.
+  env.type(':settings'); await k('Return', 2500)
+  await k('Up', 600) // the list wraps: Up from the top lights its last row, Browser extension
+  t = await termText()
+  console.log('[settings bottom] ' + t.slice(-300))
+  await k('Return', 2500)
+  t = await termText()
+  console.log('[settings card] ' + t.slice(0, 300))
+  check('12 Settings > Browser extension opens its card', /Save articles from Chromium/.test(t), t.slice(0, 120))
+  await k('Return', 2500); s = await pane(); say('settings-enter', s)
+  check('12 Enter on the card opens the walkthrough for Chromium', /^Wire Copy is in Chromium/.test(s.title || '') && /^Settings › Save from Chromium/.test(s.eyebrow || ''), `${s.eyebrow} | ${s.title}`)
+  shot('settings-walkthrough')
+  await k('Escape', 2000)
+  t = await termText()
+  check('12 Esc returns to the Settings card', /Save articles from Chromium/.test(t), t.slice(0, 120))
 } catch (e) {
   console.error('PROBE ERROR:', e)
   console.error(shell.stderrText.slice(-1500))
