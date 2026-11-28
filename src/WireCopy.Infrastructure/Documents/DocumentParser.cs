@@ -24,7 +24,7 @@ public sealed class DocumentParser : IDocumentParser
     private readonly Dictionary<DocumentKind, IDocumentFormatReader> _readers;
 
     public DocumentParser()
-        : this([new PdfDocumentReader()])
+        : this([new PdfDocumentReader(), new WordDocumentReader(), new PowerPointDocumentReader()])
     {
     }
 
