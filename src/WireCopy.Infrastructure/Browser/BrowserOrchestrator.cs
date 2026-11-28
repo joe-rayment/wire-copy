@@ -1197,6 +1197,13 @@ public partial class BrowserOrchestrator : IBrowserService
             await UndoCommandHandler.ClearOnAction(_commandContext, cancellationToken).ConfigureAwait(false);
         }
 
+        // workspace-80vp3: with a private document on screen only reading and leaving are
+        // allowed; anything that would store or send it answers with one line instead.
+        if (await TryHandleDocumentCommandAsync(command, options, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
         try
         {
             // Handle launcher-specific commands first

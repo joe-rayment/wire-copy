@@ -38,6 +38,9 @@ public sealed class DocumentParser : IDocumentParser
 
     public DocumentParseResult Parse(string path, CancellationToken cancellationToken)
     {
+        // Marked BEFORE anything is read or shown, so no outlet can carry the file's name
+        // or its text from this moment on — whoever asked for the parse.
+        PrivateDocuments.MarkFile(path);
         try
         {
             if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
@@ -60,6 +63,7 @@ public sealed class DocumentParser : IDocumentParser
             file.Position = 0;
             var document = reader.Read(file, Path.GetFileNameWithoutExtension(path), cancellationToken);
             document = document with { Blocks = FlowText.WithoutContentsList(WithoutTitle(document)) };
+            PrivateDocuments.MarkText(document.Title, document.Blocks.Select(b => b.Text));
             return document.Blocks.Count == 0
                 ? DocumentParseResult.Failed(DocumentParseFailure.NoText)
                 : DocumentParseResult.Ok(document);

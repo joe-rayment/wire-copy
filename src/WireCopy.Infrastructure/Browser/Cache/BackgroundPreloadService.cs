@@ -12,6 +12,7 @@ using WireCopy.Domain.Entities.Browser;
 using WireCopy.Domain.Enums.Browser;
 using WireCopy.Domain.ValueObjects.Browser;
 using WireCopy.Infrastructure.Configuration;
+using WireCopy.Infrastructure.Documents;
 using WireCopy.Infrastructure.Podcast;
 using WireCopy.Infrastructure.Podcast.Cache;
 
@@ -182,6 +183,11 @@ internal sealed partial class BackgroundPreloadService : IPreloadService
 
     public void NotifyPageLoaded(Page page)
     {
+        if (page.IsPrivateDocument)
+        {
+            return; // workspace-80vp3: nothing about a private document is prefetched
+        }
+
         // Page loaded — queue will be rebuilt on next selection change.
         _logger.LogDebug("Page loaded: {Url}", page.Url);
 
@@ -264,7 +270,7 @@ internal sealed partial class BackgroundPreloadService : IPreloadService
 
     public void NotifySelectionChanged(int selectedIndex, IReadOnlyList<LinkNode> visibleNodes, string currentPageUrl)
     {
-        if (_disposed)
+        if (_disposed || PrivateDocuments.IsDocumentUrl(currentPageUrl))
         {
             return;
         }

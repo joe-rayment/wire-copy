@@ -88,6 +88,34 @@ public partial class BrowserOrchestrator
     private void OnDocumentsWaiting() => _documentSignal.TrySetResult();
 
     /// <summary>
+    /// The gate every command passes while a document is on screen. True when the command
+    /// was dealt with here: refreshed from the file, or refused with its one-line reason.
+    /// </summary>
+    private async Task<bool> TryHandleDocumentCommandAsync(NavigationCommand command, RenderOptions options, CancellationToken cancellationToken)
+    {
+        var page = _navigationService.CurrentPage;
+        if (page?.IsPrivateDocument != true || _navigationService.CurrentContext.ViewMode != ViewMode.Readable)
+        {
+            return false;
+        }
+
+        if (DocumentCommandPolicy.IsRefresh(command.Type))
+        {
+            await TryRefreshDocumentAsync(page.Url, options, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+
+        if (DocumentCommandPolicy.IsAllowed(command.Type))
+        {
+            return false;
+        }
+
+        _navigationService.SetStatusMessage(DocumentCommandPolicy.Refusal(command.Type), TimeSpan.FromSeconds(6));
+        await RenderCurrentPageAsync(options, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
     /// Opens every document the shell has handed over. Called at the top of the main loop,
     /// the one place where no modal screen owns the terminal. True when something was opened
     /// or refused, so the loop re-reads its state.

@@ -3,6 +3,7 @@
 using Microsoft.Extensions.Logging;
 using WireCopy.Application.Interfaces;
 using WireCopy.Domain.Entities.Bookmarks;
+using WireCopy.Infrastructure.Documents;
 
 namespace WireCopy.Infrastructure.Bookmarks;
 
@@ -40,6 +41,7 @@ public class BookmarkService : IBookmarkService
 
     public async Task<Bookmark> AddBookmarkAsync(string name, string url, CancellationToken cancellationToken = default)
     {
+        PrivateDocuments.Guard(url); // workspace-80vp3: a private document is never bookmarked
         var nextOrder = await _repository.GetNextSortOrderAsync(cancellationToken).ConfigureAwait(false);
         var bookmark = Bookmark.Create(name, url, nextOrder);
         await _repository.AddAsync(bookmark, cancellationToken).ConfigureAwait(false);

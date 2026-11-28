@@ -14,6 +14,7 @@ using Microsoft.Extensions.Options;
 using WireCopy.Application.DTOs.Podcast;
 using WireCopy.Application.Interfaces;
 using WireCopy.Application.Interfaces.Podcast;
+using WireCopy.Infrastructure.Documents;
 
 namespace WireCopy.Infrastructure.Podcast.AudioEngine;
 
@@ -578,6 +579,14 @@ public sealed class AudioEngineNarrator : IPodcastNarrator
     internal JobRequest BuildJobRequest(NarrationRequest request, string engineFingerprint)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        // workspace-80vp3: the last gate before text leaves for audio-engine. A private
+        // document is refused by its address and, failing that, by its text.
+        foreach (var chapter in request.Chapters)
+        {
+            PrivateDocuments.Guard(chapter.SourceUrl);
+            PrivateDocuments.GuardText(chapter.Text);
+        }
 
         string? coverArt = null;
         var coverHash = string.Empty;

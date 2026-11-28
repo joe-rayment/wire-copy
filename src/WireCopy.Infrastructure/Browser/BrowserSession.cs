@@ -7,6 +7,7 @@ using WireCopy.Application.Interfaces;
 using WireCopy.Application.Interfaces.Browser;
 using WireCopy.Infrastructure.Browser.Shell;
 using WireCopy.Infrastructure.Configuration;
+using WireCopy.Infrastructure.Documents;
 
 namespace WireCopy.Infrastructure.Browser;
 
@@ -579,7 +580,8 @@ public sealed class BrowserSession : IBrowserSession, IAsyncDisposable
     /// <inheritdoc />
     public async Task<PaneOpenResult> OpenInPaneAsync(string url)
     {
-        if (_disposed || !_shell.IsConnected || string.IsNullOrWhiteSpace(url))
+        // workspace-80vp3: a private document has no live page and is never handed to the browser.
+        if (_disposed || !_shell.IsConnected || string.IsNullOrWhiteSpace(url) || PrivateDocuments.IsDocumentUrl(url))
         {
             return PaneOpenResult.NotAttached;
         }

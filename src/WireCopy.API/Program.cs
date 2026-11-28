@@ -462,12 +462,18 @@ public class Program
 
         // Reconfigure Serilog to file-only for browse mode (suppress console output for TUI).
         // workspace-v3pz: also fan out to the in-memory ring so `:logs` can show them.
+        // workspace-80vp3: both outlets sit behind the redaction, so a line that mentions a
+        // private document (its path, name, title or text) is withheld from the file AND from
+        // the in-app ring, which `:logs` can export.
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Information()
             .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
             .MinimumLevel.Override("System", LogEventLevel.Warning)
-            .WriteTo.File("logs/wirecopy-.log", rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7)
-            .WriteTo.Sink(LogBuffer)
+            .WriteTo.Sink(WireCopy.Infrastructure.Logging.PrivateDocumentRedactingSink.Around(outlets =>
+            {
+                outlets.File("logs/wirecopy-.log", rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7);
+                outlets.Sink(LogBuffer);
+            }))
             .CreateLogger();
 
         // Pass null when no URL provided to trigger the launcher home screen

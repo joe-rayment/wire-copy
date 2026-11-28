@@ -3,6 +3,7 @@
 using Microsoft.Extensions.Logging;
 using WireCopy.Application.Interfaces;
 using WireCopy.Domain.Entities.Collections;
+using WireCopy.Infrastructure.Documents;
 
 namespace WireCopy.Infrastructure.Collections;
 
@@ -162,6 +163,7 @@ public class CollectionService : ICollectionService
 
     public async Task<CollectionItem> SaveToReadingListAsync(string url, string title, CancellationToken cancellationToken = default)
     {
+        PrivateDocuments.Guard(url); // workspace-80vp3: a private document is never saved
         var collection = await GetOrCreateReadingListAsync(cancellationToken).ConfigureAwait(false);
         var item = collection.AddOrMoveToTop(url, title);
         await _repository.UpdateAsync(collection, cancellationToken).ConfigureAwait(false);
@@ -173,7 +175,7 @@ public class CollectionService : ICollectionService
     public async Task<int> SaveAllToReadingListAsync(IEnumerable<(string Url, string Title)> items, CancellationToken cancellationToken = default)
     {
         var collection = await GetOrCreateReadingListAsync(cancellationToken).ConfigureAwait(false);
-        var added = collection.AddItemsAtEnd(items);
+        var added = collection.AddItemsAtEnd(items.Where(i => !PrivateDocuments.IsDocumentUrl(i.Url)));
         await _repository.UpdateAsync(collection, cancellationToken).ConfigureAwait(false);
         await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         _logger.LogInformation("Saved {Count} new item(s) to Reading List", added);
@@ -265,6 +267,8 @@ public class CollectionService : ICollectionService
 
     private async Task<CollectionItem?> SaveItemToCollection(Collection collection, string url, string title, CancellationToken cancellationToken)
     {
+        PrivateDocuments.Guard(url); // workspace-80vp3: a private document is never saved
+
         // Duplicate URL detection: silently skip if URL already exists
         if (collection.ContainsUrl(url))
         {

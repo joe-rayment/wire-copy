@@ -8,6 +8,7 @@ using WireCopy.Application.DTOs.Browser;
 using WireCopy.Application.Interfaces.Browser;
 using WireCopy.Domain.ValueObjects.Browser;
 using WireCopy.Infrastructure.Configuration;
+using WireCopy.Infrastructure.Documents;
 
 namespace WireCopy.Infrastructure.Browser.Cache;
 
@@ -90,7 +91,8 @@ public sealed class InMemoryPageCache : IPageCache, IDisposable
 
     public void Put(string requestUrl, PageLoadResult result)
     {
-        if (!result.Success)
+        // workspace-80vp3: a private document is never cached, whoever asks.
+        if (!result.Success || PrivateDocuments.IsDocumentUrl(requestUrl))
         {
             return;
         }
@@ -264,6 +266,11 @@ public sealed class InMemoryPageCache : IPageCache, IDisposable
 
     public void PutBuildCache(string url, PageBuildCache buildCache)
     {
+        if (PrivateDocuments.IsDocumentUrl(url))
+        {
+            return; // workspace-80vp3: a private document is never cached
+        }
+
         var key = NormalizeUrl(url);
 
         // Always store in standalone dict (survives HTML cache removal by fallback retries)

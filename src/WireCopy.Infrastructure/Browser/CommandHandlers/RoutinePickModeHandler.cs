@@ -35,6 +35,11 @@ internal static class RoutinePickModeHandler
 
     private static async Task<(bool Changed, string? Failure)> OpenCoreAsync(CommandContext ctx, RenderOptions options, RoutinePickRequest request, CancellationToken ct)
     {
+        if (Documents.PrivateDocuments.IsDocumentUrl(request.SiteUrl))
+        {
+            return (false, "A routine reads web sites. " + Documents.PrivateDocuments.NotSaved + "."); // workspace-80vp3
+        }
+
         using var scope = ctx.ScopeFactory.CreateScope();
         var sp = scope.ServiceProvider;
         var scheduleStore = sp.GetRequiredService<IScheduleStore>();

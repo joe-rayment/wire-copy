@@ -23,6 +23,7 @@ internal class RenderHelpers
 
     private static readonly object DebugFrameLock = new();
     private static long _debugFrameSeq;
+    private static int _debugFramesWithheld;
 
     /// <summary>
     /// Frame buffer for atomic single-write rendering (workspace-1f5a).
@@ -584,6 +585,28 @@ internal class RenderHelpers
     {
         if (DebugFramePath == null)
         {
+            return;
+        }
+
+        // workspace-80vp3: a frame is the screen, and the screen may show a private document.
+        // From the first document until the app quits, no frame is written; the dump says so once.
+        if (Documents.PrivateDocuments.AnyMarked)
+        {
+            if (System.Threading.Interlocked.Exchange(ref _debugFramesWithheld, 1) == 0)
+            {
+                try
+                {
+                    lock (DebugFrameLock)
+                    {
+                        File.AppendAllText(DebugFramePath, "frames withheld from here on: a private document was opened this session\n");
+                    }
+                }
+                catch (IOException)
+                {
+                    // Diagnostic must never break the renderer.
+                }
+            }
+
             return;
         }
 

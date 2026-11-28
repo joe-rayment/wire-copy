@@ -126,6 +126,19 @@ internal static class SearchCommandHandler
             command = $"layout {parts[1].Trim().ToLowerInvariant()}";
         }
 
+        // workspace-80vp3: with a private document on screen, only the commands that leave
+        // it or concern the app may run — never one that stores, sends or re-analyses it.
+        if (ctx.NavigationService.CurrentPage?.IsPrivateDocument == true
+            && ctx.NavigationService.CurrentContext.ViewMode == ViewMode.Readable
+            && !Documents.DocumentCommandPolicy.IsAllowedCommandLine(command))
+        {
+            ctx.NavigationService.SetStatusMessage(
+                "Not for documents \u2014 they stay in memory only and never leave this computer",
+                TimeSpan.FromSeconds(6));
+            await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
+            return true;
+        }
+
         switch (command)
         {
             case "q" or "quit":

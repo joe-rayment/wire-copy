@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using WireCopy.Infrastructure.Browser.Cache;
+using WireCopy.Infrastructure.Documents;
 
 namespace WireCopy.Infrastructure.Podcast.Cache;
 
@@ -131,6 +132,11 @@ internal sealed class ArticleContentCache : IArticleContentCache
 
     public async Task PutAsync(string url, ExtractedArticle article, CancellationToken cancellationToken = default)
     {
+        if (PrivateDocuments.IsDocumentUrl(url))
+        {
+            return; // workspace-80vp3: a private document's text never reaches the disk
+        }
+
         var key = UrlNormalizer.Normalize(url);
 
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);

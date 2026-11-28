@@ -2,6 +2,7 @@
 
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using WireCopy.Infrastructure.Documents;
 
 namespace WireCopy.Infrastructure.Browser.Cache;
 
@@ -30,10 +31,11 @@ public sealed class PreloadCheckpoint
     {
         try
         {
+            // workspace-80vp3: a private document's address is never checkpointed.
             var checkpoint = new PreloadCheckpoint
             {
-                PageUrl = pageUrl,
-                RemainingUrls = remaining.ToList(),
+                PageUrl = PrivateDocuments.IsDocumentUrl(pageUrl) ? null : pageUrl,
+                RemainingUrls = remaining.Where(u => !PrivateDocuments.IsDocumentUrl(u)).ToList(),
                 SavedAt = DateTimeOffset.UtcNow,
             };
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);

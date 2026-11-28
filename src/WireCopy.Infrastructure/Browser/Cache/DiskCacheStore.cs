@@ -8,6 +8,7 @@ using WireCopy.Application.DTOs.Browser;
 using WireCopy.Domain.Entities.Browser;
 using WireCopy.Domain.Enums.Browser;
 using WireCopy.Domain.ValueObjects.Browser;
+using WireCopy.Infrastructure.Documents;
 
 namespace WireCopy.Infrastructure.Browser.Cache;
 
@@ -143,6 +144,11 @@ internal sealed class DiskCacheStore
     /// </summary>
     public void Write(string normalizedUrl, PageLoadResult result, CacheEntryMetadata metadata)
     {
+        if (PrivateDocuments.IsDocumentUrl(normalizedUrl))
+        {
+            return; // workspace-80vp3: a private document never reaches the disk
+        }
+
         try
         {
             EnsureDirectoryExists();
@@ -297,6 +303,11 @@ internal sealed class DiskCacheStore
     /// </summary>
     public void WriteBuildCache(string normalizedUrl, PageBuildCache buildCache)
     {
+        if (PrivateDocuments.IsDocumentUrl(normalizedUrl))
+        {
+            return; // workspace-80vp3: a private document never reaches the disk
+        }
+
         try
         {
             EnsureDirectoryExists();

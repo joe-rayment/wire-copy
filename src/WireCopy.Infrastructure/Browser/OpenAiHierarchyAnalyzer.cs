@@ -14,6 +14,7 @@ using WireCopy.Application.Interfaces.Browser;
 using WireCopy.Domain.Enums.Browser;
 using WireCopy.Domain.ValueObjects.Browser;
 using WireCopy.Infrastructure.Configuration;
+using WireCopy.Infrastructure.Documents;
 
 namespace WireCopy.Infrastructure.Browser;
 
@@ -1447,6 +1448,9 @@ internal sealed class OpenAiHierarchyAnalyzer : IHierarchyAnalyzer
 
     private static List<ChatMessage> BuildMessages(string systemPrompt, string userPrompt, byte[]? screenshot)
     {
+        // workspace-80vp3: the last gate before a prompt leaves this computer.
+        PrivateDocuments.GuardText(userPrompt);
+
         var userParts = new List<ChatMessageContentPart>();
         if (screenshot is { Length: > 0 })
         {

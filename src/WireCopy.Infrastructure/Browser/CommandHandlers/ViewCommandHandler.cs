@@ -192,6 +192,14 @@ internal static class ViewCommandHandler
     public static async Task HandleDumpHtml(CommandContext ctx, RenderOptions options, CancellationToken ct)
     {
         var page = ctx.NavigationService.CurrentPage;
+        if (page?.IsPrivateDocument == true)
+        {
+            // workspace-80vp3: a private document is never written to a file.
+            ctx.NavigationService.SetStatusMessage("Not dumped \u2014 " + Documents.PrivateDocuments.NotSaved, TimeSpan.FromSeconds(6));
+            await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
+            return;
+        }
+
         if (page == null || string.IsNullOrEmpty(page.RawHtml))
         {
             ctx.NavigationService.SetStatusMessage("No page loaded to dump");
