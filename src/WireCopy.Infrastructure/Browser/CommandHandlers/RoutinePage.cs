@@ -61,18 +61,13 @@ internal static class RoutinePage
             Columns = 2,
             Selected = selected,
             AppLabel = "Routine",
-            Hints = new List<LauncherHint>
-            {
-                new() { Key = "Enter", Label = "open" },
-                new() { Key = "1-9", Label = "jump" },
-                new() { Key = "a", Label = "add a site" },
-                new() { Key = "r", Label = "run now" },
-                new() { Key = "Space", Label = "on/off" },
-                new() { Key = "d", Label = "remove" },
-                new() { Key = "?", Label = "all keys" },
-            },
+            Hints = HintsFor(null),
         };
     }
+
+    /// <summary>The screen with <paramref name="selected"/> lit and the footer's Enter naming what it does to that tile (workspace-kx5ef).</summary>
+    public static TileScreen Select(TileScreen screen, int selected) =>
+        screen with { Selected = selected, Hints = HintsFor(TileGrid.ItemAt(screen, selected)?.Id ?? (selected == TileGrid.Bar ? "bar" : null)) };
 
     /// <summary>host[:port] plus the path when it is not "/".</summary>
     internal static string SiteLabel(string sourceUrl)
@@ -107,5 +102,34 @@ internal static class RoutinePage
             Hint = SiteLabel(url),
             Detail = string.Join(" · ", steps.Select(s => $"{s.SectionName} ({RoutineText.Take(s)})")),
         };
+    }
+
+    private static List<LauncherHint> HintsFor(string? litId)
+    {
+        var enter = litId switch
+        {
+            "schedule" => "change schedule",
+            "name" => "rename",
+            "podcast" => "rename feed",
+            "lastRun" => "see last run",
+            "addSite" or "bar" => "add a site",
+            _ => "open",
+        };
+        var hints = new List<LauncherHint> { new() { Key = "Enter", Label = enter } };
+        if (litId != "schedule")
+        {
+            hints.Add(new() { Key = "s", Label = "schedule" });
+        }
+
+        hints.Add(new() { Key = "a", Label = "add a site" });
+        hints.Add(new() { Key = "r", Label = "run now" });
+        hints.Add(new() { Key = "Space", Label = "on/off" });
+        if (litId is not null && litId.StartsWith("site:", StringComparison.Ordinal))
+        {
+            hints.Add(new() { Key = "d", Label = "remove" });
+        }
+
+        hints.Add(new() { Key = "?", Label = "all keys" });
+        return hints;
     }
 }

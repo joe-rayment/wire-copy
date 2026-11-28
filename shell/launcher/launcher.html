@@ -336,8 +336,28 @@ window.__renderLauncher = function (msg) {
   paintPaging(state)
   paintFooter(state)
   paintPromptLine(state)
+  fitTitle()
   window.__launcherReady = true
 }
+
+// A long title ("Mon, Wed, Fri at 07:00", a long routine name) must not push the masthead
+// onto two rows or the page past the window: shrink its type until it fits beside the
+// count on the right (workspace-kx5ef). The CSS clamp() is the size it starts from.
+function fitTitle () {
+  const t = $('apptitle')
+  t.style.fontSize = ''
+  const row = $('title-row')
+  const inner = $('masthead-inner')
+  const right = $('header-right')
+  const gap = parseFloat(getComputedStyle(inner).columnGap) || 0
+  const room = inner.clientWidth - (right.offsetWidth ? right.offsetWidth + gap : 0) - 2
+  if (room <= 0 || row.scrollWidth <= room) return
+  let px = parseFloat(getComputedStyle(t).fontSize)
+  px = Math.max(22, Math.floor(px * room / row.scrollWidth))
+  t.style.fontSize = px + 'px'
+  while (row.scrollWidth > room && px > 22) t.style.fontSize = --px + 'px'
+}
+window.addEventListener('resize', () => { if (lastMsg) fitTitle() })
 
 // ── Zoom: the shell persists a font size; apply it before first paint so the
 //    saved zoom is honoured immediately. zoom = px / 18 (design body = 18px). ──

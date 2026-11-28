@@ -57,21 +57,19 @@ internal static class RoutineSchedulePage
             Tagline = message ?? RoutineText.ScheduleNote,
             CountLabel = next,
             FooterCount = next,
-            BarPlaceholder = $"Time: {recipe.Cadence.LocalTime:HH:mm}",
+            BarPlaceholder = $"Time: {recipe.Cadence.LocalTime:HH:mm} · type a new time to change it",
             Cells = cells,
             Columns = cols,
             RowsPerPage = (cells.Count + cols - 1) / cols,
             Selected = selected,
             AppLabel = "Schedule",
-            Hints = new List<LauncherHint>
-            {
-                new() { Key = "Enter", Label = "choose" },
-                new() { Key = "Space", Label = "day on/off" },
-                new() { Key = "t", Label = "time" },
-                new() { Key = "Esc", Label = "done" },
-            },
+            Hints = HintsFor(null),
         };
     }
+
+    /// <summary>The screen with <paramref name="selected"/> lit and the footer's Enter naming what it will do (workspace-kx5ef).</summary>
+    public static TileScreen Select(TileScreen screen, int selected) =>
+        screen with { Selected = selected, Hints = HintsFor(selected == TileGrid.Bar ? null : TileGrid.ItemAt(screen, selected), selected == TileGrid.Bar) };
 
     public static async Task OpenAsync(CommandContext ctx, Guid routineId, CancellationToken ct)
     {
@@ -101,7 +99,7 @@ internal static class RoutineSchedulePage
             }
 
             selected = TileGrid.IndexOfId(screen, selectedId, selected);
-            screen = screen with { Selected = selected };
+            screen = Select(screen, selected);
             ctx.Renderer.RenderTileScreen(screen, ctx.GetCurrentRenderOptions());
 
             var command = await ctx.InputHandler.WaitForInputAsync(ct).ConfigureAwait(false);
@@ -210,7 +208,7 @@ internal static class RoutineSchedulePage
             "Time: ",
             seed,
             null,
-            (_, message) => Build(recipe, DateTimeOffset.Now, TileGrid.Bar, columns, message),
+            (_, message) => Select(Build(recipe, DateTimeOffset.Now, TileGrid.Bar, columns, message), TileGrid.Bar),
             ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -237,6 +235,30 @@ internal static class RoutineSchedulePage
         }
 
         await RoutineEditorHandler.SaveAsync(ctx, recipe).ConfigureAwait(false);
-        return null;
+        return "Saved · " + (recipe.Enabled ? RoutineText.NextRun(recipe.Cadence, DateTimeOffset.Now) : "the routine is off, so it will not run until you turn it on");
+    }
+
+    private static List<LauncherHint> HintsFor(Tile? lit, bool onBar = false)
+    {
+        string? enter = onBar ? "type a time" : null;
+        if (lit is not null && lit.Id.StartsWith("day:", StringComparison.Ordinal))
+        {
+            enter = $"turn {lit.Title[0]}{lit.Title[1..].ToLowerInvariant()} {(lit.Disabled ? "on" : "off")}";
+        }
+        else if (lit is not null && lit.Id.StartsWith("preset:", StringComparison.Ordinal))
+        {
+            enter = lit.Hint.EndsWith(" · current", StringComparison.Ordinal) ? null : $"run on {lit.Title.ToLowerInvariant()}";
+        }
+
+        var hints = new List<LauncherHint>();
+        if (enter is not null)
+        {
+            hints.Add(new() { Key = "Enter", Label = enter });
+        }
+
+        hints.Add(new() { Key = "1-9", Label = "pick a day or preset" });
+        hints.Add(new() { Key = "t", Label = "change time" });
+        hints.Add(new() { Key = "Esc", Label = "back · saves as you go" });
+        return hints;
     }
 }

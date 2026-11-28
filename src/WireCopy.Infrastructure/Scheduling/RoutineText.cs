@@ -52,7 +52,7 @@ public static class RoutineText
     /// <summary>Frequency with " · " read as " at " ("Weekdays at 07:00").</summary>
     public static string FrequencyInWords(Cadence cadence) => Frequency(cadence).Replace(" · ", " at ", StringComparison.Ordinal);
 
-    /// <summary>"Daily · 05:00", "Weekdays · 05:00", "Weekends · 05:00" or "Mon, Wed, Fri · 05:00".</summary>
+    /// <summary>"Daily · 05:00", "Weekdays · 05:00", "Weekends · 05:00", "Mon–Sat · 05:00" or "Mon, Wed, Fri · 05:00".</summary>
     public static string Frequency(Cadence cadence)
     {
         ArgumentNullException.ThrowIfNull(cadence);
@@ -72,7 +72,7 @@ public static class RoutineText
         }
         else
         {
-            label = string.Join(", ", MonToSun.Where(days.Contains).Select(ShortDay));
+            label = DayRuns(days);
         }
 
         return $"{label} · {Hm(cadence.LocalTime)}";
@@ -408,5 +408,39 @@ public static class RoutineText
         }
 
         return $"{word} {target.ToString("HH:mm", CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>The days Monday-first, three or more in a row written as a range: "Mon–Sat", "Mon, Wed, Fri", "Mon–Wed, Sat" (workspace-kx5ef).</summary>
+    private static string DayRuns(IReadOnlySet<DayOfWeek> days)
+    {
+        var parts = new List<string>();
+        var i = 0;
+        while (i < MonToSun.Length)
+        {
+            if (!days.Contains(MonToSun[i]))
+            {
+                i++;
+                continue;
+            }
+
+            var end = i;
+            while (end + 1 < MonToSun.Length && days.Contains(MonToSun[end + 1]))
+            {
+                end++;
+            }
+
+            if (end - i >= 2)
+            {
+                parts.Add($"{ShortDay(MonToSun[i])}–{ShortDay(MonToSun[end])}");
+            }
+            else
+            {
+                parts.AddRange(MonToSun[i..(end + 1)].Select(ShortDay));
+            }
+
+            i = end + 1;
+        }
+
+        return string.Join(", ", parts);
     }
 }

@@ -43,7 +43,7 @@ internal static class RoutineEditorHandler
             var screen = RoutinePage.Build(recipe, lastRun, DateTimeOffset.Now, ctx.Bookmarks?.ToList() ?? new List<Bookmark>(), 0, barError ?? (recipe.Steps.Count > 0 ? firstHint : null), tracker.Get(routineId));
             barError = null;
             selected = TileGrid.IndexOfId(screen, selectedId, selected);
-            screen = screen with { Selected = selected };
+            screen = RoutinePage.Select(screen, selected);
             ctx.Renderer.RenderTileScreen(screen, ctx.GetCurrentRenderOptions());
 
             inputTask ??= TakeParked(ctx) ?? ctx.InputHandler.WaitForInputAsync(ct);
@@ -68,6 +68,7 @@ internal static class RoutineEditorHandler
                     $"Routines › {recipe.Name}",
                     [
                         ("ENTER", "Open or change what is lit"),
+                        ("S", "Change the schedule: days and time"),
                         ("1-9", "Jump to a tile"),
                         ("A", "Add a site"),
                         ("D", "Remove the lit site"),
@@ -112,6 +113,10 @@ internal static class RoutineEditorHandler
             else if (command.RawKeyChar == 'd' && tile is not null && tile.Id.StartsWith("site:", StringComparison.Ordinal))
             {
                 await RemoveAsync(ctx, screen, recipe, tile, ct).ConfigureAwait(false);
+            }
+            else if (command.RawKeyChar == 's' && selected != TileGrid.Bar)
+            {
+                await RoutineSchedulePage.OpenAsync(ctx, recipe.Id, ct).ConfigureAwait(false);
             }
             else if (command.RawKeyChar == 'r')
             {

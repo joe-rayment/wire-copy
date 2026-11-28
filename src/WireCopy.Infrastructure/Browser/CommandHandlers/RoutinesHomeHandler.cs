@@ -84,7 +84,8 @@ internal static class RoutinesHomeHandler
                         ctx,
                         "Routines",
                         [
-                            ("ENTER", "Open the routine"),
+                            ("ENTER", "Open it to edit sites, name, schedule"),
+                            ("S", "Change its schedule: days and time"),
                             ("1-9", "Jump to a routine"),
                             ("N", "Name a new routine"),
                             ("R", "Run it now"),
@@ -129,6 +130,10 @@ internal static class RoutinesHomeHandler
                         }
 
                         await RoutineRunDetailsHandler.OpenAsync(ctx, options, current.Id, ct).ConfigureAwait(false);
+                        recipes = (await store.GetAllAsync().ConfigureAwait(false)).ToList();
+                        continue;
+                    case 's' when current != null:
+                        await RoutineSchedulePage.OpenAsync(ctx, current.Id, ct).ConfigureAwait(false);
                         recipes = (await store.GetAllAsync().ConfigureAwait(false)).ToList();
                         continue;
                     case 'e' when current != null:

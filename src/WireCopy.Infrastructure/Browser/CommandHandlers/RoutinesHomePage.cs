@@ -75,7 +75,8 @@ internal static class RoutinesHomePage
             Selected = selected,
             Hints =
             [
-                new LauncherHint { Key = "Enter", Label = "open" },
+                new LauncherHint { Key = "Enter", Label = "edit" },
+                new LauncherHint { Key = "s", Label = "schedule" },
                 new LauncherHint { Key = "1-9", Label = "jump" },
                 new LauncherHint { Key = "n", Label = "new" },
                 new LauncherHint { Key = "r", Label = "run now" },
