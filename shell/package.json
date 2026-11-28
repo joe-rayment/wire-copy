@@ -32,6 +32,7 @@
       "popup-preload.js",
       "overlay-preload.js",
       "lens-preload.js",
+      "drop.js",
       "channel.js",
       "term.html",
       "overlay.html",
@@ -75,6 +76,29 @@
       "identity": null,
       "icon": "build/icon.icns",
       "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": "pdf",
+        "name": "PDF document",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "mimeType": "application/pdf"
+      },
+      {
+        "ext": "docx",
+        "name": "Word document",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      },
+      {
+        "ext": "pptx",
+        "name": "PowerPoint presentation",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      }
+    ]
   }
 }

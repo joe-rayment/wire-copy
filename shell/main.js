@@ -11,7 +11,7 @@
 //   2. enforcement loop: renderer-internal focus() emits no event — cheap poll restores
 //   3. forwarding: keys that still land on a page are re-sent to the terminal, never lost
 // 'browser' mode is an explicit user gesture (click into the pane); Esc returns to reader.
-const { app, BaseWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, screen, session, webContents } = require('electron')
+const { app, BaseWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, screen, session, webContents, webFrameMain } = require('electron')
 const { buildAppMenuTemplate } = require('./menu')
 const path = require('path')
 const os = require('os')
@@ -93,7 +93,10 @@ function logPageLoadFailure (text) {
     if (pageFailWrites++ % 200 === 0 && fs.existsSync(file) && fs.statSync(file).size > PAGE_FAIL_LOG_MAX) {
       fs.renameSync(file, file + '.1')
     }
-    fs.appendFileSync(file, `${new Date().toISOString()} ${text}\n`)
+    // workspace-80vp3: a local file's address is a path, and a path may name a private
+    // document — it is never written to a log.
+    const line = /file:/i.test(text) ? `${PAGE_FAIL_PREFIX}[a local file — address withheld]` : text
+    fs.appendFileSync(file, `${new Date().toISOString()} ${line}\n`)
   } catch { /* a log that cannot be written must never take the shell down */ }
 }
 const emitProcessWarning = process.emitWarning
@@ -131,16 +134,18 @@ if (process.env.WIRECOPY_SHELL_USERDATA) app.setPath('userData', process.env.WIR
 // command line, sent by a second launch, macOS open-file from the Dock or Finder — ends
 // in openDocuments(), which passes the PATH down the control channel. The shell never
 // copies the file, never logs a path, and never lets a pane navigate to it.
-const documents = { waiting: [], tuiReady: false }
+const documents = { waiting: [], tuiReady: false, handed: new Map() }
 
 // Files named on a command line: every argument that is an existing regular file. (The
 // app directory `electron shell` is launched with is a directory, flags are not files.)
+// A desktop launcher may hand a file over as a file:// address instead of a path.
 function documentsInArgv (argv, cwd) {
   const found = []
   for (const arg of (argv || []).slice(1)) {
     if (typeof arg !== 'string' || !arg || arg.startsWith('-')) continue
     try {
-      const full = path.resolve(cwd || process.cwd(), arg)
+      const named = /^file:/i.test(arg) ? require('url').fileURLToPath(arg) : arg
+      const full = path.resolve(cwd || process.cwd(), named)
       if (fs.statSync(full).isFile()) found.push(full)
     } catch {}
   }
@@ -165,9 +170,86 @@ function openDocuments (paths) {
   }
   // The document opens in the reader: hand the keyboard back to it if the page had it.
   if (state.termView && state.mode === 'browser') setMode('reader')
-  documents.waiting.push(...existing)
+  // One drop can be reported twice (the pane's own drop handler and the navigation the
+  // drop would have caused): a path handed over a moment ago is not handed over again.
+  const now = Date.now()
+  const fresh = existing.filter(p => !(now - (documents.handed.get(p) || 0) < 1500))
+  for (const p of fresh) documents.handed.set(p, now)
+  if (!fresh.length) return
+  documents.waiting.push(...fresh)
   flushDocuments()
 }
+
+// No pane ever shows a local file. A file dropped on a pane that does not take the drop
+// itself makes Chromium NAVIGATE that pane to file://… — the live page would become the
+// document, its path the page address (logged, cached, adopted by the TUI). Every such
+// navigation is stopped here, in every webContents, and the file goes to openDocuments().
+const SHELL_PAGES = require('url').pathToFileURL(__dirname).href
+const isForeignFileUrl = u => typeof u === 'string' && /^file:/i.test(u) && !u.startsWith(SHELL_PAGES)
+function divertFileNavigation (e, target) {
+  const u = (e && e.url) || target
+  if (!isForeignFileUrl(u)) return
+  e.preventDefault()
+  try { openDocuments([require('url').fileURLToPath(u)]) } catch {}
+}
+// A file dropped on the window: drop.js runs in every page of every session and takes the
+// drop before the page can (see drop.js). A frame EMBEDDED in a page gets no preload, so
+// it is told plainly to refuse files: a drop zone inside an embedded frame never receives one.
+const DROP_PRELOAD = path.join(__dirname, 'drop.js')
+function takeDropsIn (ses) {
+  try {
+    if (!ses.getPreloadScripts().some(s => s.filePath === DROP_PRELOAD)) {
+      ses.registerPreloadScript({ type: 'frame', filePath: DROP_PRELOAD })
+    }
+  } catch (err) {
+    console.error('[shell] documents cannot be dropped on the window in this session: ' + (err && err.message))
+  }
+}
+app.on('session-created', takeDropsIn)
+const FRAME_REFUSES_FILES = `(() => {
+  if (window.__wcRefusesFiles) return
+  window.__wcRefusesFiles = true
+  const refuse = e => {
+    if (!e.isTrusted || !e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return
+    e.preventDefault(); e.stopImmediatePropagation()
+    if (e.type !== 'dragleave') e.dataTransfer.dropEffect = 'none'
+  }
+  for (const type of ['dragenter', 'dragover', 'dragleave', 'drop']) window.addEventListener(type, refuse, true)
+})()`
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('will-navigate', divertFileNavigation)
+  wc.on('will-frame-navigate', divertFileNavigation)
+  wc.on('will-redirect', divertFileNavigation)
+  wc.on('did-frame-navigate', (_ev, _url, _code, _status, isMainFrame, processId, routingId) => {
+    if (isMainFrame) return
+    try {
+      const frame = webFrameMain.fromId(processId, routingId)
+      if (frame) frame.executeJavaScript(FRAME_REFUSES_FILES).catch(() => {})
+    } catch {}
+  })
+})
+
+// The hint shown in the app's own panes while a file is over the window. drop.js sends a
+// heartbeat while the drag is over any page; the hint goes when the beats stop.
+let dropHintTimer = null
+let dropHintOn = false
+function showDropHint (on) {
+  if (on === dropHintOn) return
+  dropHintOn = on
+  for (const v of [state.termView, state.launcherView, state.linkView]) {
+    try { if (v && !v.webContents.isDestroyed()) v.webContents.send('doc:hint', on) } catch {}
+  }
+}
+ipcMain.on('doc:drag', () => {
+  showDropHint(true)
+  clearTimeout(dropHintTimer)
+  dropHintTimer = setTimeout(() => showDropHint(false), 900)
+})
+ipcMain.on('doc:drop', (_e, paths) => {
+  clearTimeout(dropHintTimer)
+  showDropHint(false)
+  if (Array.isArray(paths)) openDocuments(paths)
+})
 
 // One instance only: the TUI owns a shared browser profile + wirecopy.db.
 // app.exit (not quit): quit() is async and pre-ready it can leave the process lingering.
@@ -1090,6 +1172,7 @@ function attachFocusDoctrine (pageView) {
   // returning a WebContentsView's contents from it WEDGES Electron 43's main loop
   // (spike-proven: setImmediate/timers stop right after the callback returns).
   wc.setWindowOpenHandler(details => {
+    if (isForeignFileUrl(details.url)) return { action: 'deny' } // workspace-80vp3: no pane shows a local file
     if (details.disposition === 'new-window') {
       openPopupPane(details.url)
       return { action: 'deny' }
@@ -1216,6 +1299,8 @@ app.whenReady().then(() => {
 
   const wcSession = session.fromPartition('persist:wirecopy')
   wcSession.setUserAgent(CHROME_UA)
+  takeDropsIn(session.defaultSession) // workspace-80vp3: both sessions exist by now; idempotent
+  takeDropsIn(wcSession)
   wcSession.webRequest.onBeforeRequest((details, callback) => {
     try {
       if (details.resourceType === 'subFrame') {

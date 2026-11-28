@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Drag source</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #20242c; color: #fff; font: 14px sans-serif; }
+  #tile { height: 100%; display: flex; align-items: center; justify-content: center; user-select: none; }
+</style>
+<div id="tile" draggable="true">drag me: a file</div>
+<script>
+  document.getElementById('tile').addEventListener('dragstart', e => { e.preventDefault(); window.dragSource.start() })
+</script>

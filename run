@@ -8,6 +8,7 @@
 # .NET 10 SDK on first use. This avoids "NETSDK1045: does not support targeting .NET 10.0" when the
 # system 'dotnet' is an older SDK (e.g. 9.x). Run from anywhere.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CALLER_DIR="$PWD" # a document named on the command line is relative to where the user stands
 cd "$ROOT"
 DOTNET="$ROOT/dotnet"
 
@@ -39,13 +40,25 @@ if [ "$1" = "run-recipe" ] || [ "$1" = "resolve-section" ]; then
         2> >(tee -a "$stderr_log" >&2)
 fi
 
-if [ $# -gt 0 ]; then
-    echo "wirecopy: unknown argument '$1'. Usage:" >&2
-    echo "  ./run                            launch the desktop app" >&2
-    echo "  ./run run-recipe <name>          unattended recipe run (no shell)" >&2
-    echo "  ./run resolve-section <args>     unattended section resolve (no shell)" >&2
-    exit 1
-fi
+# Documents (workspace-80vp3): `./run report.pdf notes.docx` opens the app — or hands the
+# files to the app already running — and reads them in memory only. Every argument must be
+# a file that exists; the paths are passed on as arguments and never echoed or logged here.
+documents=()
+for arg in "$@"; do
+    case "$arg" in
+        /*) file="$arg" ;;
+        *) file="$CALLER_DIR/$arg" ;;
+    esac
+    if [ ! -f "$file" ]; then
+        echo "wirecopy: '$arg' is not a file. Usage:" >&2
+        echo "  ./run                            launch the desktop app" >&2
+        echo "  ./run <file>...                  read PDF, Word or PowerPoint files privately (memory only, nothing saved)" >&2
+        echo "  ./run run-recipe <name>          unattended recipe run (no shell)" >&2
+        echo "  ./run resolve-section <args>     unattended section resolve (no shell)" >&2
+        exit 1
+    fi
+    documents+=("$file")
+done
 
 # Default: build and launch the single-window desktop shell (Electron). The shell IS a real
 # headful Chromium window — never headless; the Xvfb wrapper above applies identically when
@@ -113,6 +126,19 @@ if [ ! -x "$DEPS_DIR/node_modules/.bin/electron" ] || [ ! -f "$DEPS_DIR/node_mod
         && npx electron-rebuild -f -w node-pty \
         && touch node_modules/.wc-pty-rebuilt) || exit 1
 fi
+# The droplet (workspace-80vp3): the icon this way of running the app takes dropped
+# documents on — Electron's own Dock icon refuses them. Made once, and again when its
+# recipe changes; scripts/make-droplet.sh says why it exists and what it holds.
+droplet="$DEPS_DIR/Wire Copy.desktop"
+[ "$(uname)" = "Darwin" ] && droplet="$DEPS_DIR/Wire Copy.app"
+if [ ! -e "$droplet" ] || [ scripts/make-droplet.sh -nt "$droplet" ]; then
+    if made="$(bash scripts/make-droplet.sh "$DEPS_DIR" 2>&1)"; then
+        echo "wirecopy: to read a PDF, Word or PowerPoint file privately, drop it on \"$made\" (keep that icon in the Dock) or on the app's window" >&2
+    else
+        echo "wirecopy: could not make the document droplet — dropping on the window and ./run <file> still work: $made" >&2
+    fi
+fi
+
 shell_flags=()
 if [ "${WIRECOPY_SHELL_NO_SANDBOX:-}" = "1" ]; then
     # Container/CI only (no setuid sandbox): must be argv — Linux sandbox init
@@ -146,5 +172,5 @@ if [ "${WIRECOPY_SHELL_DEBUG:-}" != "1" ]; then
     shell_noise+=( -e "^\[shell\] " )
 fi
 boot_mark exec-electron
-exec "${launch[@]}" "$DEPS_DIR/node_modules/.bin/electron" shell "${shell_flags[@]}" \
+exec "${launch[@]}" "$DEPS_DIR/node_modules/.bin/electron" shell "${shell_flags[@]}" "${documents[@]}" \
     2> >(tee -a "$shell_stderr_log" | grep --line-buffered -v "${shell_noise[@]}" >&2)
