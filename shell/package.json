@@ -39,7 +39,8 @@
       "linktree/**",
       "handle/**",
       "fonts/**",
-      "build/icon.png"
+      "build/icon.png",
+      "build/icons/512x512.png"
     ],
     "extraResources": [
       {

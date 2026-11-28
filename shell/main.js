@@ -1149,11 +1149,13 @@ app.whenReady().then(() => {
   const menuTemplate = buildAppMenuTemplate(process.platform)
   Menu.setApplicationMenu(menuTemplate ? Menu.buildFromTemplate(menuTemplate) : null)
 
-  // App icon (workspace-2o1s3): Linux/Windows take it per window; a mac dev run (plain
-  // `electron .`) takes it on the dock — a packaged mac app gets it from icon.icns instead.
-  const appIcon = path.join(__dirname, 'build', 'icon.png')
-  if (process.platform === 'darwin' && app.dock && !app.isPackaged) app.dock.setIcon(appIcon)
-  state.win = new BaseWindow({ ...initialBounds(), title: 'Wire Copy', backgroundColor: '#000000', icon: appIcon })
+  // App icon (workspace-2o1s3, workspace-0q197): a mac dev run (plain `electron .`) takes
+  // build/icon.png on the dock, drawn on the macOS grid — a packaged mac app gets it from
+  // icon.icns instead. Linux/Windows take it per window, full-bleed (icons/*.png), so a
+  // taskbar's few pixels go to the W rather than to the mac margin.
+  if (process.platform === 'darwin' && app.dock && !app.isPackaged) app.dock.setIcon(path.join(__dirname, 'build', 'icon.png'))
+  const winIcon = path.join(__dirname, 'build', 'icons', '512x512.png')
+  state.win = new BaseWindow({ ...initialBounds(), title: 'Wire Copy', backgroundColor: '#000000', icon: winIcon })
 
   const wcSession = session.fromPartition('persist:wirecopy')
   wcSession.setUserAgent(CHROME_UA)
