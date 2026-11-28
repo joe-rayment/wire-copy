@@ -54,7 +54,7 @@ public sealed class DocumentParser : IDocumentParser
 
             file.Position = 0;
             var document = reader.Read(file, Path.GetFileNameWithoutExtension(path), cancellationToken);
-            document = document with { Blocks = FlowText.WithoutContentsList(document.Blocks) };
+            document = document with { Blocks = FlowText.WithoutContentsList(WithoutTitle(document)) };
             return document.Blocks.Count == 0
                 ? DocumentParseResult.Failed(DocumentParseFailure.NoText)
                 : DocumentParseResult.Ok(document);
@@ -85,6 +85,17 @@ public sealed class DocumentParser : IDocumentParser
         {
             return DocumentParseResult.Failed(DocumentParseFailure.Unreadable);
         }
+    }
+
+    /// <summary>The reader shows the title on top; a first heading that repeats it would say it twice.</summary>
+    private static IReadOnlyList<DocumentBlock> WithoutTitle(ParsedDocument document)
+    {
+        var blocks = document.Blocks;
+        return blocks.Count > 1
+            && blocks[0].Kind == DocumentBlockKind.Heading
+            && string.Equals(blocks[0].Text.Trim(), document.Title.Trim(), StringComparison.OrdinalIgnoreCase)
+            ? [.. blocks.Skip(1)]
+            : blocks;
     }
 
     /// <summary>

@@ -222,8 +222,21 @@ internal sealed partial class PdfDocumentReader
 
         // A list set one item to a line: most lines stop well short of the edge by choice,
         // where wrapped prose runs each line out to it.
-        var shortLines = lines.Take(lines.Count - 1).Count(l => l.Right < right - (width * 0.15));
-        var oneItemPerLine = rows || (!hangs && lines.Count >= 3 && shortLines >= (lines.Count - 1) / 2.0);
+        // (A line that stops short and is followed by a lower-case start, or ends on a
+        // hyphen, was cut by wrapping all the same.)
+        var shortLines = 0;
+        var itemStarts = 0;
+        for (var i = 0; i < lines.Count - 1; i++)
+        {
+            if (lines[i].Right < right - (width * 0.15) && !lines[i].Text.EndsWith('-'))
+            {
+                shortLines++;
+                itemStarts += char.IsLower(lines[i + 1].Text[0]) ? 0 : 1;
+            }
+        }
+
+        var oneItemPerLine = rows
+            || (!hangs && lines.Count >= 3 && shortLines >= (lines.Count - 1) / 2.0 && itemStarts >= shortLines * 0.6);
 
         var groups = new List<List<Line>> { new() { lines[0] } };
         for (var i = 1; i < lines.Count; i++)
