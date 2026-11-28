@@ -54,6 +54,7 @@ public sealed class DocumentParser : IDocumentParser
 
             file.Position = 0;
             var document = reader.Read(file, Path.GetFileNameWithoutExtension(path), cancellationToken);
+            document = document with { Blocks = FlowText.WithoutContentsList(document.Blocks) };
             return document.Blocks.Count == 0
                 ? DocumentParseResult.Failed(DocumentParseFailure.NoText)
                 : DocumentParseResult.Ok(document);

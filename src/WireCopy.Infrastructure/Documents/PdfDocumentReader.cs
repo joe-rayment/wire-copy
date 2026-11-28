@@ -97,7 +97,7 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
                 }
             }
 
-            return new PageText(number - 1, bottom, height, regions);
+            return new PageText(number - 1, bottom, height, MergeRows(regions));
         }
 #pragma warning disable CA1031 // One damaged page must not cost the reader the rest of the document.
         catch (Exception)
@@ -137,6 +137,133 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
         return horizontal.Count == 0 ? horizontal : DuplicateOverlappingTextProcessor.Get(horizontal);
     }
 
+    /// <summary>
+    /// Puts table rows back together. The layout pass sees a table's columns as separate
+    /// blocks side by side ("To:" "From:" "Date:" in one, the names in another), which
+    /// would read as all the labels and then all the values. Blocks that sit side by side
+    /// with the same number of lines on the same baselines are one table when their lines
+    /// stop short by choice — prose columns run every line out to the edge — or when the
+    /// left one is a column of labels.
+    /// </summary>
+    private static List<Region> MergeRows(List<Region> regions)
+    {
+        var merged = true;
+        while (merged)
+        {
+            merged = false;
+            for (var i = 0; i < regions.Count && !merged; i++)
+            {
+                var left = regions[i];
+                var right = regions
+                    .Where(r => !ReferenceEquals(r, left) && r.Left >= left.Right - 1 && IsOneTable(left, r))
+                    .MinBy(r => r.Left);
+                if (right == null)
+                {
+                    continue;
+                }
+
+                regions[i] = new Region(ZipRows(left, right)) { Rows = left.Lines.Count > 1 || right.Lines.Count > 1 };
+                regions.Remove(right);
+                merged = true;
+            }
+        }
+
+        return regions;
+    }
+
+    /// <summary>
+    /// The rows of two blocks that stand side by side: lines on one baseline become one
+    /// row; a right-hand line with nothing beside it is the wrapped end of the value above.
+    /// </summary>
+    private static List<Line> ZipRows(Region left, Region right)
+    {
+        var rows = new List<Line>(left.Lines.Count);
+        var unused = new List<Line>(right.Lines);
+        foreach (var a in left.Lines)
+        {
+            var b = unused.Find(l => OnOneBaseline(a, l));
+            while (unused.Count > 0 && b != null && !ReferenceEquals(unused[0], b))
+            {
+                AddWrapped(rows, unused[0]);
+                unused.RemoveAt(0);
+            }
+
+            if (b == null)
+            {
+                rows.Add(a);
+                continue;
+            }
+
+            unused.Remove(b);
+            var separator = IsLabel(a.Text) ? " " : " \u00B7 ";
+            var size = a.Text.Length >= b.Text.Length ? a.Size : b.Size;
+            rows.Add(new Line(a.Text + separator + b.Text, a.Left, b.Right, a.Bottom, Math.Max(a.Top, b.Top), size, a.Bold && b.Bold));
+        }
+
+        unused.ForEach(l => AddWrapped(rows, l));
+        return rows;
+    }
+
+    private static void AddWrapped(List<Line> rows, Line line)
+    {
+        if (rows.Count == 0)
+        {
+            rows.Add(line);
+            return;
+        }
+
+        var last = rows[^1];
+        rows[^1] = new Line(last.Text + " " + line.Text, last.Left, Math.Max(last.Right, line.Right), line.Bottom, last.Top, last.Size, last.Bold);
+    }
+
+    private static bool OnOneBaseline(Line a, Line b) =>
+        Math.Abs(a.Bottom - b.Bottom) <= Math.Max(a.Size, b.Size) * 0.25;
+
+    private static bool IsOneTable(Region left, Region right)
+    {
+        var matches = left.Lines.Count(a => right.Lines.Exists(b => OnOneBaseline(a, b)));
+        if (matches == 0)
+        {
+            return false;
+        }
+
+        if (left.Lines.TrueForAll(l => IsLabel(l.Text)))
+        {
+            // A column of labels ("To:", "Date:", "4.2") with what they label beside them.
+            return matches >= left.Lines.Count * 0.6;
+        }
+
+        return left.Lines.Count > 1
+            && left.Lines.Count == right.Lines.Count
+            && matches == left.Lines.Count
+            && (left.Rows || StopsShort(left) || StopsShort(right));
+    }
+
+    /// <summary>True when most lines end well before the block's right edge: items, not wrapped prose.</summary>
+    private static bool StopsShort(Region region)
+    {
+        if (region.Lines.Count < 3)
+        {
+            return false;
+        }
+
+        var width = Math.Max(region.Right - region.Left, 1);
+        var shortLines = region.Lines.Take(region.Lines.Count - 1).Count(l => l.Right < region.Right - (width * 0.15));
+        return shortLines >= (region.Lines.Count - 1) / 2.0;
+    }
+
+    /// <summary>A short lead-in to what stands beside it: "To:", "Date:", "4.", "4.2.1", "(a)".</summary>
+    private static bool IsLabel(string text)
+    {
+        if (text.Length == 0 || text.Length > 16)
+        {
+            return false;
+        }
+
+        var end = text[^1];
+        return end == ':' || end == '.' || end == ')' || text.All(c => char.IsDigit(c) || c == '.');
+    }
+
     private static IEnumerable<TextBlock> InReadingOrder(List<Word> words)
     {
         var blocks = DocstrumBoundingBoxes.Instance.GetBlocks(words);
@@ -157,10 +284,9 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
         var parts = new List<string>(textLine.Words.Count);
         var boldLetters = 0;
         var first = true;
-        foreach (var word in textLine.Words.OrderBy(w => w.BoundingBox.Left))
+        foreach (var piece in textLine.Words.OrderBy(w => w.BoundingBox.Left).SelectMany(w => SplitAtWideGaps(LeftToRight(w.Letters), size)))
         {
-            var text = first ? word.Text : WithoutRaisedMark(word, size, baseline);
-            text = FlowText.Clean(text);
+            var text = FlowText.Clean(first ? Concat(piece, piece.Count) : WithoutRaisedMark(piece, size, baseline));
             if (text.Length == 0)
             {
                 continue;
@@ -168,28 +294,84 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
 
             first = false;
             parts.Add(text);
-            boldLetters += word.Letters.Count(l => IsBold(l.FontName));
+            boldLetters += piece.Count(l => IsBold(l.FontName));
         }
 
         var box = textLine.BoundingBox;
         return new Line(string.Join(' ', parts), box.Left, box.Right, baseline, box.Top, size, letters.Count > 0 && boldLetters >= letters.Count * 0.8);
     }
 
-    private static string WithoutRaisedMark(Word word, double lineSize, double baseline)
+    /// <summary>
+    /// Splits a "word" the extractor ran together. A PDF often has no space characters,
+    /// only gaps, and when a line is letter-spaced to fill its measure the gaps between
+    /// words shrink towards the gaps between letters: "networksareeasiertooptimize".
+    /// A gap several times the word's own letter gap, and a real fraction of the type
+    /// size, is a space.
+    /// </summary>
+    private static IEnumerable<IReadOnlyList<Letter>> SplitAtWideGaps(IReadOnlyList<Letter> letters, double size)
     {
-        var letters = word.Letters;
+        if (letters.Count < 6)
+        {
+            yield return letters;
+            yield break;
+        }
+
+        var gaps = new List<double>(letters.Count - 1);
+        for (var i = 1; i < letters.Count; i++)
+        {
+            // Pen to pen, not ink to ink: a narrow glyph in a wide cell (the dot in a
+            // typewriter-face address) leaves white on both sides without being a space.
+            gaps.Add(letters[i].StartBaseLine.X - letters[i - 1].EndBaseLine.X);
+        }
+
+        var threshold = Math.Max(size * 0.13, Math.Max(Median(gaps.Select(Math.Abs)), 0.25) * 3);
+        var start = 0;
+        for (var i = 0; i < gaps.Count; i++)
+        {
+            if (gaps[i] > threshold)
+            {
+                yield return [.. letters.Skip(start).Take(i + 1 - start)];
+                start = i + 1;
+            }
+        }
+
+        yield return start == 0 ? letters : [.. letters.Skip(start)];
+    }
+
+    /// <summary>
+    /// The extractor sometimes hands back a word's letters last-first (seen on links and on
+    /// a year in a running head: "4202"). Latin text set right-to-left on the page is that
+    /// mistake, not a script that reads that way, so it is turned round.
+    /// </summary>
+    private static IReadOnlyList<Letter> LeftToRight(IReadOnlyList<Letter> letters)
+    {
+        if (letters.Count < 2 || letters[0].BoundingBox.Left <= letters[^1].BoundingBox.Left)
+        {
+            return letters;
+        }
+
+        var backwards = 0;
+        for (var i = 1; i < letters.Count; i++)
+        {
+            backwards += letters[i].BoundingBox.Left < letters[i - 1].BoundingBox.Left ? 1 : 0;
+        }
+
+        var latin = letters.All(l => l.Value.Length == 0 || l.Value[0] < '\u0590');
+        return latin && backwards >= (letters.Count - 1) * 0.8 ? [.. letters.Reverse()] : letters;
+    }
+
+    private static string Concat(IReadOnlyList<Letter> letters, int count) =>
+        string.Concat(letters.Take(count).Select(l => l.Value));
+
+    private static string WithoutRaisedMark(IReadOnlyList<Letter> letters, double lineSize, double baseline)
+    {
         var keep = letters.Count;
         while (keep > 0 && IsRaisedMark(letters[keep - 1], lineSize, baseline))
         {
             keep--;
         }
 
-        if (keep == letters.Count || letters.Count - keep > 3)
-        {
-            return word.Text;
-        }
-
-        return string.Concat(letters.Take(keep).Select(l => l.Value));
+        return Concat(letters, letters.Count - keep > 3 ? letters.Count : keep);
     }
 
     private static bool IsRaisedMark(Letter letter, double lineSize, double baseline)
@@ -471,6 +653,9 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
         public double Top { get; } = lines.Max(l => l.Top);
 
         public double Bottom { get; } = lines.Min(l => l.Bottom);
+
+        /// <summary>True for a table put back together: every line is a row and stands alone.</summary>
+        public bool Rows { get; init; }
     }
 
     /// <summary>A page's regions in reading order, with the page's lower edge and height to place lines by.</summary>

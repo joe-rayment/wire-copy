@@ -4,6 +4,7 @@
 
 using System.Text;
 using System.Text.RegularExpressions;
+using WireCopy.Application.DTOs.Documents;
 
 namespace WireCopy.Infrastructure.Documents;
 
@@ -60,6 +61,12 @@ internal static partial class FlowText
         return sb.ToString();
     }
 
+    /// <summary>Closes the gap a PDF sometimes leaves before a comma or full stop ("HTTP , which").</summary>
+    public static string CloseUpStops(string text) =>
+        text.Contains(" ,", StringComparison.Ordinal) || text.Contains(" .", StringComparison.Ordinal)
+            ? SpaceBeforeStop().Replace(text, "$1")
+            : text;
+
     /// <summary>True when the text ends a sentence (closing quotes and brackets ignored).</summary>
     public static bool EndsSentence(string text)
     {
@@ -84,6 +91,39 @@ internal static partial class FlowText
     {
         var match = ContentsLeader().Match(line);
         return match.Success ? match.Groups[1].Value.TrimEnd() : null;
+    }
+
+    /// <summary>
+    /// Removes a table of contents. Its entries are the document's own headings listed
+    /// ahead of time with page numbers that no longer exist; in a flow it is a page of
+    /// noise before the text starts. It is only removed when that is certain: a heading
+    /// "Contents", then short entries, then the first entry AGAIN — the body beginning.
+    /// </summary>
+    public static IReadOnlyList<DocumentBlock> WithoutContentsList(IReadOnlyList<DocumentBlock> blocks)
+    {
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            if (!ContentsHeading().IsMatch(blocks[i].Text))
+            {
+                continue;
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (var j = i + 1; j < blocks.Count && j - i < 600 && blocks[j].Text.Length <= 160; j++)
+            {
+                var key = ContentsEntryKey(blocks[j].Text);
+                if (seen.Contains(key))
+                {
+                    return seen.Count >= 3 ? [.. blocks.Take(i), .. blocks.Skip(j)] : blocks;
+                }
+
+                seen.Add(key);
+            }
+
+            return blocks;
+        }
+
+        return blocks;
     }
 
     /// <summary>
@@ -142,6 +182,18 @@ internal static partial class FlowText
 
     [GeneratedRegex(@"^(?:(?:page|p\.?|pg\.?)\s*)?#(?:\s*(?:of|/)\s*#)?$|^[-–—|]\s*#\s*[-–—|]$", RegexOptions.CultureInvariant)]
     private static partial Regex PageNumberKey();
+
+    [GeneratedRegex(@"(?<=\w) ([,.])(?=\s|$)", RegexOptions.CultureInvariant)]
+    private static partial Regex SpaceBeforeStop();
+
+    private static string ContentsEntryKey(string text) =>
+        TrailingPageNumber().Replace(Clean(text), string.Empty).TrimEnd('.', ' ').ToLowerInvariant();
+
+    [GeneratedRegex(@"^\s*(?:table\s+of\s+)?contents\s*:?\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex ContentsHeading();
+
+    [GeneratedRegex(@"\s+(?:\d{1,4}|[ivxlc]{1,7})$", RegexOptions.CultureInvariant)]
+    private static partial Regex TrailingPageNumber();
 
     [GeneratedRegex(@"^[ivxlcdm]{1,7}$", RegexOptions.CultureInvariant)]
     private static partial Regex RomanNumeral();

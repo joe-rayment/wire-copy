@@ -19,58 +19,50 @@ internal sealed partial class PdfDocumentReader
         var knownWords = KnownWords(pages);
         var flow = new List<FlowBlock>();
         var heldNotes = new List<FlowBlock>();
-        FlowBlock? open = null; // the paragraph a break may have cut: the next region may carry on from it
+        FlowBlock? open = null; // the paragraph a break may have cut: a later region may carry on from it
 
         foreach (var page in pages)
         {
-            var notes = new List<FlowBlock>();
-            foreach (var region in page.Regions)
+            var items = PageItems(page, bodySize, knownWords, out var notes);
+            for (var n = 0; n < items.Count; n++)
             {
-                var lines = region.Lines.Where(l => !l.Furniture && !IsStrayMark(l, bodySize)).ToList();
-                if (lines.Count == 0)
+                var item = items[n];
+                if (item.Consumed)
                 {
                     continue;
                 }
 
-                var paragraphs = SplitParagraphs(lines, bodySize, knownWords, page.Index);
-                if (IsFootnote(region, lines, page, bodySize))
+                if (open != null && item.StartsRegion)
                 {
-                    notes.AddRange(paragraphs.Select(AsNote));
-                    continue;
-                }
-
-                for (var i = 0; i < paragraphs.Count; i++)
-                {
-                    var paragraph = paragraphs[i];
-                    paragraph.RegionTop = region.Top;
-                    paragraph.RegionBottom = region.Bottom;
-                    if (i == 0 && open != null && Continues(open, paragraph))
+                    var rest = Continues(open, item) ? item : ContinuationPastFloats(open, items, n);
+                    if (rest != null)
                     {
-                        open.Text = JoinPieces(open.Text, paragraph.Text, knownWords);
-                        open.LastLineFull = paragraph.LastLineFull;
-                        open.PageIndex = paragraph.PageIndex;
-                        open.RegionTop = region.Top;
-                        open.RegionBottom = region.Bottom;
+                        open.Text = JoinPieces(open.Text, rest.Text, knownWords);
+                        open.LastLineFull = rest.LastLineFull;
+                        open.PageIndex = rest.PageIndex;
+                        open.RegionTop = rest.RegionTop;
+                        open.RegionBottom = rest.RegionBottom;
+                        rest.Consumed = true;
                         flow.AddRange(heldNotes);
                         heldNotes.Clear();
-                    }
-                    else
-                    {
-                        flow.AddRange(heldNotes);
-                        heldNotes.Clear();
-                        flow.Add(paragraph);
-                        open = paragraph;
-                    }
+                        if (!rest.EndsRegion || !MayRunOn(open))
+                        {
+                            open = null;
+                        }
 
-                    if (i < paragraphs.Count - 1 || open.Kind != DocumentBlockKind.Paragraph)
-                    {
-                        open = null; // only the LAST paragraph of a region can run on into the next
+                        if (ReferenceEquals(rest, item))
+                        {
+                            continue;
+                        }
                     }
                 }
 
-                if (open != null && !MayRunOn(open))
+                flow.Add(item);
+                if (open == null || !IsFloat(item, open))
                 {
-                    open = null;
+                    flow.AddRange(heldNotes);
+                    heldNotes.Clear();
+                    open = item.Kind == DocumentBlockKind.Paragraph && item.EndsRegion && !item.IsRow && MayRunOn(item) ? item : null;
                 }
             }
 
@@ -89,6 +81,73 @@ internal sealed partial class PdfDocumentReader
         flow.AddRange(heldNotes);
         return flow;
     }
+
+    /// <summary>A page's paragraphs in reading order, its footnotes set aside.</summary>
+    private static List<FlowBlock> PageItems(PageText page, double bodySize, HashSet<string> knownWords, out List<FlowBlock> notes)
+    {
+        var items = new List<FlowBlock>();
+        notes = [];
+        foreach (var region in page.Regions)
+        {
+            var lines = region.Lines.Where(l => !l.Furniture && !IsStrayMark(l, bodySize)).ToList();
+            if (lines.Count == 0 || IsChartDebris(lines, bodySize))
+            {
+                continue;
+            }
+
+            var paragraphs = SplitParagraphs(lines, bodySize, knownWords, page.Index, region.Rows);
+            if (IsFootnote(region, lines, page, bodySize))
+            {
+                notes.AddRange(paragraphs.Select(AsNote));
+                continue;
+            }
+
+            for (var i = 0; i < paragraphs.Count; i++)
+            {
+                paragraphs[i].StartsRegion = i == 0;
+                paragraphs[i].EndsRegion = i == paragraphs.Count - 1;
+                paragraphs[i].RegionTop = region.Top;
+                paragraphs[i].RegionBottom = region.Bottom;
+                paragraphs[i].IsRow = region.Rows;
+            }
+
+            items.AddRange(paragraphs);
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// A figure, its labels and its caption often sit between the two halves of a paragraph
+    /// (the column ends, the next one opens with a chart). Looks past such floats — smaller
+    /// type, table rows, stray short lines — for the piece that carries the sentence on.
+    /// </summary>
+    private static FlowBlock? ContinuationPastFloats(FlowBlock open, List<FlowBlock> items, int from)
+    {
+        for (var n = from; n < items.Count && n < from + 14; n++)
+        {
+            var candidate = items[n];
+            if (candidate.Consumed)
+            {
+                continue;
+            }
+
+            if (n > from && candidate.StartsRegion && candidate.Text.Length > 0 && char.IsLower(candidate.Text[0]) && Continues(open, candidate))
+            {
+                return candidate;
+            }
+
+            if (!IsFloat(candidate, open))
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsFloat(FlowBlock block, FlowBlock body) =>
+        block.IsRow || block.Size < body.Size * 0.97 || block.Text.Length < 60;
 
     private static bool MayRunOn(FlowBlock block) =>
         block.Text.EndsWith('-') || !FlowText.EndsSentence(block.Text);
@@ -129,7 +188,7 @@ internal sealed partial class PdfDocumentReader
     /// change of size or weight (a heading), at a list item, at a contents entry, at a
     /// first-line indent, or after a short line that ends a sentence.
     /// </summary>
-    private static List<FlowBlock> SplitParagraphs(List<Line> lines, double bodySize, HashSet<string> knownWords, int pageIndex)
+    private static List<FlowBlock> SplitParagraphs(List<Line> lines, double bodySize, HashSet<string> knownWords, int pageIndex, bool rows)
     {
         var left = lines.Min(l => l.Left);
         var right = lines.Max(l => l.Right);
@@ -164,7 +223,7 @@ internal sealed partial class PdfDocumentReader
         // A list set one item to a line: most lines stop well short of the edge by choice,
         // where wrapped prose runs each line out to it.
         var shortLines = lines.Take(lines.Count - 1).Count(l => l.Right < right - (width * 0.15));
-        var oneItemPerLine = !hangs && lines.Count >= 3 && shortLines >= (lines.Count - 1) / 2.0;
+        var oneItemPerLine = rows || (!hangs && lines.Count >= 3 && shortLines >= (lines.Count - 1) / 2.0);
 
         var groups = new List<List<Line>> { new() { lines[0] } };
         for (var i = 1; i < lines.Count; i++)
@@ -268,6 +327,21 @@ internal sealed partial class PdfDocumentReader
     }
 
     /// <summary>
+    /// The lettering inside a chart or diagram — axis ticks, legend keys, box labels: type
+    /// far smaller than the body, a word or two to a line. Out of its picture it is noise.
+    /// </summary>
+    private static bool IsChartDebris(List<Line> lines, double bodySize)
+    {
+        if (lines.Exists(l => l.Size > bodySize * 0.7))
+        {
+            return false;
+        }
+
+        var words = lines.Sum(l => l.Text.Count(c => c == ' ') + 1);
+        return words <= lines.Count * 3;
+    }
+
+    /// <summary>
     /// Footnotes are set smaller than the body, at the foot of their column, with nothing
     /// in body size beneath them. (A caption is small too, but the text carries on below it.)
     /// </summary>
@@ -335,7 +409,7 @@ internal sealed partial class PdfDocumentReader
             text = text.Length == 0 ? piece : JoinPieces(text, piece, knownWords);
         }
 
-        return text;
+        return FlowText.CloseUpStops(text);
     }
 
     /// <summary>
@@ -455,5 +529,17 @@ internal sealed partial class PdfDocumentReader
         public bool LastLineFull { get; set; }
 
         public bool IsNote { get; set; }
+
+        /// <summary>First paragraph of its region: the only place a cut paragraph can resume.</summary>
+        public bool StartsRegion { get; set; }
+
+        /// <summary>Last paragraph of its region: the only one a break can have cut.</summary>
+        public bool EndsRegion { get; set; }
+
+        /// <summary>A row of a table: never joined to its neighbours.</summary>
+        public bool IsRow { get; set; }
+
+        /// <summary>Already joined onto the paragraph it continued.</summary>
+        public bool Consumed { get; set; }
     }
 }
