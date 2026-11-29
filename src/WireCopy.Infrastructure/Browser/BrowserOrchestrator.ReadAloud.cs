@@ -257,7 +257,9 @@ public partial class BrowserOrchestrator
 
         if (speech.TakeNote() is { } note)
         {
-            _navigationService.SetStatusMessage(note, TimeSpan.FromSeconds(6));
+            // Said now, in place of the start line: a plain status message would wait
+            // behind that line's key hints and show only when they had gone.
+            _navigationService.Announce(StatusBarRenderer.ReadAloudGlyph, note, ttl: TimeSpan.FromSeconds(7));
         }
 
         if (speech.Problem is { } problem)
@@ -331,8 +333,26 @@ public partial class BrowserOrchestrator
         }
 
         var paragraph = speech.Current - (_readAloudSaysTitle ? 1 : 0);
-        var first = paragraph < 0 ? 0 : spans[Math.Min(paragraph, spans.Count - 1)].StartLine;
-        var last = paragraph < 0 ? spans[0].StartLine - 1 : spans[Math.Min(paragraph, spans.Count - 1)].EndLine;
+        int first;
+        int last;
+        if (paragraph < 0)
+        {
+            // The headline: the marker goes on its line, not on the blank one above it.
+            first = 0;
+            while (first < spans[0].StartLine - 1 && string.IsNullOrWhiteSpace(lines[first]))
+            {
+                first++;
+            }
+
+            last = spans[0].StartLine - 1;
+        }
+        else
+        {
+            var span = spans[Math.Min(paragraph, spans.Count - 1)];
+            first = span.StartLine;
+            last = span.EndLine;
+        }
+
         _navigationService.SetReaderCursorLine(first);
 
         // Keep the whole paragraph on screen when it fits: when its start or end is out

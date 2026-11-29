@@ -14,6 +14,7 @@ A quiet, keyboard-driven reader for the web — one screen, no ads, no popovers,
 - **Keep the real page in view** — the sidecar docks a slim live browser beside the terminal that scrolls to and highlights whatever you select, so you never lose the page's visual context.
 - **Let AI lay out a site for you** — press `g l` once per site and the setup wizard reads the page, asks only the questions it genuinely can't answer (each option lights up on the live page — you can click the answer in the browser window), and previews the resulting layout *as the actual link tree* before anything is saved.
 - **Read articles in a focused reader view** — pick a comfortable width, search inside the page, tune the extraction visually when a site misbehaves, and turn on speed-reading when you want to skim.
+- **Have an article read to you, now** — `Shift+F` in the reader and the computer's own voice reads from where you are, the marker following it paragraph by paragraph. Nothing is generated ahead of time and nothing is kept. See [Read aloud](#read-aloud-shiftf).
 - **Save articles to reading lists** for later, with read / unread tracking and per-item caching so everything still works after you've closed the tab.
 - **Turn a reading list into a narrated audiobook** — generate an M4B with chapter markers and (optionally) publish it as a podcast feed so you can subscribe in your podcast app. Generation runs in the background: back out of the progress screen any time and the run keeps going.
 - **Schedule recurring episodes** — recipes pull named sections from your sites on a schedule (unattended), assemble an episode, and publish it, with a quality floor so you never get a near-empty one.
@@ -52,7 +53,8 @@ See [docs/SETUP.md](docs/SETUP.md) for full setup, including credential configur
 - **Live browser sidecar** — A real browser docks beside the terminal showing the page zoomed out, in its desktop layout, so a whole run of stories is in view; it follows your selection, and the highlight travels from story to story as you move; `y` adopts whatever page you navigated it to
 - **AI site setup** (`g l`) — A preview-first wizard infers a durable, reusable layout per site; what you confirm is the real rendered tree, not a description of it
 - **Private documents** — Drop a PDF, Word or PowerPoint file to read it as clean text, held in memory only (`g d` lists the ones open)
-- **Reader View** — Distraction-free article reading with adjustable width, search, speed-reading, and a visual layout tuner (`L`) for stubborn sites
+- **Reader View** — Distraction-free article reading with adjustable width, search, speed-reading, and a visual layout tuner (`Shift+E`) for stubborn sites
+- **Read aloud** (`Shift+F`) — the computer's own voice reads the article in the reader, in real time; on a Mac, with the best voice installed
 - **Collections** — Save articles to reading lists with read/unread tracking and per-item caching
 - **Save from iPhone** (`g p`) — pages sealed on the phone are handed over by AirDrop, filed in the Reading List, and deleted from the phone
 - **Podcast generation** — Convert a reading list into a narrated M4B with chapter markers; runs in the background with live progress in the status bar
@@ -131,6 +133,25 @@ Sites vary wildly in how they structure their pages. Press `g l` on any link-lis
 - **Already-configured site** → a compact summary with *Reconfigure with AI*, *Reset to document order*, and *Compare all strategies*.
 
 Saved layouts are durable (CSS-selector / URL-pattern based, never tied to specific article URLs) so they keep working as the site's stories change. The AI strategy needs an OpenAI key and costs a few cents per setup; the result is cached per domain. Command-line equivalents: `:layout`, `:layout clear`.
+
+## Read aloud (`Shift+F`)
+
+A quick voice for what you are reading now. It is not the podcast: nothing is generated ahead of time, nothing is saved, and audio-engine is not involved.
+
+- `Shift+F` in the reader starts it from the paragraph the marker is on (from the headline when you are at the top). The marker moves to each paragraph as it is spoken.
+- `Shift+F` or `Space` stops it. `j` / `k` jump to the next / previous paragraph. `<` / `>` change the rate; the rate is remembered.
+- Leaving the article, or quitting, stops it. Speed read (`f`) and reading aloud take turns: starting one stops the other.
+- A private document can be read aloud too. Its text is handed to the speech program directly, never on a command line where another program could see it.
+
+**The voice.** Wire Copy uses the computer's own speech program: `say` on a Mac, `espeak-ng` on Linux. On a Mac it picks the best voice installed for your language — a Premium one, then an Enhanced one — and otherwise uses the Mac's system voice. Settings (`c` on the launcher) has a **Read-aloud voice** row: Enter steps through *best installed*, *system voice*, and each installed voice. Choose *system voice* to hear a Siri voice: `say` only uses one when it is the Mac's system voice. Better voices are a free download in macOS: System Settings › Accessibility › Spoken Content (Read & Speak on newer versions) › System voice › Manage Voices. If a voice cannot be used, Wire Copy says so and carries on with the system voice.
+
+**Limits**
+
+- `say` itself has never been run: there is no Mac where this is built. What Wire Copy asks of `say`, and what it does when a voice fails or says nothing, is checked against a stand-in script; how the real voices sound, and how quickly they start, is not.
+- A paragraph is the unit: starting again, skipping, or changing the rate begins a paragraph from its first word.
+- Windows has no speech program wired up: the key answers with one line.
+
+Checked by `shell/gates/probe-speak.mjs` (`--read`, `--none`, `--mac`, `--document`; add `--offline` to pull the network cable): it drives the real app with a real speech program, records what comes out of a sound server, and turns the recording back into words to compare with the paragraph the marker is on (`bash scripts/sandbox-x-env.sh --audio` installs what it needs).
 
 ## Audio / Podcast Mode
 
@@ -213,6 +234,7 @@ Press `?` on any screen for the full, current list.
 | `e` | Regenerate article layout (re-run the AI extractor) |
 | `Shift+E` | Tune article layout visually (headline / body / ignore, confirmed on the live page) |
 | `f`, `<` / `>` | Speed reading on/off · slower / faster |
+| `Shift+F` | Read aloud on/off (`Space` stops it too) · `j` / `k` next / previous paragraph · `<` / `>` slower / faster |
 | `s` / `o` | Save to reading list / open in system browser |
 | `|` | Dock / undock the live browser sidecar |
 | `v` | Back to link view |

@@ -241,6 +241,8 @@ async function stageRead () {
   env.key('F')
   const began = await waitPlaying(true, 6000)
   const keyCost = Date.now() - pressed - began // xdotool's own time, not the app's
+  await sleep(500)
+  shot('reading-headline')
   const onFirst = await untilMarked(app.term, 'market opens', 20000)
   const titleFile = await recTitle.stop()
   const recOne = record('paragraph-one')
@@ -251,7 +253,7 @@ async function stageRead () {
   check('R2 the status line says it is reading aloud, with what and how fast, and how to stop',
     /Reading aloud/.test(startText) && /espeak-ng/.test(startText) && /190 wpm/.test(startText) && /Shift\+F:stop/.test(startText), startText.slice(-200))
   check('R3 it began with the headline, and the marker then went to the first paragraph',
-    onFirst.ok && count(titleHeard, ['good', 'news', 'small', 'town']).length >= 3 && count(titleHeard, ['apples', 'cheese', 'street', 'food']).length === 0, `heard: "${titleHeard}" · marked: "${onFirst.text.slice(0, 60)}"`)
+    onFirst.ok && count(titleHeard, ['seven', 'days', 'small', 'town', 'sea']).length >= 3 && count(titleHeard, ['apples', 'cheese', 'street', 'food']).length === 0, `heard: "${titleHeard}" · marked: "${onFirst.text.slice(0, 60)}"`)
 
   // 2. The marker moves when the voice does: each recording is cut at the moment the
   //    marker moved, and holds that paragraph's words and not the end of the next.
@@ -295,7 +297,7 @@ async function stageRead () {
   shot('skipped-to-fifth')
   env.key('k')
   const wentBack = await untilMarked(app.term, 'new library will open', 2500)
-  const backPlaying = playing() > 0
+  const backPlaying = (await waitPlaying(true, 3000)) >= 0
   shot('skipped-back-to-fourth')
 
   // 5. Shift+F again: silence, at once.
@@ -330,7 +332,7 @@ async function stageRead () {
     fell >= 0 && fell < 1000 && quiet.loud_seconds === 0 && /Reading aloud stopped/.test(stopText) && stragglers === '',
     `quiet after ${fell} ms · peak ${quiet.peak} afterwards · speech programs left: ${stragglers || 'none'}`)
   check('R10 Shift+F starts again from the paragraph the marker is on (not from the top), and Space stops it',
-    again >= 0 && count(againHeard, ['library', 'month', 'station', 'books', 'garden', 'thousand']).length >= 3 && count(againHeard, ['good', 'news', 'market']).length === 0 && spaceFell >= 0 && spaceFell < 1000 && /Reading aloud stopped/.test(spaceText),
+    again >= 0 && count(againHeard, ['library', 'month', 'station', 'books', 'garden', 'thousand']).length >= 3 && count(againHeard, ['seven', 'days', 'market']).length === 0 && spaceFell >= 0 && spaceFell < 1000 && /Reading aloud stopped/.test(spaceText),
     `heard: "${againHeard}" · quiet ${spaceFell} ms after Space`)
 
   // 7. Leaving the article stops it.
@@ -409,6 +411,7 @@ async function stageMac () {
 
   // 1. Settings shows the best installed voice; reading asks say for it by name.
   await k('c', 2000)
+  await toVoiceRow() // the row is below the first screenful
   const row = await pollTermText(app.term, 'Read-aloud voice', 8000)
   shot('mac-settings-row')
   check('M1 Settings has the Read-aloud voice row, and it names the best installed voice from say\'s list',
@@ -418,7 +421,7 @@ async function stageMac () {
   const best = await startAndStop()
   const args = spoken()
   check('M2 Shift+F asks say for that voice and rate - and passes the article on standard input, never as an argument',
-    best.began >= 0 && args.length >= 1 && args.every(a => a === '-r 190 -v Ava (Premium)') && /Reading aloud — Ava \(Premium\)/.test(best.text) && !/market|news|town/i.test(calls().join(' ')),
+    best.began >= 0 && args.length >= 1 && args.every(a => a === '-r 190 -v Ava (Premium)') && /Reading aloud — Ava \(Premium\)/.test(best.text) && !/market|seven|town/i.test(calls().join(' ')),
     `say was run with: ${[...new Set(calls())].join(' | ')}`)
 
   // 2. Enter on the row: the system voice - say is given no voice (the only way to a Siri voice).
@@ -434,7 +437,8 @@ async function stageMac () {
 
   // 3. A voice in the list that say cannot use (it prints "Voice ... not found" and fails).
   await settings(); await toVoiceRow(); await k('Return', 700); await k('Return', 900)
-  const daniel = await pollTermText(app.term, 'Read-aloud voice: Daniel (Enhanced)', 6000)
+  const daniel = await pollTermText(app.term, 'Read-aloud voice Daniel (Enhanced)', 6000)
+  shot('mac-settings-daniel')
   await k('Escape', 1200)
   const mark2 = spoken().length
   env.key('F')
@@ -448,7 +452,7 @@ async function stageMac () {
 
   // 4. A voice that returns at once having said nothing, with no error.
   await settings(); await toVoiceRow(); await k('Return', 900)
-  const evan = await pollTermText(app.term, 'Read-aloud voice: Evan (Enhanced)', 6000)
+  const evan = await pollTermText(app.term, 'Read-aloud voice Evan (Enhanced)', 6000)
   await k('Escape', 1200)
   const mark3 = spoken().length
   env.key('F')

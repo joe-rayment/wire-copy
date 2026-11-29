@@ -71,6 +71,7 @@ different screens (the **Overloaded keys** section lists those).
 | `e` | Regenerate article layout (re-run AI extractor) | ⟳ *was `Shift+E`* |
 | `Shift+E` | Tune article layout visually (headline / body / ignore) | ⟳ *was `L`* — now an `e`/`E` pair |
 | `f` · `<` / `>` | Speed-read on/off · slower / faster | |
+| `Shift+F` | Read aloud on/off: the computer's own voice (`workspace-76pwr`). While it reads: `Space` stops · `j` / `k` next / previous paragraph · `<` / `>` slower / faster | new — the capital of `f`: both read on for you, one at a time |
 | `s` / `o` | Save to list / open in system browser | |
 | `|` | Dock / undock the live browser sidecar | ⟳ |
 
@@ -243,7 +244,7 @@ Open with `:`. Available everywhere.
 | `c` | **Launcher** → Setup/settings · **elsewhere** → open Collections |
 | `d` | **Launcher** → delete bookmark · **list** → delete collection · **items** → remove item |
 | `h` / `l` | **tree** → collapse/expand · **reader** → narrow/widen width · **launcher** → grid left/right |
-| `Space` | **tree** → select/deselect · **reader** → toggle speed-read · **wizard** → refine |
+| `Space` | **tree** → select/deselect · **reader** → toggle speed-read (stops reading aloud when that is on) · **wizard** → refine |
 | `o` | **launcher** → URL bar · **tree** → open selected link · **reader** → open page in system browser |
 
 ---
