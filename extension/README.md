@@ -12,7 +12,8 @@ pipes, no network, so it works offline and even when the app is closed.
 - Wire protocol (hello / save, framing, replies): bead `workspace-m7aml` (`bd show workspace-m7aml`).
 - Files: `background.js` (service worker: does the save), `popup.*` (saves on open, shows the
   outcome), `welcome.*` (onboarding tab: live connection check, pin the button), `tokens.css`
-  (app palette), `icons/` (made by `tools/make-icons.py`, not used at runtime).
+  (app palette), `icons/` (the app icon at the browser's sizes, written by `shell/build/make-icon.mjs`; edit that
+  script, not the PNGs).
 - Install: the app exports this folder to `<data dir>/browser-extension/WireCopy-Extension/`
   and registers the native host for each installed browser; in Settings -> Browser extension the
   user turns on Developer mode and loads that unpacked folder. A Web Store listing comes later.

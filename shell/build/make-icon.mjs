@@ -5,7 +5,9 @@
 //
 // Writes icon.svg (the glyph outlined to a path, so rendering needs no font), then renders:
 //   icon.png (1024) and icon.icns on the macOS grid (824px tile, 100px margin) for the dock;
-//   icons/<n>x<n>.png full-bleed (viewBox cropped to the tile) for Linux/Windows windows and packages.
+//   icons/<n>x<n>.png full-bleed (viewBox cropped to the tile) for Linux/Windows windows and packages;
+//   extension/icons/icon<n>.png, the same full-bleed render, for the browser extension's toolbar
+//   button and its row in the browser's extension list — one drawing, so the two cannot drift.
 // One-off asset step, run by hand when the design changes:
 //   npm i --prefix /tmp/iconkit sharp png2icons opentype.js && NODE_PATH=/tmp/iconkit/node_modules node shell/build/make-icon.mjs
 import { createRequire } from 'node:module'
@@ -77,5 +79,7 @@ const big = await render(1024)
 writeFileSync(join(here, 'icon.png'), big)
 mkdirSync(join(here, 'icons'), { recursive: true })
 for (const n of [16, 32, 48, 64, 128, 256, 512]) writeFileSync(join(here, 'icons', `${n}x${n}.png`), await render(n, fullBleed))
+const extension = join(here, '..', '..', 'extension', 'icons')
+for (const n of [16, 32, 48, 128]) writeFileSync(join(extension, `icon${n}.png`), await render(n, fullBleed))
 writeFileSync(join(here, 'icon.icns'), png2icons.createICNS(big, png2icons.BICUBIC, 0))
 console.log('icon: wrote icon.svg, icon.png, icon.icns, icons/*.png')
