@@ -286,6 +286,15 @@ async function stageRead () {
     /270 wpm/.test(faster) && onFourth.ok && after > before * 1.2 && String(settingsOf(1).ReadAloudRate) === '270',
     `${Math.round(before)} words a minute measured before, ${Math.round(after)} after · kept: ${settingsOf(1).ReadAloudRate}`)
 
+  // 3b. Slower: two presses of <.
+  for (let i = 0; i < 2; i++) await k('less', 350)
+  const slower = await flat(app.term)
+  const slowerPlaying = (await waitPlaying(true, 3000)) >= 0
+  shot('slower')
+  check('R6b < twice: the status line says 230 wpm, the voice is still reading, and that rate is kept',
+    /230 wpm/.test(slower) && slowerPlaying && String(settingsOf(1).ReadAloudRate) === '230' && (await marked(app.term)).includes('new library will open'),
+    `kept: ${settingsOf(1).ReadAloudRate} · ${(slower.match(/\u266a[^·]*/) || [''])[0].trim()}`)
+
   // 4. j skips to the next paragraph, k goes back. The recordings are listened to
   //    further down: listening takes seconds, and the voice does not wait for it.
   await sleep(1200)
