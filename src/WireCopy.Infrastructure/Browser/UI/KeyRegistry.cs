@@ -112,6 +112,9 @@ internal static class KeyRegistry
             // Private documents (workspace-80vp3)
             [CommandType.OpenDocuments] = "g d",
 
+            // Collect from the phone (workspace-20vcl)
+            [CommandType.OpenPhoneTill] = "g p",
+
             // Job control
             [CommandType.CancelRun] = "x",
             [CommandType.Undo] = "z",

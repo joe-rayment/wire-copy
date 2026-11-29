@@ -678,6 +678,9 @@ public class TerminalPageRenderer : IPageRenderer
     /// <inheritdoc />
     public void HideLauncherPane() => LeaveLauncherIfShown();
 
+    /// <inheritdoc />
+    public void HideLinkTreePane() => LeaveLinkTreeIfShown();
+
     /// <summary>
     /// workspace-up3zx: mirrors the terminal's ':' / '/' prompt line into whichever
     /// HTML pane (link tree or launcher) is currently up, by re-sending that pane's

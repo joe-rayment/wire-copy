@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wire Copy — save from this phone</title>
+<style>
+  :root { --bg:#000; --fg:#cfd8cf; --green:#00d700; --dim:#5f875f; --pink:#ff87d7; --line:#0b3d0b; --white:#f2f2f2; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 -apple-system, system-ui, sans-serif; -webkit-text-size-adjust:100%; }
+  main { max-width: 640px; margin: 0 auto; padding: 22px 18px 60px; }
+  .eyebrow { font:700 11px/1 ui-monospace, Menlo, monospace; letter-spacing:.28em; color:var(--pink); text-transform:uppercase; }
+  h1 { font:700 26px/1.2 ui-monospace, Menlo, monospace; color:var(--green); margin:10px 0 6px; }
+  h2 { font:700 18px/1.3 ui-monospace, Menlo, monospace; color:var(--white); margin:30px 0 8px; }
+  p { margin: 0 0 10px; }
+  .lead { color:var(--white); }
+  .soft { color:var(--dim); font-size:14px; }
+  ol { margin: 6px 0 14px; padding-left: 22px; }
+  li { margin: 0 0 9px; }
+  b, strong { color:var(--white); }
+  code, .k { font: 14px ui-monospace, Menlo, monospace; color:var(--green); background:#061806; padding:1px 5px; border-radius:4px; word-break: break-all; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:14px 14px 6px; margin:14px 0; background:#030903; }
+  button { font:700 15px ui-monospace, Menlo, monospace; color:#000; background:var(--green); border:0; border-radius:8px; padding:11px 16px; margin: 4px 0 10px; }
+  button:active { opacity:.7; }
+  textarea { width:100%; height:120px; background:#030903; color:var(--dim); border:1px solid var(--line); border-radius:8px; font:11px/1.35 ui-monospace, Menlo, monospace; padding:8px; }
+  button.small { font-size:13px; padding:6px 10px; margin:4px 0 4px; }
+  .copied { color:var(--green); font:700 14px ui-monospace, Menlo, monospace; margin-left:8px; }
+  hr { border:0; border-top:1px solid var(--line); margin:26px 0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">Wire Copy · iPhone</div>
+  <h1>Wire Copy on <span id="name">{{NAME}}</span> is ready</h1>
+  <p class="lead">Already set up? Open the <b>Wire Copy Checkout</b> shortcut and point it at the code on the computer. This page is only for setting up.</p>
+
+  <h2>What you are setting up</h2>
+  <p>Two shortcuts. <b>Save to Wire Copy</b> sits in Safari's share sheet: it seals the page you are reading and keeps it on this phone. <b>Wire Copy Checkout</b> hands everything sealed to the computer you point the phone at, then deletes it from the phone.</p>
+  <p class="soft">A sealed page can only be opened on your Wire Copy computers. This phone cannot open it, and neither can anything a copy of it reaches.</p>
+
+  <h2>Before you start</h2>
+  <ol>
+    <li>Settings → Apps → Shortcuts → Advanced: turn on <b>Allow Running Scripts</b> and <b>Allow Deleting Without Confirmation</b>.</li>
+    <li>Copy the script — you will paste it in step 2 of the first shortcut.<br>
+      <button id="copy" type="button">Copy the script</button><span id="copied" class="copied" hidden>Copied</span>
+      <textarea id="script" readonly spellcheck="false">{{SCRIPT}}</textarea>
+    </li>
+  </ol>
+
+  <h2>1 · Save to Wire Copy</h2>
+  <div class="card">
+    <p>In Shortcuts tap <b>+</b>, name it <span class="k">Save to Wire Copy</span>. Tap the ⓘ: turn on <b>Show in Share Sheet</b>, and under Share Sheet Types keep only <b>Safari web pages</b>. Then add these actions in order:</p>
+    <ol>
+      <li><b>Get File from Folder</b> — File Path <span class="k">Wire Copy/computers.txt</span>, <b>Error If Not Found</b> off.</li>
+      <li><b>Run JavaScript on Web Page</b> — Web Page: <b>Shortcut Input</b>. Delete the sample script and paste. In the pasted script, select the words <span class="k">PUT-COMPUTERS-HERE</span> and replace them with the <b>File</b> variable from action 1.</li>
+      <li><b>If</b> — <b>JavaScript Result</b> <b>begins with</b> <span class="k">{</span></li>
+      <li>inside If: <b>Set Name</b> — set the name of <b>JavaScript Result</b> to <b>Current Date</b> (Date Format: Custom, <span class="k">yyyyMMdd-HHmmss</span>).</li>
+      <li>inside If: <b>Save File</b> — the renamed item, <b>Ask Where to Save</b> off, Destination Path <span class="k">Wire Copy/cart/</span>.</li>
+      <li>inside If: <b>Show Notification</b> — <span class="k">Sealed for Wire Copy</span>.</li>
+      <li>under <b>Otherwise</b>: <b>Show Alert</b> — <b>JavaScript Result</b>. (It says why the page was not saved.)</li>
+    </ol>
+  </div>
+
+  <h2>2 · Wire Copy Checkout</h2>
+  <div class="card">
+    <p>Tap <b>+</b>, name it <span class="k">Wire Copy Checkout</span>, add it to your Home Screen if you like. Actions in order:</p>
+    <ol>
+      <li><b>Scan QR Code</b> (called <b>Scan QR or Barcode</b> on some versions).</li>
+      <li><b>Match Text</b> — pattern <span class="k" id="pattern">HTTP://[0-9.]+:[0-9]+/C/[A-Z2-7]+/[A-Z2-7]+/[A-Z0-9-]+</span> in the <b>QR Code</b>.<br>
+        <button id="copy-pattern" class="small" type="button">Copy the pattern</button><span id="pattern-copied" class="copied" hidden>Copied</span><br>
+        Only a real Wire Copy code gets past this step. Anything else leaves the steps after it nothing to send to.</li>
+      <li><b>Append to Text File</b> — the <b>Matches</b>, File Path <span class="k">Wire Copy/computers.txt</span>, <b>Make New Line</b> on. (This is how the phone learns a computer.)</li>
+      <li><b>Get File from Folder</b> — File Path <span class="k">Wire Copy/cart</span>, <b>Error If Not Found</b> off.</li>
+      <li><b>Get Contents of Folder</b> — the folder from action 4.</li>
+      <li><b>Repeat with Each</b> — the <b>Contents of Folder</b>.</li>
+      <li>inside Repeat: <b>Get Contents of URL</b> — URL: the <b>Matches</b>. Tap ›: Method <b>POST</b>, Request Body <b>File</b>, File: <b>Repeat Item</b>.</li>
+      <li>inside Repeat: <b>If</b> — <b>Contents of URL</b> <b>begins with</b> <span class="k">TAKEN</span></li>
+      <li>inside that If: <b>Delete Files</b> — <b>Repeat Item</b>, <b>Delete Immediately</b> on.</li>
+      <li>after End Repeat: <b>Get Contents of URL</b> — URL: the <b>Matches</b> followed by <span class="k">/DONE</span> (Method GET).</li>
+      <li><b>Show Notification</b> — that last <b>Contents of URL</b>.</li>
+    </ol>
+  </div>
+
+  <h2>Using it</h2>
+  <ol>
+    <li>Once: on the computer press <span class="k">g p</span> in Wire Copy, run <b>Wire Copy Checkout</b> and point the phone at the code. Now the phone knows that computer. If iOS asks whether Shortcuts may connect to devices on your local network, allow it.</li>
+    <li>In Safari: Share → <b>Save to Wire Copy</b>. Nothing leaves the phone.</li>
+    <li>Back at a computer: <span class="k">g p</span>, <b>Wire Copy Checkout</b>, point. The pages land in the Reading List and are deleted from the phone.</li>
+  </ol>
+
+  <hr>
+  <p class="soft"><b>More than one computer.</b> Point the phone at each one once. From then on a page is sealed for all of them, and whichever you check out at first takes it. A page saved before a computer was known stays on the phone until you check out at one that can open it.</p>
+  <p class="soft"><b>Where the files live.</b> In the Shortcuts folder of the Files app, under <span class="k">Wire Copy</span>. If Shortcuts offers <b>On My iPhone</b> for that folder, choose it; if it keeps the folder in iCloud Drive, what is stored there is sealed.</p>
+  <p class="soft"><b>Limits.</b> Safari only, and https pages only. The phone and the computer must be on the same Wi-Fi (or the computer on the phone's Personal Hotspot). The computer listens only while its <span class="k">g p</span> screen is open.</p>
+</main>
+<script>
+(function () {
+  // A plain-http page has no navigator.clipboard: put the text in a box, select it and
+  // copy the old way.
+  function copy(text) {
+    var box = document.createElement('textarea');
+    box.value = text;
+    box.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px';
+    document.body.appendChild(box);
+    box.focus();
+    box.select();
+    box.setSelectionRange(0, text.length);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(box);
+    return ok;
+  }
+  function wire(buttonId, noteId, text, failed) {
+    var note = document.getElementById(noteId);
+    document.getElementById(buttonId).addEventListener('click', function () {
+      note.textContent = copy(text()) ? 'Copied' : failed;
+      note.hidden = false;
+    });
+  }
+  wire('copy', 'copied', function () { return document.getElementById('script').value; }, 'Select all in the box and copy');
+  wire('copy-pattern', 'pattern-copied', function () { return document.getElementById('pattern').textContent; }, 'Select the pattern and copy');
+})();
+</script>
+</body>
+</html>

@@ -108,6 +108,9 @@ public enum CommandType
     /// <summary>The list of private documents open this session (workspace-80vp3).</summary>
     OpenDocuments,
 
+    /// <summary>The Collect screen: the code a phone is pointed at to hand over what it saved (workspace-20vcl).</summary>
+    OpenPhoneTill,
+
     // Width control
     IncreaseWidth,
     DecreaseWidth,

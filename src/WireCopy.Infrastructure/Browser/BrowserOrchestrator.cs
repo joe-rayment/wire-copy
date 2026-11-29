@@ -1212,6 +1212,14 @@ public partial class BrowserOrchestrator : IBrowserService
             return true;
         }
 
+        // workspace-20vcl: g p opens the till a phone is pointed at, from any screen. After
+        // the document check on purpose: with a private document up it is refused like the rest.
+        if (command.Type == CommandType.OpenPhoneTill)
+        {
+            await OpenPhoneTillAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+
         try
         {
             // Handle launcher-specific commands first

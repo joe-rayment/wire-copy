@@ -178,6 +178,7 @@ internal class CollectionRenderer
             {
                 _helpers.WriteLine(string.Empty);
                 RenderSetupRow(selectedIndex == 0, isCompact, width, p);
+                RenderPhoneRow(selectedIndex == 1, isCompact, width, p);
             }
         }
         else if (isCompact)
@@ -248,7 +249,7 @@ internal class CollectionRenderer
         RenderOptions options,
         ThemePalette p)
     {
-        // workspace-vkog4: the Reading List's set-up row is one more row after the last article.
+        // workspace-vkog4, workspace-20vcl: the Reading List's two set-up rows come after the last article.
         var totalRows = ReadingListSetupRow.LastIndex(collection) + 1;
         var startIndex = Math.Max(0, Math.Min(scrollOffset, totalRows - maxItems));
         var endIndex = Math.Min(totalRows, startIndex + maxItems);
@@ -257,6 +258,12 @@ internal class CollectionRenderer
             if (i == collection.Items.Count)
             {
                 RenderSetupRow(i == selectedIndex, false, width, p);
+                continue;
+            }
+
+            if (i == collection.Items.Count + 1)
+            {
+                RenderPhoneRow(i == selectedIndex, false, width, p);
                 continue;
             }
 
@@ -326,7 +333,7 @@ internal class CollectionRenderer
         RenderOptions options,
         ThemePalette p)
     {
-        // workspace-vkog4: the Reading List's set-up row is one more row after the last article.
+        // workspace-vkog4, workspace-20vcl: the Reading List's two set-up rows come after the last article.
         var totalRows = ReadingListSetupRow.LastIndex(collection) + 1;
         var startIndex = Math.Max(0, Math.Min(scrollOffset, totalRows - maxItems));
         var endIndex = Math.Min(totalRows, startIndex + maxItems);
@@ -335,6 +342,12 @@ internal class CollectionRenderer
             if (i == collection.Items.Count)
             {
                 RenderSetupRow(i == selectedIndex, true, width, p);
+                continue;
+            }
+
+            if (i == collection.Items.Count + 1)
+            {
+                RenderPhoneRow(i == selectedIndex, true, width, p);
                 continue;
             }
 
@@ -404,9 +417,27 @@ internal class CollectionRenderer
         var sub = connected
             ? "Click the Wire Copy button on any article to save it here · Enter to add another browser"
             : "Add the Wire Copy button in about a minute — Enter walks you through it, step by step";
+        WriteSetupRow(title, sub, connected ? p.GetSuccessFg().AnsiFg : p.PrimaryText.AnsiFg, isSelected, compact, width, p);
+    }
+
+    /// <summary>
+    /// The Reading List's iPhone row (workspace-20vcl): Enter opens the Collect screen, the same as g p.
+    /// The computer keeps nothing about a phone, so the row reads the same before and after set-up.
+    /// </summary>
+    private void RenderPhoneRow(bool isSelected, bool compact, int width, ThemePalette p) =>
+        WriteSetupRow(
+            "+ Save articles from iPhone",
+            "Enter shows a code to point the phone at — the first time, the code opens the set-up steps",
+            p.PrimaryText.AnsiFg,
+            isSelected,
+            compact,
+            width,
+            p);
+
+    private void WriteSetupRow(string title, string sub, string titleFg, bool isSelected, bool compact, int width, ThemePalette p)
+    {
         var displayTitle = RenderHelpers.TruncateText(title, Math.Max(10, width - 4));
         var displaySub = RenderHelpers.TruncateText(sub, Math.Max(10, width - 8));
-        var titleFg = connected ? p.GetSuccessFg().AnsiFg : p.PrimaryText.AnsiFg;
 
         if (isSelected)
         {

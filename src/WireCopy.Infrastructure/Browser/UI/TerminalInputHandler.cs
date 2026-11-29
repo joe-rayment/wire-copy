@@ -826,6 +826,13 @@ public class TerminalInputHandler : IInputHandler
             return new NavigationCommand { Type = CommandType.OpenDocuments };
         }
 
+        // workspace-20vcl: g p = collect from the phone.
+        if (secondKey.Key == ConsoleKey.P
+            && (secondKey.Modifiers & (ConsoleModifiers.Control | ConsoleModifiers.Alt | ConsoleModifiers.Shift)) == 0)
+        {
+            return new NavigationCommand { Type = CommandType.OpenPhoneTill };
+        }
+
         return new NavigationCommand { Type = CommandType.NoOp };
     }
 

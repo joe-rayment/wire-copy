@@ -433,6 +433,13 @@ internal static class NavigationCommandHandler
                 return;
             }
 
+            // workspace-20vcl: the iPhone row opens the Collect screen, the same as g p.
+            if (ReadingListSetupRow.IsPhoneRow(activeCol, activateIdx))
+            {
+                await PhoneTillScreen.OpenAsync(ctx, ct).ConfigureAwait(false);
+                return;
+            }
+
             if (activeCol != null && activateIdx >= 0 && activateIdx < activeCol.Items.Count)
             {
                 var selectedItem = activeCol.Items[activateIdx];

@@ -31,12 +31,13 @@ WANT=(xvfb x11-xkb-utils xkb-data xdotool openbox xauth x11-utils imagemagick-6.
       libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libatk-bridge2.0-0t64 libcups2t64
       libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libatspi2.0-0t64
       adwaita-icon-theme hicolor-icon-theme librsvg2-2 librsvg2-common fonts-dejavu-core
-      libglib2.0-bin desktop-file-utils) # gio launch + desktop-file-validate: the droplet check (workspace-80vp3)
+      libglib2.0-bin desktop-file-utils # gio launch + desktop-file-validate: the droplet check (workspace-80vp3)
+      zbar-tools) # zbarimg: reads the Collect screen's QR code off a screenshot, as a phone would (workspace-20vcl)
 # Pulled in as dependencies but useless here (an init system, a print stack, big icon
 # and font sets) - skipping them halves the download.
 SKIP='^(systemd|systemd-sysv|systemd-dev|libsystemd-shared|libsystemd0|libudev1|libpam-systemd|dbus-user-session|libcryptsetup12|libdevmapper1\.02\.1|libfdisk1|libkmod2|libargon2-1|libjson-c5|poppler-data|libgs10|libgs10-common|libgs-common|fonts-urw-base35|humanity-icon-theme|ubuntu-mono|libspectre1|libijs-0\.35|libjbig2dec0|libpaper1|libidn12)$'
 
-if [ ! -x "$A/pkgs/usr/bin/Xvfb" ] || [ ! -x "$A/pkgs/usr/bin/xdotool" ] || [ ! -x "$A/pkgs/usr/bin/gio" ] || ! ls "$A/pkgs/usr/bin/"import* >/dev/null 2>&1; then
+if [ ! -x "$A/pkgs/usr/bin/Xvfb" ] || [ ! -x "$A/pkgs/usr/bin/xdotool" ] || [ ! -x "$A/pkgs/usr/bin/gio" ] || [ ! -x "$A/pkgs/usr/bin/zbarimg" ] || ! ls "$A/pkgs/usr/bin/"import* >/dev/null 2>&1; then
   echo "sandbox-x-env: fetching packages into $A (no root needed)..." >&2
   "${APT[@]}" update >/dev/null 2>&1 || { echo "sandbox-x-env: apt-get update failed (network?)" >&2; exit 1; }
   mapfile -t PKGS < <("${APT[@]}" -s install --no-install-recommends "${WANT[@]}" 2>/dev/null \

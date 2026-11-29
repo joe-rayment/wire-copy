@@ -144,6 +144,14 @@ public interface IPageRenderer
     }
 
     /// <summary>
+    /// Hides the shell's HTML link-list pane, for a screen drawn into the terminal itself
+    /// (workspace-20vcl). The next page render brings it back. No-op in terminal mode.
+    /// </summary>
+    void HideLinkTreePane()
+    {
+    }
+
+    /// <summary>
     /// Hides the desktop shell's HTML launcher and link-tree panes so a screen
     /// drawn straight into the terminal (e.g. the Settings screen) is visible
     /// instead of sitting underneath a pane that still covers it. The next

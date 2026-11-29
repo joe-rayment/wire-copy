@@ -17,6 +17,7 @@ A quiet, keyboard-driven reader for the web — one screen, no ads, no popovers,
 - **Save articles to reading lists** for later, with read / unread tracking and per-item caching so everything still works after you've closed the tab.
 - **Turn a reading list into a narrated audiobook** — generate an M4B with chapter markers and (optionally) publish it as a podcast feed so you can subscribe in your podcast app. Generation runs in the background: back out of the progress screen any time and the run keeps going.
 - **Schedule recurring episodes** — recipes pull named sections from your sites on a schedule (unattended), assemble an episode, and publish it, with a quality floor so you never get a near-empty one.
+- **Save from your iPhone, with nothing sent over the internet** — share a page in Safari and it is sealed and kept on the phone; back at a computer, point the phone at the code Wire Copy shows (`g p`) and the pages land in the Reading List and are deleted from the phone. See [Save from your iPhone](#save-from-your-iphone).
 - **Read a private document on a comfortable screen** — drop a PDF, Word or PowerPoint file on the app and read it in the reader as one uninterrupted flow, with page numbers and running headers stripped. It is held in memory only and is gone when you quit; nothing about it is saved, logged or sent anywhere, and it works with no network. See [Private documents](#private-documents-pdf-word-powerpoint).
 - *(advanced)* **Anti-detection browsing** via patched Playwright for sites that block bots, and **paste-once login cookies** (encrypted at rest) for paywalled sources you already pay for.
 
@@ -53,6 +54,7 @@ See [docs/SETUP.md](docs/SETUP.md) for full setup, including credential configur
 - **Private documents** — Drop a PDF, Word or PowerPoint file to read it as clean text, held in memory only (`g d` lists the ones open)
 - **Reader View** — Distraction-free article reading with adjustable width, search, speed-reading, and a visual layout tuner (`L`) for stubborn sites
 - **Collections** — Save articles to reading lists with read/unread tracking and per-item caching
+- **Save from iPhone** (`g p`) — pages sealed on the phone are handed over on the local network when you point it at the code on screen, then deleted from the phone
 - **Podcast generation** — Convert a reading list into a narrated M4B with chapter markers; runs in the background with live progress in the status bar
 - **Scheduled recipes** — Recurring podcast episodes assembled from named site sections (`:schedule`)
 - **Helix-style keybindings** (`j`/`k`, `h`/`l`, `gg`/`G`) and in-page search (`/`, `n`/`N`)
@@ -84,6 +86,35 @@ Several documents can be open at once: `g d` lists them (Enter reads one, `x` fo
 **What it cannot read.** Scans (pictures of pages with no text), password-protected files and the old `.doc` / `.ppt` formats are refused with the reason. Magazine-style pages (three columns with boxed tables) can come out in the wrong order.
 
 The claims above are checked by `shell/gates/probe-documents.mjs` (`--open`, `--leaks`, `--arrive`, `--icon`, `--shelf`; add `--offline` to pull the network cable): it drives the real app, then searches every file the session wrote for strings planted in the documents.
+
+## Save from your iPhone
+
+Save a page on the phone now, hand it to a computer later. Nothing goes over the internet, and once a page is handed over it is gone from the phone.
+
+**How it works**
+
+1. In Safari on the phone: Share → **Save to Wire Copy**. The page (its address, title and content) is sealed on the phone and kept there as a file. Nothing is sent anywhere.
+2. At a computer: press `g p` in Wire Copy (or Enter on **+ Save articles from iPhone** in the Reading List). A code appears.
+3. On the phone: run **Wire Copy Checkout** and point it at the code. Every sealed page is handed to that computer over the local network, lands in the Reading List, and is deleted from the phone.
+
+**Set-up, once.** The phone side is two iOS Shortcuts you build by hand — there is no app to install. Press `g p` and point the phone's ordinary camera at the code: it opens a page, served by your computer, with the steps and the script to paste. Then run Wire Copy Checkout once at each computer you use, so the phone knows it.
+
+**More than one computer.** Each computer has its own key, and the code on its screen carries it. The phone seals every page for all the computers it has been pointed at, and whichever one you check out at takes the page; the phone then deletes its copy. There is nothing to pair and nothing to choose. A page saved before a computer was known stays on the phone until you check out at a computer that can open it.
+
+**What is kept where**
+
+- *On the phone:* the sealed pages, until checkout, and a text file listing the codes it has scanned (computer names and public keys). A sealed page can be opened only by one of your computers' keys — not by the phone, and not by anything a copy of it reaches (an iCloud copy, a backup). Checkout deletes each page the computer confirms, without passing through Recently Deleted.
+- *On the computer:* its own key (`phone/till.json` in the app's data folder) and the collected pages, which are ordinary Reading List items. Nothing about the phone is stored.
+- *On the network:* the computer listens only while the `g p` screen is open, only on a home or office address (never a public one), and only for the phone that presents the code on screen, which changes every time. The pages cross the local network already sealed.
+
+**Limits**
+
+- The two Shortcuts have never been run on an iPhone. The computer side is checked end to end with a browser standing in for the phone (it runs the same script and sends the same requests); the Shortcuts themselves are written from Apple's documentation of the actions they use.
+- Safari only, and `https` pages only.
+- The phone and the computer must be on the same Wi-Fi (or the computer on the phone's Personal Hotspot). macOS may ask whether to allow incoming connections the first time: allow it. iOS may ask whether Shortcuts can connect to devices on your local network: allow that too.
+- A private document on screen refuses `g p`, like every other key that is not reading.
+
+The computer side is checked by `shell/gates/probe-phone.mjs` (`--collect`, `--guide`, `--entry`; add `--offline` to pull the network cable): it reads the code off a screenshot of the real window with a QR reader, seals pages in a headed browser, and hands them to the address in the code.
 
 ## Site layout setup (`g l`)
 
@@ -145,6 +176,7 @@ Press `?` on any screen for the full, current list.
 | `a` / `d` | Add / delete bookmark |
 | `Shift+J` / `Shift+K` | Reorder bookmarks |
 | `c` | Setup / settings |
+| `g p` | Collect the pages saved on your iPhone |
 | `1`-`9` | Jump to bookmark by number |
 | `Ctrl+P` | Cycle theme |
 
@@ -188,6 +220,7 @@ Press `?` on any screen for the full, current list.
 | `Shift+J` / `Shift+K` | Reorder items |
 | `Shift+X` | Clear list (with confirmation) |
 | `p` | Generate podcast |
+| `g p` | Collect the pages saved on your iPhone |
 | `Shift+P` | Restore a background podcast run |
 
 ### Everywhere
