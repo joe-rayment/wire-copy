@@ -70,6 +70,8 @@ public class NavigationService : INavigationService
     private int _readerCursorLine;
     private bool _speedReadActive;
     private int _speedReadWpm = 750;
+    private bool _readingAloud;
+    private int _readAloudRate;
     private ToastNotification? _activeToast;
     private DateTime? _toastShownAt;
     private bool _podcastNudgeShown;
@@ -123,6 +125,8 @@ public class NavigationService : INavigationService
         ReaderCursorLine = _readerCursorLine,
         IsSpeedReadActive = _speedReadActive,
         SpeedReadWpm = _speedReadWpm,
+        IsReadingAloud = _readingAloud,
+        ReadAloudRate = _readAloudRate,
         IsInPreviewMode = _isInPreviewMode,
         PreviewLabel = _isInPreviewMode ? GetCurrentPreviewLabel() : null,
         ActiveToast = _activeToast,
@@ -750,6 +754,16 @@ public class NavigationService : INavigationService
     {
         _speedReadActive = false;
         _logger.LogDebug("Speed reading stopped");
+    }
+
+    /// <summary>
+    /// Records whether the article is being read aloud, and at what rate, for the status bar.
+    /// The speech itself is the orchestrator's (workspace-76pwr).
+    /// </summary>
+    public void SetReadingAloud(bool active, int wordsPerMinute)
+    {
+        _readingAloud = active;
+        _readAloudRate = wordsPerMinute;
     }
 
     /// <summary>

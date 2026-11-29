@@ -25,6 +25,11 @@ public static class DocumentCommandPolicy
         CommandType.Search, CommandType.SearchNext, CommandType.SearchPrevious,
         CommandType.ToggleSpeedRead, CommandType.SpeedReadFaster, CommandType.SpeedReadSlower,
         CommandType.ToggleSelection, // Space: speed-read in the reader
+
+        // Reading aloud (workspace-76pwr) is reading: the text goes to the computer's own
+        // speech program on its standard input - not on its command line, where another
+        // program could see it - and nothing is written or sent.
+        CommandType.ToggleReadAloud,
         CommandType.IncreaseWidth, CommandType.DecreaseWidth, CommandType.ResetWidth, CommandType.CycleTheme,
         CommandType.SwitchToReadable,
 

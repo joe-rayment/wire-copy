@@ -86,6 +86,9 @@ internal static class SettingsCommandHandler
 
         // workspace-m7aml.3: install guide for the browser extension.
         BrowserExtension,
+
+        // workspace-76pwr: the voice that reads aloud in the reader (Shift+F). Enter steps to the next.
+        ReadAloudVoice,
     }
 
     /// <summary>
@@ -129,6 +132,7 @@ internal static class SettingsCommandHandler
     {
         var selectedIndex = 0;
         BrowserExtensionCard.WarmUp();
+        await ReadAloudSettings.WarmUpAsync(ct).ConfigureAwait(false);
 
         // workspace-c3ec4.3: audio-engine status is probed once up front and again only
         // after a row that can change it — render reads the cached value, never the network.
@@ -427,6 +431,24 @@ internal static class SettingsCommandHandler
                 "Toggle",
                 helperText: "Pop the cost-gate modal even when the spend is below threshold");
 
+            // ---- Reading aloud (workspace-76pwr) ----
+            helpers.WriteLine();
+            helpers.WriteLine($"  {palette.SecondaryText.AnsiFg}Reading aloud{Reset}");
+            RenderRow(
+                helpers,
+                palette,
+                width,
+                rows,
+                selectedIndex,
+                SetupRow.ReadAloudVoice,
+                ReadAloudSettings.Available ? "●" : "○",
+                ReadAloudSettings.Available ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
+                "Read-aloud voice",
+                ReadAloudSettings.Describe(settingsStore),
+                ReadAloudSettings.Available ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
+                "Next",
+                helperText: ReadAloudSettings.Helper);
+
             // ---- Browser (workspace-m7aml.3) ----
             helpers.WriteLine();
             helpers.WriteLine($"  {palette.SecondaryText.AnsiFg}Browser{Reset}");
@@ -669,6 +691,14 @@ internal static class SettingsCommandHandler
             case SetupRow.BrowserExtension:
                 await BrowserExtensionCard.RunAsync(ctx, options, ct).ConfigureAwait(false);
                 return;
+
+            case SetupRow.ReadAloudVoice:
+            {
+                using var scope = ctx.ScopeFactory.CreateScope();
+                var store = scope.ServiceProvider.GetRequiredService<IUserSettingsStore>();
+                ctx.NavigationService.SetStatusMessage(ReadAloudSettings.Next(store), TimeSpan.FromSeconds(4));
+                return;
+            }
         }
     }
 
@@ -691,7 +721,7 @@ internal static class SettingsCommandHandler
         };
         rowList.AddRange(new[]
         {
-            SetupRow.OutputFolder, SetupRow.AutoPurgeHours, SetupRow.CostGateAlwaysShow, SetupRow.BrowserExtension,
+            SetupRow.OutputFolder, SetupRow.AutoPurgeHours, SetupRow.CostGateAlwaysShow, SetupRow.ReadAloudVoice, SetupRow.BrowserExtension,
         });
         return [.. rowList];
     }

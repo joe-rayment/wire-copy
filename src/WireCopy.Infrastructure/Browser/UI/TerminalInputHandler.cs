@@ -879,6 +879,10 @@ public class TerminalInputHandler : IInputHandler
             'z' => new NavigationCommand { Type = CommandType.Undo },
             'x' => new NavigationCommand { Type = CommandType.CancelRun },
             'f' => new NavigationCommand { Type = CommandType.ToggleSpeedRead },
+
+            // workspace-76pwr: Shift+F reads the article aloud from where the reader is. The
+            // capital of f, speed read: both read on for you, and only one runs at a time.
+            'F' => new NavigationCommand { Type = CommandType.ToggleReadAloud },
             '<' => new NavigationCommand { Type = CommandType.SpeedReadSlower },
             '>' => new NavigationCommand { Type = CommandType.SpeedReadFaster },
             '\\' => new NavigationCommand { Type = CommandType.TogglePreloadDetail },

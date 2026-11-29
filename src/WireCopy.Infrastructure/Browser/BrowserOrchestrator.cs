@@ -576,6 +576,18 @@ public partial class BrowserOrchestrator : IBrowserService
                 // Re-read terminal dimensions on every iteration to handle resize
                 options = GetCurrentRenderOptions();
 
+                // workspace-76pwr: the voice reading aloud belongs to the article it started
+                // on; and when it has moved to another paragraph, the marker goes with it.
+                if (StopReadAloudIfElsewhere())
+                {
+                    await RenderCurrentPageAsync(options, cancellationToken).ConfigureAwait(false);
+                }
+                else if (_readAloud is { } speaking && speaking.Version != _readAloudSeen)
+                {
+                    _readAloudSeen = speaking.Version;
+                    await FollowReadAloudAsync(options, cancellationToken).ConfigureAwait(false);
+                }
+
                 // workspace-80vp3: a document dropped on the app (window, icon, ./run <file>)
                 // opens here, where no modal screen owns the terminal.
                 if (await OpenWaitingDocumentsAsync(options, cancellationToken).ConfigureAwait(false))
@@ -620,6 +632,13 @@ public partial class BrowserOrchestrator : IBrowserService
                 if (_humanActionWatcher != null)
                 {
                     raceTasks.Add(_humanActionWatcher);
+                }
+
+                // workspace-76pwr: wake when the voice moves on, so the marker follows at once.
+                var readAloudMoved = _readAloud?.Moved;
+                if (readAloudMoved != null)
+                {
+                    raceTasks.Add(readAloudMoved);
                 }
 
                 // Persist speed reading timer across iterations (like pendingInput)
@@ -711,6 +730,11 @@ public partial class BrowserOrchestrator : IBrowserService
                     renderStopwatch.Stop();
                     _lastLineRenderMs = (int)renderStopwatch.ElapsedMilliseconds;
                 }
+                else if (completed == readAloudMoved)
+                {
+                    // workspace-76pwr: nothing here - the top of the loop moves the marker.
+                    continue;
+                }
                 else if (completed == pendingInput)
                 {
                     // User input received — process it
@@ -745,6 +769,12 @@ public partial class BrowserOrchestrator : IBrowserService
                             ttl: TimeSpan.FromSeconds(2));
                         await RenderCurrentPageAsync(options, cancellationToken).ConfigureAwait(false);
                         continue; // Consume the keypress
+                    }
+
+                    // workspace-76pwr: while the voice reads, a few keys steer it.
+                    if (await SteerReadAloudAsync(command, options, cancellationToken).ConfigureAwait(false))
+                    {
+                        continue;
                     }
 
                     // Gate commands during background loading: only Quit, GoBack, and
@@ -838,6 +868,7 @@ public partial class BrowserOrchestrator : IBrowserService
             // Dispose browser session and background services
             try
             {
+                StopReadAloud();
                 UnwatchRoutineRuns();
                 _preloadService.Dispose();
                 _idleDetector.Dispose();
@@ -1489,6 +1520,9 @@ public partial class BrowserOrchestrator : IBrowserService
                     break;
                 case CommandType.SpeedReadSlower:
                     await AdjustSpeedReadAsync(-25, options, cancellationToken).ConfigureAwait(false);
+                    break;
+                case CommandType.ToggleReadAloud:
+                    await ToggleReadAloudAsync(options, cancellationToken).ConfigureAwait(false);
                     break;
 
                 case CommandType.RegenerateArticleLayout

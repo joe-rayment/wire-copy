@@ -17,6 +17,9 @@ namespace WireCopy.Infrastructure.Browser.UI.Renderers;
 /// </summary>
 internal class StatusBarRenderer
 {
+    /// <summary>The mark that stands for reading aloud in the status bar (workspace-76pwr).</summary>
+    internal const string ReadAloudGlyph = "\u266a";
+
     private const string Reset = "\x1b[0m";
 
     private static readonly char[] SpinnerFrames = ['\u280B', '\u2819', '\u2839', '\u2838', '\u283C', '\u2834', '\u2826', '\u2827', '\u2807', '\u280F'];
@@ -587,6 +590,22 @@ internal class StatusBarRenderer
             });
         }
 
+        // workspace-76pwr: reading aloud shows for as long as the voice is speaking.
+        // Same rule as speed read: not beside its own announcement.
+        if (context.IsReadingAloud && context.ActiveAnnouncement?.Glyph != ReadAloudGlyph)
+        {
+            items.Add(new StatusItem
+            {
+                Channel = StatusChannel.Ambient,
+                Priority = 9,
+                Variants = new[]
+                {
+                    new[] { new StatusSegment($"{ReadAloudGlyph} aloud {context.ReadAloudRate} wpm", StatusStyle.Prompt) },
+                    new[] { new StatusSegment($"{ReadAloudGlyph}{context.ReadAloudRate}", StatusStyle.Prompt) },
+                },
+            });
+        }
+
         return items;
     }
 
@@ -1029,6 +1048,18 @@ internal class StatusBarRenderer
             [
                 [(KeyFor(CommandType.TogglePreloadDetail), "close"), ("Esc", "close")],
                 [(KeyFor(CommandType.TogglePreloadDetail), "close")],
+            ];
+        }
+
+        if (context?.IsReadingAloud == true && mode == ViewMode.Readable)
+        {
+            var rate = $"{KeyFor(CommandType.SpeedReadSlower)}/{KeyFor(CommandType.SpeedReadFaster)}";
+            var skip = $"{KeyFor(CommandType.MoveDown)}/{KeyFor(CommandType.MoveUp)}";
+            return
+            [
+                [(KeyFor(CommandType.ToggleReadAloud), "stop reading aloud"), (skip, "next/previous paragraph"), (rate, "slower/faster")],
+                [(KeyFor(CommandType.ToggleReadAloud), "stop"), (skip, "skip"), (rate, "speed")],
+                [(KeyFor(CommandType.ToggleReadAloud), "stop")],
             ];
         }
 

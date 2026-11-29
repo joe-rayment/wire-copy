@@ -131,6 +131,16 @@ public record NavigationContext
     public int SpeedReadWpm { get; init; } = 750;
 
     /// <summary>
+    /// Whether the article is being read aloud by the computer's speech program.
+    /// </summary>
+    public bool IsReadingAloud { get; init; }
+
+    /// <summary>
+    /// The speaking rate while reading aloud, in words per minute.
+    /// </summary>
+    public int ReadAloudRate { get; init; }
+
+    /// <summary>
     /// Whether the layout preview carousel is active.
     /// </summary>
     public bool IsInPreviewMode { get; init; }

@@ -171,6 +171,9 @@ public enum CommandType
     SpeedReadFaster,
     SpeedReadSlower,
 
+    // Reading aloud (workspace-76pwr): the computer's own voice reads the article, now
+    ToggleReadAloud,
+
     // Animation
     AnimationTick,
 

@@ -1,0 +1,12 @@
+Albert              en_US    # Hello! My name is Albert.
+Alice               it_IT    # Ciao! Mi chiamo Alice.
+Amélie              fr_CA    # Bonjour! Je m’appelle Amélie.
+Ava (Premium)       en_US    # Hello! My name is Ava.
+Bad News            en_US    # Hello! My name is Bad News.
+Daniel (Enhanced)   en_GB    # Hello! My name is Daniel.
+Eddy (English (UK)) en_GB    # Hello! My name is Eddy.
+Eddy (English (US)) en_US    # Hello! My name is Eddy.
+Evan (Enhanced)     en_US    # Hello! My name is Evan.
+Samantha            en_US    # Hello! My name is Samantha.
+Thomas              fr_FR    # Bonjour! Je m’appelle Thomas.
+Zoe (Enhanced)      en_US    # Hello! My name is Zoe.

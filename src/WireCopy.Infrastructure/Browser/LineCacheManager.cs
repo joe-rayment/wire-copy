@@ -37,6 +37,13 @@ internal class LineCacheManager
 
     public IReadOnlyList<ParagraphSpan>? ParagraphSpans => _paragraphSpans;
 
+    /// <summary>
+    /// workspace-76pwr: the source text of each paragraph, aligned one to one with
+    /// <see cref="ParagraphSpans"/>. What reading aloud says, and how it knows which
+    /// lines the paragraph being spoken occupies.
+    /// </summary>
+    public IReadOnlyList<string>? ParagraphTexts => _paragraphTexts;
+
     public int CachedWidth => _cachedWidth;
 
     /// <summary>

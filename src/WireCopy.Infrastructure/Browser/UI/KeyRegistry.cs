@@ -125,6 +125,9 @@ internal static class KeyRegistry
             [CommandType.SpeedReadFaster] = ">",
             [CommandType.SpeedReadSlower] = "<",
 
+            // Reading aloud (workspace-76pwr)
+            [CommandType.ToggleReadAloud] = "Shift+F",
+
             // Prefetch
             [CommandType.TogglePreloadDetail] = "\\",
         };

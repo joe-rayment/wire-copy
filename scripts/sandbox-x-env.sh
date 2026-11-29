@@ -7,6 +7,10 @@
 #   bash scripts/sandbox-x-env.sh          # install / repair
 #   bash scripts/sandbox-x-env.sh --webkit # ...and a headed WebKit, Safari's engine, for
 #                                          # probe-phone.mjs --webkit (about 300 MB more)
+#   bash scripts/sandbox-x-env.sh --audio  # ...and sound: a speech program (espeak-ng), a
+#                                          # sound server with no sound card (PulseAudio's
+#                                          # null sink) and a transcriber (faster-whisper),
+#                                          # for probe-speak.mjs (about 300 MB more)
 #   source ~/.local/bin/x-env.sh           # then, in the shell that runs a probe
 #
 # What it leaves behind:
@@ -19,12 +23,21 @@
 #                            GTK pixbuf loaders, ImageMagick module paths
 #   ~/.local/webkit          (--webkit) Playwright's WebKit build, its driver, and
 #                            minibrowser.sh, the launcher the phone probe starts it with
+#   ~/.local/speech-check    (--audio) a Python environment holding faster-whisper; uv,
+#                            which builds it, lands in ~/.local/bin
 # Start a display by hand:
 #   LD_PRELOAD="$XVFB_PRELOAD" nohup Xvfb :96 -screen 0 1500x950x24 -xkbdir "$XVFB_XKBDIR" &
 set -euo pipefail
 
 WEBKIT=0
-[ "${1:-}" = "--webkit" ] && WEBKIT=1
+AUDIO=0
+for arg in "$@"; do
+  case "$arg" in
+    --webkit) WEBKIT=1 ;;
+    --audio) AUDIO=1 ;;
+    *) echo "sandbox-x-env: unknown option $arg (--webkit, --audio)" >&2; exit 2 ;;
+  esac
+done
 PLAYWRIGHT_CORE=1.56.1 # the driver; it decides which WebKit build is fetched
 
 A="$HOME/.local/apt"
@@ -106,6 +119,40 @@ export __EGL_VENDOR_LIBRARY_DIRS="$P/usr/share/glvnd/egl_vendor.d" LIBGL_DRIVERS
 WEBKIT_FORCE_COMPLEX_TEXT=1 exec "$D/bin/MiniBrowser" "$@"
 WKEOF
   chmod +x "$WK/minibrowser.sh"
+fi
+
+# --audio: what probe-speak.mjs needs to hear the app read aloud (workspace-76pwr). A
+# container has no sound card: PulseAudio's null sink plays to nowhere at the right speed
+# and lets the probe record what was played; espeak-ng is the speech program Wire Copy
+# finds on Linux; faster-whisper turns the recording back into words.
+SC="$HOME/.local/speech-check"
+if [ "$AUDIO" = 1 ]; then
+  AUDIO_WANT=(espeak-ng espeak-ng-data libespeak-ng1 libpcaudio0 libsonic0 pulseaudio pulseaudio-utils
+              libpulse0 libsndfile1 libflac12t64 libogg0 libvorbis0a libvorbisenc2 libopus0 libmp3lame0
+              libmpg123-0t64 libasyncns0 libltdl7 libtdb1 libsoxr0 libspeexdsp1 libwebrtc-audio-processing1
+              liborc-0.4-0t64 libfftw3-single3 libdbus-1-3 libsm6 libice6 libxtst6 libunwind8)
+  if [ ! -x "$A/pkgs/usr/bin/espeak-ng" ] || [ ! -x "$A/pkgs/usr/bin/pulseaudio" ] || [ ! -x "$A/pkgs/usr/bin/parec" ]; then
+    echo "sandbox-x-env: fetching the speech program and sound server into $A..." >&2
+    "${APT[@]}" update >/dev/null 2>&1 || { echo "sandbox-x-env: apt-get update failed (network?)" >&2; exit 1; }
+    mkdir -p "$A/debs-audio"
+    # Named one by one, not resolved: apt's own answer drags in an init system and ffmpeg.
+    (cd "$A/debs-audio" && "${APT[@]}" download "${AUDIO_WANT[@]}" >/dev/null 2>&1) \
+      || { echo "sandbox-x-env: apt-get download failed (sound packages)" >&2; exit 1; }
+    for deb in "$A"/debs-audio/*.deb; do dpkg -x "$deb" "$A/pkgs"; done
+  fi
+  if ! command -v uv >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/uv" ]; then
+    echo "sandbox-x-env: installing uv..." >&2
+    curl -LsSf https://astral.sh/uv/install.sh -o "$A/uv-install.sh" \
+      || { echo "sandbox-x-env: could not download the uv installer (network?)" >&2; exit 1; }
+    UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh "$A/uv-install.sh" >/dev/null 2>&1 \
+      || { echo "sandbox-x-env: the uv installer failed" >&2; exit 1; }
+  fi
+  if ! "$SC/bin/python" -c 'import faster_whisper' >/dev/null 2>&1; then
+    echo "sandbox-x-env: building the transcriber's Python environment (about 260 MB)..." >&2
+    PATH="$HOME/.local/bin:$PATH" uv venv --clear -q "$SC" >/dev/null 2>&1 \
+      && PATH="$HOME/.local/bin:$PATH" uv pip install -q --python "$SC/bin/python" faster-whisper >/dev/null 2>&1 \
+      || { echo "sandbox-x-env: could not install faster-whisper (network?)" >&2; exit 1; }
+  fi
 fi
 
 cat > "$SHIM_DIR/xkbshim.c" <<'EOF'
@@ -214,6 +261,18 @@ if [ "$WEBKIT" = 1 ]; then
   if [ -z "$WKD" ]; then echo "sandbox-x-env: MISSING the WebKit build" >&2; fail=1
   elif [ "$miss" != 0 ]; then echo "sandbox-x-env: WebKit has $miss unresolved libraries" >&2; fail=1
   else echo "sandbox-x-env: WebKit ready - node gates/probe-phone.mjs --webkit" >&2; fi
+fi
+if [ "$AUDIO" = 1 ]; then
+  PULSE_LIBS="$A/pkgs/usr/lib/$(uname -m)-linux-gnu/pulseaudio:$(ls -d "$A"/pkgs/usr/lib/pulse-*/modules 2>/dev/null | tail -1)"
+  miss=0
+  for b in espeak-ng pulseaudio parec; do
+    [ -x "$A/pkgs/usr/bin/$b" ] || { echo "sandbox-x-env: MISSING $b" >&2; fail=1; continue; }
+    n="$(LD_LIBRARY_PATH="$PULSE_LIBS:$LD_LIBRARY_PATH" ldd "$A/pkgs/usr/bin/$b" 2>/dev/null | grep -c 'not found' || true)"
+    miss=$((miss + n))
+  done
+  if [ "$miss" != 0 ]; then echo "sandbox-x-env: the sound programs have $miss unresolved libraries" >&2; fail=1
+  elif ! "$SC/bin/python" -c 'import faster_whisper' >/dev/null 2>&1; then echo "sandbox-x-env: MISSING the transcriber (faster-whisper)" >&2; fail=1
+  else echo "sandbox-x-env: sound ready - node gates/probe-speak.mjs" >&2; fi
 fi
 [ "$fail" = 0 ] && echo "sandbox-x-env: ready - source ~/.local/bin/x-env.sh" >&2
 exit "$fail"
