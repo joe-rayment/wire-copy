@@ -56,7 +56,7 @@
       <li><span class="n">2</span> <b>Run JavaScript on Web Page</b> — Web Page: <b>Shortcut Input</b>. Delete the sample script and paste. In the pasted script, select the words <span class="k">PUT-COMPUTERS-HERE</span> and replace them with the <b>File</b> variable from action 1.</li>
       <li><span class="n">3</span> <b>If</b> — <b>JavaScript Result</b> <b>begins with</b> <span class="k">{</span></li>
       <li><span class="n">4</span> inside If: <b>Set Name</b> — set the name of <b>JavaScript Result</b> to <b>Current Date</b> (Date Format: Custom, <span class="k">yyyyMMdd-HHmmss</span>).</li>
-      <li><span class="n">5</span> inside If: <b>Save File</b> — the renamed item, <b>Ask Where to Save</b> off, Destination Path <span class="k">Wire Copy/cart/</span>.</li>
+      <li><span class="n">5</span> inside If: <b>Save File</b> — the renamed item, <b>Ask Where to Save</b> off. Tap the folder, choose <b>On My iPhone</b>, and make a new folder there: <span class="k">Wire Copy Cart</span>.</li>
       <li><span class="n">6</span> inside If: <b>Show Notification</b> — <span class="k">Sealed for Wire Copy</span>.</li>
       <li><span class="n">7</span> under <b>Otherwise</b>: <b>Show Alert</b> — <b>JavaScript Result</b>. (It says why the page was not saved.)</li>
     </ol>
@@ -71,14 +71,13 @@
         <button id="copy-pattern" class="small" type="button">Copy the pattern</button><span id="pattern-copied" class="copied" hidden>Copied</span><br>
         Only a real Wire Copy code gets past this step. Anything else leaves the steps after it nothing to send to.</li>
       <li><span class="n">3</span> <b>Append to Text File</b> — the <b>Matches</b>, File Path <span class="k">Wire Copy/computers.txt</span>, <b>Make New Line</b> on. (This is how the phone learns a computer.)</li>
-      <li><span class="n">4</span> <b>Get File from Folder</b> — File Path <span class="k">Wire Copy/cart</span>, <b>Error If Not Found</b> off.</li>
-      <li><span class="n">5</span> <b>Get Contents of Folder</b> — the folder from action 4.</li>
-      <li><span class="n">6</span> <b>Repeat with Each</b> — the <b>Contents of Folder</b>.</li>
-      <li><span class="n">7</span> inside Repeat: <b>Get Contents of URL</b> — URL: the <b>Matches</b>. Tap ›: Method <b>POST</b>, Request Body <b>File</b>, File: <b>Repeat Item</b>.</li>
-      <li><span class="n">8</span> inside Repeat: <b>If</b> — <b>Contents of URL</b> <b>begins with</b> <span class="k">TAKEN</span></li>
-      <li><span class="n">9</span> inside that If: <b>Delete Files</b> — <b>Repeat Item</b>, <b>Delete Immediately</b> on.</li>
-      <li><span class="n">10</span> after End Repeat: <b>Get Contents of URL</b> — URL: the <b>Matches</b> followed by <span class="k">/DONE</span> (Method GET).</li>
-      <li><span class="n">11</span> <b>Show Notification</b> — that last <b>Contents of URL</b>.</li>
+      <li><span class="n">4</span> <b>Get Contents of Folder</b> — Folder: <b>On My iPhone</b> › <span class="k">Wire Copy Cart</span>.</li>
+      <li><span class="n">5</span> <b>Repeat with Each</b> — the <b>Contents of Folder</b>.</li>
+      <li><span class="n">6</span> inside Repeat: <b>Get Contents of URL</b> — URL: the <b>Matches</b>. Tap ›: Method <b>POST</b>, Request Body <b>File</b>, File: <b>Repeat Item</b>.</li>
+      <li><span class="n">7</span> inside Repeat: <b>If</b> — <b>Contents of URL</b> <b>begins with</b> <span class="k">TAKEN</span></li>
+      <li><span class="n">8</span> inside that If: <b>Delete Files</b> — <b>Repeat Item</b>, <b>Delete Immediately</b> on.</li>
+      <li><span class="n">9</span> after End Repeat: <b>Get Contents of URL</b> — URL: the <b>Matches</b> followed by <span class="k">/DONE</span> (Method GET).</li>
+      <li><span class="n">10</span> <b>Show Notification</b> — that last <b>Contents of URL</b>.</li>
     </ol>
   </div>
 
@@ -91,7 +90,7 @@
 
   <hr>
   <p class="soft"><b>More than one computer.</b> Point the phone at each one once. From then on a page is sealed for all of them, and whichever you check out at first takes it. A page saved before a computer was known stays on the phone until you check out at one that can open it.</p>
-  <p class="soft"><b>Where the files live.</b> In the Shortcuts folder of the Files app, under <span class="k">Wire Copy</span>. If Shortcuts offers <b>On My iPhone</b> for that folder, choose it; if it keeps the folder in iCloud Drive, what is stored there is sealed.</p>
+  <p class="soft"><b>Where the files live.</b> The saved pages wait in <b>On My iPhone</b> › <span class="k">Wire Copy Cart</span>, not in iCloud Drive: a folder in iCloud Drive would send them through iCloud. The list of computers (<span class="k">Wire Copy/computers.txt</span>, in the Shortcuts folder, which iCloud Drive may hold) has each computer's name, key and address on your network in it, never a page. If iCloud Backup is on, a backup made while pages are waiting includes them, sealed.</p>
   <p class="soft"><b>Limits.</b> Safari only, and https pages only. The phone and the computer must be on the same Wi-Fi (or the computer on the phone's Personal Hotspot). The computer listens only while its <span class="k">g p</span> screen is open.</p>
 </main>
 <script>

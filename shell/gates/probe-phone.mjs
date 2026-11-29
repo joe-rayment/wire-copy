@@ -10,13 +10,19 @@
 //   --guide   the address in the code, opened on the "phone", shows the set-up guide; the
 //             script its Copy button hands over is the script that works
 //   --entry   the Reading List row and the help that lead here
+//   --airdrop the route with no code and no listener (workspace-20vcl.5): the computer
+//             writes the page script, with its card in it, into a folder standing in for
+//             iCloud Drive; that file, run whole, seals a page; the sealed file dropped
+//             into a folder standing in for Downloads (what AirDrop does) is filed and
+//             removed; a second computer; a computer with no iCloud folder
 //   --webkit  the page script and the guide in a headed WebKit window - Safari's engine,
 //             where every other stage uses Chromium (bash scripts/sandbox-x-env.sh --webkit
 //             installs it; not part of --all)
-//   --all     collect, guide and entry
+//   --all     collect, guide, entry and airdrop
 //   --offline with any stage: the app runs with the network cable pulled (gates/nonet.c)
 //
-// NOT covered, and it cannot be from here: the two Shortcuts themselves, and Safari on iOS.
+// NOT covered, and it cannot be from here: the two Shortcuts themselves, Safari on iOS,
+// AirDrop, and iCloud Drive carrying a file from a Mac to a phone.
 // What stands in for them is exactly what they do — run seal.js in the page, POST the
 // result to the scanned address, delete on an answer that begins with TAKEN — in Chromium,
 // and with --webkit in WebKit for Linux (Safari's engine, not Safari).
@@ -32,7 +38,7 @@ import { Env, attach, Cdp, findTarget, pollTermText, sleep, buildTui, check, sum
 
 const argv = process.argv.slice(2)
 const want = s => argv.includes('--all') || argv.includes('--' + s)
-const stages = ['collect', 'guide', 'entry'].filter(want)
+const stages = ['collect', 'guide', 'entry', 'airdrop'].filter(want)
 if (argv.includes('--webkit')) stages.push('webkit')
 if (stages.length === 0) stages.push('collect')
 if (!argv.includes('--no-build')) buildTui('Release')
@@ -109,9 +115,9 @@ function computer (n) {
   return { XDG_DATA_HOME: xdg, WIRECOPY_SHELL_USERDATA: electron }
 }
 let displayUp = false
-async function boot (n) {
+async function boot (n, extra = {}) {
   if (!displayUp) { await env.up(); displayUp = true }
-  const shell = env.launchShell({ ...cableEnv(), ...computer(n) })
+  const shell = env.launchShell({ ...cableEnv(), ...computer(n), ...extra })
   const term = await attach(CDP_PORT, 'term.html', 'terminal pane')
   await sleep(5000)
   const wid = env.activate('^Wire Copy$')
@@ -366,6 +372,8 @@ async function stageGuide () {
   check('G2 the guide names this computer and both shortcuts', text.includes(`Wire Copy on ${name} is ready`) && /Save to Wire Copy/.test(text) && /Wire Copy Checkout/.test(text), text.slice(0, 160))
   check('G3 it gives the steps: the script action, the POST, the delete on TAKEN, where the files live, the limits',
     /Run JavaScript on Web Page/.test(text) && /Match Text/.test(text) && /Method POST/.test(text) && /begins with TAKEN/.test(text) && /Delete Immediately/.test(text) && /same Wi-Fi/.test(text) && /https pages only/.test(text))
+  check('G3b the cart it sets up is On My iPhone, and no step keeps a saved page in the Shortcuts folder iCloud Drive holds',
+    /On My iPhone › Wire Copy Cart/.test(text) && /not in iCloud Drive/.test(text) && !/Wire Copy\/cart/.test(text), (text.match(/Where the files live[^.]*\./) || [''])[0])
   const fits = JSON.parse(await page.eval('JSON.stringify({ w: document.documentElement.scrollWidth, v: window.innerWidth })'))
   check('G4 the page fits a phone: no sideways scroll', fits.w <= fits.v + 1, `${fits.w}px in ${fits.v}px`)
   const seenOnApp = await pollTermText(app.term, 'Phone connected', 8000)
@@ -514,7 +522,246 @@ async function stageWebkit () {
   await quit(app)
 }
 
-const run = { collect: stageCollect, guide: stageGuide, entry: stageEntry, webkit: stageWebkit }
+// Every TCP socket on this machine that is listening on an address other than this
+// machine's own loopback: "port@address". Read from the kernel, not asked of the app.
+function outsideListeners () {
+  const found = new Set()
+  for (const file of ['/proc/net/tcp', '/proc/net/tcp6']) {
+    let text = ''
+    try { text = fs.readFileSync(file, 'utf8') } catch { continue }
+    for (const line of text.split('\n').slice(1)) {
+      const f = line.trim().split(/\s+/)
+      if (f.length < 4 || f[3] !== '0A') continue // 0A = listening
+      const [addr, port] = f[1].split(':')
+      const loopback = addr === '0100007F' || addr === '00000000000000000000000001000000' || addr === '0000000000000000FFFF00000100007F'
+      if (!loopback) found.add(`${parseInt(port, 16)}@${addr}`)
+    }
+  }
+  return found
+}
+
+// The route with nothing to scan. Two folders stand in for what cannot exist here: one
+// for the Shortcuts folder of iCloud Drive (which a Mac and a phone both see), one per
+// computer for Downloads (where AirDrop puts what it receives).
+async function stageAirdrop () {
+  console.log('\n— airdrop: no code, nothing listening; what lands in Downloads is collected —')
+  const cloud = path.join(base, 'icloud-drive-shortcuts')
+  fs.mkdirSync(cloud, { recursive: true })
+  const downloads = n => { const d = path.join(base, `computer-${n}`, 'Downloads'); fs.mkdirSync(d, { recursive: true }); return d }
+  const route = n => ({ WIRECOPY_PHONE_ICLOUD: cloud, WIRECOPY_PHONE_INBOX: downloads(n) })
+  const scriptFile = path.join(cloud, 'Wire Copy', 'save-script.txt')
+  const cardsIn = text => text.split('\n').filter(l => /^WIRECOPY\/[A-Z2-7]{104}\/[A-Z0-9-]{1,16}$/.test(l))
+  // What the Save shortcut does on this route: the file, whole, is the script.
+  const whole = script => `new Promise(resolve => { window.completion = resolve;\n${script}\n})`
+  // What AirDrop does: the file appears in the receiving computer's Downloads.
+  const airdrop = (file, n) => fs.copyFileSync(file, path.join(downloads(n), path.basename(file)))
+  const openCollect = async (term, label) => {
+    env.activate('^Wire Copy$'); await sleep(300)
+    await k('g', 250); await k('p', 1800)
+    const seen = await pollTermText(term, 'Collect from your iPhone', 15000)
+    const png = shot(label)
+    let code = ''
+    try { code = execFileSync('zbarimg', ['--raw', '-q', png]).toString().trim() } catch { code = '' }
+    return { ok: seen.ok, text: seen.txt.replace(/\s+/g, ' '), code }
+  }
+  let site = await startSite()
+
+  // 1. g p on a computer the phone can see through iCloud Drive.
+  const before = outsideListeners()
+  let app = await boot(6, route(6))
+  const first = await openCollect(app.term, 'airdrop-collect-screen')
+  const name = (first.text.match(/This computer: ([A-Z0-9-]+)/) || [])[1] || ''
+  check('A1 g p shows the two AirDrop steps and no code to scan',
+    first.ok && /run Wire Copy Checkout/.test(first.text) && /Tap this computer in the AirDrop list/.test(first.text) && /through iCloud Drive/.test(first.text) && first.code === '',
+    first.code ? 'a code was decoded: ' + first.code.slice(0, 40) : first.text.slice(0, 200))
+  const during = [...outsideListeners()].filter(x => !before.has(x))
+  check('A2 with the screen up nothing new listens on the network', during.length === 0, during.join(' ') || 'no new listener')
+
+  // 2. What the phone will read.
+  const published = fs.existsSync(scriptFile) ? fs.readFileSync(scriptFile, 'utf8') : ''
+  const cards = cardsIn(published)
+  check('A3 the iCloud folder holds the script with this computer\'s card in it, and only that: a name and a public key',
+    cards.length === 1 && name.length > 0 && cards[0].endsWith('/' + name) && !published.includes(PLACEHOLDER) && /^[\x00-\x7f]*$/.test(published) && !/\b\d{1,3}(\.\d{1,3}){3}\b/.test(cards.join('')),
+    cards.length ? cards.map(c => c.slice(0, 22) + '…' + c.slice(c.lastIndexOf('/'))).join(' ') : 'no card; file ' + (published ? published.length + ' chars' : 'missing'))
+
+  // 3. Save: the file run as it is, in the page.
+  const page = await phoneOpen(site.url('article-one'))
+  const envelope = String(await page.eval(whole(published || 'completion("the script file is missing")')))
+  let parsed = {}
+  try { parsed = JSON.parse(envelope) } catch {}
+  shot('airdrop-phone-sealed', true)
+  check('A4 the file, run as it is, seals the page for this computer, and the sealed file holds none of the page',
+    envelope.startsWith('{') && parsed.to?.length === 1 && hidden(envelope, ['ZQXPHONE', 'Harbour Dredging', 'council voted', '127.0.0.1']),
+    `${envelope.length} chars, to ${parsed.to?.length}, ${parsed.z || envelope.slice(0, 60)}`)
+  const sealedOne = path.join(cart, 'wirecopy-20261129-101500.txt') // the name the shortcut gives it
+  fs.writeFileSync(sealedOne, envelope)
+
+  // 4. Checkout: AirDrop it to this computer.
+  airdrop(sealedOne, 6)
+  const landed = await pollTermText(app.term, 'ZQXPHONE-TITLE Harbour Dredging Plan Approved', 25000)
+  shot('airdrop-collected')
+  check('A5 dropped into Downloads, the page shows on the Collect screen and its file is removed from Downloads',
+    landed.ok && /1 page collected/.test(landed.txt) && !fs.existsSync(path.join(downloads(6), path.basename(sealedOne))),
+    fs.readdirSync(downloads(6)).join(' ') || 'Downloads is empty')
+  fs.unlinkSync(sealedOne) // the phone's Delete Files, after its owner's OK
+
+  // 5. What is not a sealed page is none of Wire Copy's business.
+  fs.writeFileSync(path.join(downloads(6), 'wirecopy-notes.txt'), 'notes of my own, not a sealed page')
+  fs.writeFileSync(path.join(downloads(6), 'holiday.txt'), '{"v":1,"id":"not ours to read"}')
+  await sleep(9000)
+  const kept = fs.readdirSync(downloads(6)).sort().join(' ')
+  check('A6 a wirecopy- file that is not a sealed page stays, and so does every other file', kept === 'holiday.txt wirecopy-notes.txt', kept)
+
+  // 6. The set-up steps, read here while the shortcuts are built on the phone.
+  env.activate('^Wire Copy$'); await k('Return', 1500)
+  const steps1 = await termText(app.term)
+  shot('airdrop-setup-steps')
+  for (let i = 0; i < 14; i++) await k('j', 120)
+  await sleep(600)
+  const steps2 = await termText(app.term)
+  shot('airdrop-setup-steps-further')
+  const all = steps1 + ' ' + steps2
+  const range = t => (t.match(/lines (\d+)–(\d+) of (\d+)/) || []).slice(1, 4).join(',')
+  check('A7 Enter shows the set-up steps: the script file to read, the cart on the phone, the AirDrop and delete steps',
+    /Set up your iPhone/.test(steps1) && /Wire Copy\/save-script\.txt/.test(all) && /On My iPhone/.test(all) && /AirDrop — Contents of Folder/.test(all) && /Delete Immediately/.test(all) && /wirecopy- then Current Date/.test(all))
+  check('A7b j moves down through the steps', range(steps1) !== '' && range(steps1) !== range(steps2), `${range(steps1)} → ${range(steps2)}`)
+  await k('Escape', 1200)
+  const back = await termText(app.term)
+  await k('Escape', 2000)
+  const left = await termText(app.term)
+  shot('airdrop-after-escape')
+  check('A8 Esc goes back to the Collect screen, Esc again leaves it and the status line says what was collected',
+    /Tap this computer in the AirDrop list/.test(back) && !/AirDrop list/.test(left) && /1 page collected from your phone/.test(left), left.slice(-160))
+
+  // 7. It is in the Reading List and opens with what the phone saw. The site is shut
+  //    first, so the text on screen can only be what was handed over.
+  await site.close()
+  for (let i = 0; i < 3; i++) await k('Escape', 900)
+  await k('2'); await k('Return', 2500)
+  const list = await pollTermText(app.term, 'ZQXPHONE-TITLE Harbour Dredging Plan Approved', 12000)
+  shot('airdrop-reading-list')
+  await k('Down', 800)
+  await k('Return', 5000)
+  const read = await pollTermText(app.term, 'ZQXPHONE-BODY-01', 15000)
+  shot('airdrop-article-open')
+  const body = read.txt.replace(/\s+/g, ' ')
+  check('A9 the Reading List has the page and Enter opens it with the text the phone saw, with the site shut',
+    list.ok && /Reading List \(1 item\)/.test(list.txt.replace(/\s+/g, ' ')) && read.ok && /ended a dispute|ending a dispute/.test(body), body.slice(0, 160))
+  await quit(app)
+  site = await startSite()
+
+  // 8. Handed over while Wire Copy was closed: taken at the next start, no screen opened.
+  const pageTwo = await phoneOpen(site.url('article-two'))
+  const sealedTwo = path.join(cart, 'wirecopy-20261129-111500.txt')
+  fs.writeFileSync(sealedTwo, String(await pageTwo.eval(whole(published))))
+  airdrop(sealedTwo, 6)
+  app = await boot(6, route(6))
+  let waited = 0
+  while (fs.existsSync(path.join(downloads(6), path.basename(sealedTwo))) && waited < 30000) { await sleep(1000); waited += 1000 }
+  const told = await pollTermText(app.term, '1 page collected from your phone', 30000)
+  const startText = told.txt.replace(/\s+/g, ' ')
+  shot('airdrop-taken-at-start')
+  await k('2'); await k('Return', 2500)
+  const listTwo = await pollTermText(app.term, 'ZQXPHONE-TITLE Library Opening Hours Extended', 12000)
+  shot('airdrop-reading-list-two')
+  check('A10 a page handed over while the app was closed is filed at the next start and its file removed',
+    !fs.existsSync(path.join(downloads(6), path.basename(sealedTwo))) && listTwo.ok && /Reading List \(2 items\)/.test(listTwo.txt.replace(/\s+/g, ' ')),
+    `file gone after ${waited} ms; ${listTwo.txt.replace(/\s+/g, ' ').slice(0, 80)}`)
+  check('A10b the status line says so without any screen being opened', told.ok, startText.slice(-140))
+  fs.unlinkSync(sealedTwo)
+
+  // 8b. Handed over with the Reading List on screen: it appears there with no key pressed.
+  //     The start-up line is let lapse first (a key redraws it away), so the line read
+  //     below can only be about this page.
+  await sleep(9000)
+  await k('Down', 1200)
+  const quietList = (await termText(app.term)).replace(/\s+/g, ' ')
+  const pageThree = await phoneOpen(site.url('article-one'))
+  const sealedThree = path.join(cart, 'wirecopy-20261129-114500.txt')
+  fs.writeFileSync(sealedThree, String(await pageThree.eval(whole(published))))
+  airdrop(sealedThree, 6)
+  const grew = await pollTermText(app.term, 'Reading List (3 items)', 25000)
+  const said = await pollTermText(app.term, '1 page collected from your phone', 10000)
+  await phoneToFront('^Wire Copy$')
+  shot('airdrop-arrives-in-open-list')
+  check('A10c with the Reading List on screen a page handed over appears in it and the status line says so, no key pressed',
+    !/collected from your phone/.test(quietList) && /Reading List \(2 items\)/.test(quietList) && grew.ok && said.ok && /Reading List \(3 items\)/.test(said.txt.replace(/\s+/g, ' ')),
+    said.txt.replace(/\s+/g, ' ').slice(0, 120) + ' … ' + said.txt.replace(/\s+/g, ' ').slice(-150))
+  fs.unlinkSync(sealedThree)
+  await quit(app)
+
+  // 9. A second computer on the same iCloud account: it adds its card and keeps the first.
+  //    Its Collect screen is opened over the Reading List this time.
+  app = await boot(7, route(7))
+  env.activate('^Wire Copy$'); await sleep(300)
+  await k('2'); await k('Return', 2500)
+  const emptyList = (await termText(app.term)).replace(/\s+/g, ' ')
+  const second = await openCollect(app.term, 'airdrop-second-computer')
+  const publishedTwo = fs.existsSync(scriptFile) ? fs.readFileSync(scriptFile, 'utf8') : ''
+  const cardsTwo = cardsIn(publishedTwo)
+  check('A11 the second computer adds its card to the same file and keeps the first; its screen counts two',
+    cardsTwo.length === 2 && cardsTwo.includes(cards[0]) && /2 computers in all/.test(second.text), `${cardsTwo.length} cards`)
+  // The page sealed when only the first computer was known, AirDropped here by mistake.
+  const stray = path.join(cart, 'wirecopy-20261129-121500.txt')
+  fs.writeFileSync(stray, envelope)
+  airdrop(stray, 7)
+  const strayShown = await pollTermText(app.term, 'sealed for another computer', 25000)
+  shot('airdrop-second-left-for-another')
+  check('A12 a page sealed only for the other computer is left in Downloads, and the screen says so',
+    strayShown.ok && fs.existsSync(path.join(downloads(7), path.basename(stray))) && !/pages? collected/.test(strayShown.txt), strayShown.txt.replace(/\s+/g, ' ').slice(0, 200))
+  // A page saved now is sealed for both, and this computer takes it.
+  const pageBoth = await phoneOpen(site.url('article-two'))
+  const both = String(await pageBoth.eval(whole(publishedTwo)))
+  let bothParsed = {}
+  try { bothParsed = JSON.parse(both) } catch {}
+  const sealedBoth = path.join(cart, 'wirecopy-20261129-131500.txt')
+  fs.writeFileSync(sealedBoth, both)
+  airdrop(sealedBoth, 7)
+  const bothShown = await pollTermText(app.term, 'ZQXPHONE-TITLE Library Opening Hours Extended', 25000)
+  shot('airdrop-second-collected')
+  check('A13 with two cards in the file a page is sealed for both, and the second computer takes it',
+    bothParsed.to?.length === 2 && bothShown.ok && !fs.existsSync(path.join(downloads(7), path.basename(sealedBoth))), `to ${bothParsed.to?.length}`)
+  await k('Escape', 1500)
+  const behind = await pollTermText(app.term, 'Reading List (1 item)', 8000)
+  shot('airdrop-second-list-behind')
+  check('A13b leaving the Collect screen, the Reading List behind it already shows the page',
+    /Reading List/.test(emptyList) && !/ZQXPHONE-TITLE/.test(emptyList) && behind.ok && /ZQXPHONE-TITLE Library Opening Hours Extended/.test(behind.txt.replace(/\s+/g, ' ')),
+    behind.txt.replace(/\s+/g, ' ').slice(0, 160))
+  await quit(app)
+
+  // 10. The same script in WebKit, when one is installed here.
+  const webkitHome = process.env.WEBKIT_HOME || path.join(os.homedir(), '.local', 'webkit')
+  let webkit = null
+  try { webkit = createRequire(webkitHome + path.sep)('playwright-core').webkit } catch { webkit = null }
+  if (webkit && fs.existsSync(path.join(webkitHome, 'minibrowser.sh'))) {
+    const browser = await webkit.launch({ headless: false, executablePath: path.join(webkitHome, 'minibrowser.sh'), env: { ...process.env, DISPLAY } })
+    try {
+      const wk = await (await browser.newContext({ viewport: { width: 420, height: 760 } })).newPage()
+      await wk.goto(site.url('article-one'))
+      const sealedInWebkit = String(await wk.evaluate(whole(publishedTwo)))
+      let wkParsed = {}
+      try { wkParsed = JSON.parse(sealedInWebkit) } catch {}
+      check('A14 the published file, run as it is in a headed WebKit window, seals the page for both computers', wkParsed.to?.length === 2 && wkParsed.v === 1, `WebKit ${browser.version()}, to ${wkParsed.to?.length}`)
+    } finally {
+      await browser.close().catch(() => {})
+    }
+  } else {
+    console.log('   note: no WebKit here (bash scripts/sandbox-x-env.sh --webkit) - the published file was run in Chromium only')
+  }
+
+  // 11. A computer the phone cannot see through iCloud Drive: the code screen, and why.
+  const quiet = outsideListeners()
+  app = await boot(8, { WIRECOPY_PHONE_INBOX: downloads(8) })
+  const plain = await openCollect(app.term, 'airdrop-no-icloud-code-screen')
+  const opened = [...outsideListeners()].filter(x => !quiet.has(x))
+  check('A15 with no iCloud Drive folder g p shows the code to scan, says why, and only then is something listening',
+    CODE.test(plain.code) && /No iCloud Drive folder on this computer/.test(plain.text) && opened.length === 1, `${plain.code.slice(0, 30)}… · listening: ${opened.join(' ') || 'nothing'}`)
+  await k('Escape', 1500)
+  await site.close()
+  await quit(app)
+}
+
+const run = { collect: stageCollect, guide: stageGuide, entry: stageEntry, airdrop: stageAirdrop, webkit: stageWebkit }
 try {
   for (const s of stages) await run[s]()
 } catch (err) {

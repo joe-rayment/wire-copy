@@ -427,7 +427,7 @@ internal class CollectionRenderer
     private void RenderPhoneRow(bool isSelected, bool compact, int width, ThemePalette p) =>
         WriteSetupRow(
             "+ Save articles from iPhone",
-            "Enter shows a code to point the phone at — the first time, the code opens the set-up steps",
+            "Hand over what your phone has saved — Enter shows how, and the set-up steps",
             p.PrimaryText.AnsiFg,
             isSelected,
             compact,

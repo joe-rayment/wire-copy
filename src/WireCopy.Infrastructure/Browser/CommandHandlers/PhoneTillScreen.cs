@@ -12,10 +12,13 @@ using WireCopy.Infrastructure.Phone;
 namespace WireCopy.Infrastructure.Browser.CommandHandlers;
 
 /// <summary>
-/// The Collect screen (g p, workspace-20vcl): the code a phone is pointed at, and what
-/// has arrived from it. The till listens for as long as this screen is up and stops the
-/// moment it is left. Drawn straight into the terminal — a QR code needs free-form lines
-/// in fixed black and white, which a tile screen cannot carry.
+/// The Collect screen (g p, workspace-20vcl): how the phone hands over what it saved, and
+/// what has arrived. On a computer the phone can see through iCloud Drive there is
+/// nothing to scan and nothing listening: the phone AirDrops its sealed pages, the inbox
+/// collects them from Downloads, and this screen says what to do and shows them landing
+/// (workspace-20vcl.5). A computer with no iCloud Drive folder gets the older screen: a
+/// code the phone is pointed at, and a till that listens only while the screen is up.
+/// Drawn straight into the terminal — free-form lines a tile screen cannot carry.
 /// </summary>
 internal static class PhoneTillScreen
 {
@@ -43,6 +46,9 @@ internal static class PhoneTillScreen
             ctx.NavigationService.SetStatusMessage(
                 $"{collected} {(collected == 1 ? "page" : "pages")} collected from your phone — in the Reading List",
                 TimeSpan.FromSeconds(6));
+
+            // The Reading List may be the screen behind this one: it shows them at once.
+            await ctx.RefreshCollectionsAsync(ct).ConfigureAwait(false);
         }
 
         ctx.LineCacheManager.InvalidateLineCache();
@@ -74,6 +80,19 @@ internal static class PhoneTillScreen
 
         using (identity)
         {
+            // The phone learns this computer through iCloud Drive, and the inbox takes what
+            // AirDrop brings. Both are refreshed on every visit.
+            var inbox = scope.ServiceProvider.GetService<PhoneInbox>();
+            var published = PhonePublisher.Publish(identity, PhoneCloudFolder.Find());
+            if (inbox is not null && inbox.Start() && published.Outcome == PhonePublisher.Outcome.Published)
+            {
+                return await RunAirDropAsync(ctx, identity.Name, published.Computers, inbox, ct).ConfigureAwait(false);
+            }
+
+            // No folder the phone can see (or it could not be written): the code screen.
+            var why = published.Outcome == PhonePublisher.Outcome.Failed
+                ? published.Problem!
+                : "No iCloud Drive folder on this computer: the phone scans this code instead.";
             var till = PhoneTill.TryOpen(identity, capture, ctx.Logger, PhoneResources.GuideHtml(identity.Name), out var whyNot);
             if (till is null)
             {
@@ -96,7 +115,7 @@ internal static class PhoneTillScreen
                     var options = ctx.GetCurrentRenderOptions();
                     var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
                     var now = till.Read();
-                    Render(options, palette, code, codeColumns, till.Name, now, DateTime.UtcNow - opened > NothingYet);
+                    Render(options, palette, code, codeColumns, till.Name, now, DateTime.UtcNow - opened > NothingYet, why);
 
                     inputTask ??= RoutineEditorHandler.TakeParked(ctx) ?? ctx.InputHandler.WaitForInputAsync(ct);
                     using var tick = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -122,6 +141,230 @@ internal static class PhoneTillScreen
         }
     }
 
+    /// <summary>
+    /// The AirDrop route: no code, no listener. Shows the two steps and what the inbox
+    /// collects while the screen is up; Enter opens the set-up steps, read here while the
+    /// shortcuts are built on the phone.
+    /// </summary>
+    private static async Task<(int Collected, string? Problem)> RunAirDropAsync(
+        CommandContext ctx,
+        string name,
+        int computers,
+        PhoneInbox inbox,
+        CancellationToken ct)
+    {
+        var baseline = inbox.Read().Arrivals.Count;
+        var steps = PhoneSetupSteps.Lines();
+        var showSteps = false;
+        var top = 0;
+        Task<NavigationCommand>? inputTask = null;
+        Console.Write("\x1b[2J");
+
+        while (!ct.IsCancellationRequested)
+        {
+            ctx.Renderer.HideLauncherPane();
+            ctx.Renderer.HideLinkTreePane();
+            var options = ctx.GetCurrentRenderOptions();
+            var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
+            var page = Math.Max(4, options.TerminalHeight - 5);
+            top = Math.Clamp(top, 0, Math.Max(0, steps.Count - page));
+            if (showSteps)
+            {
+                RenderSteps(options, palette, steps, top, page);
+            }
+            else
+            {
+                RenderAirDrop(options, palette, name, computers, inbox.FolderName, inbox.Read(), baseline);
+            }
+
+            inputTask ??= RoutineEditorHandler.TakeParked(ctx) ?? ctx.InputHandler.WaitForInputAsync(ct);
+            using var tick = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var waited = await Task.WhenAny(inputTask, inbox.Changed, Task.Delay(TimeSpan.FromSeconds(5), tick.Token)).ConfigureAwait(false);
+            await tick.CancelAsync().ConfigureAwait(false);
+            if (waited != inputTask)
+            {
+                continue; // something arrived, or time passed: draw again
+            }
+
+            var command = await inputTask.ConfigureAwait(false);
+            inputTask = null;
+            if (command.Type is CommandType.Quit or CommandType.OpenPhoneTill
+                || (command.Type == CommandType.GoBack && !showSteps))
+            {
+                break;
+            }
+
+            switch (command.Type)
+            {
+                case CommandType.ActivateLink:
+                case CommandType.GoBack:
+                    showSteps = !showSteps;
+                    Console.Write("\x1b[2J");
+                    break;
+                case CommandType.MoveDown when showSteps:
+                    top++;
+                    break;
+                case CommandType.MoveUp when showSteps:
+                    top--;
+                    break;
+                case CommandType.PageDown when showSteps:
+                    top += page;
+                    break;
+                case CommandType.PageUp when showSteps:
+                    top -= page;
+                    break;
+                case CommandType.GoToTop when showSteps:
+                    top = 0;
+                    break;
+                case CommandType.GoToBottom when showSteps:
+                    top = steps.Count;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        var collected = Math.Max(0, inbox.Read().Arrivals.Count - baseline);
+        Console.Write("\x1b[2J\x1b[H");
+        return (collected, null);
+    }
+
+    private static void RenderAirDrop(
+        RenderOptions options,
+        ThemePalette palette,
+        string name,
+        int computers,
+        string folderName,
+        PhoneInbox.Snapshot now,
+        int baseline)
+    {
+        var width = Math.Max(20, options.TerminalWidth);
+        var height = Math.Max(8, options.TerminalHeight);
+        var left = new string(' ', Math.Max(0, options.ContentLeftOffset) + 2);
+        var accent = palette.GetAccentFg().AnsiFg;
+        var dim = palette.GetDimFg().AnsiFg;
+        var text = palette.PrimaryText.AnsiFg;
+        var good = palette.GetSuccessFg().AnsiFg;
+        var warn = palette.GetWarningFg().AnsiFg;
+
+        var lines = new List<string>
+        {
+            string.Empty,
+            $"{accent}{Bold}Collect from your iPhone{Reset}",
+            $"{dim}This computer: {Reset}{text}{name}{Reset}",
+            string.Empty,
+            $"{text}1  On the phone, run {Bold}Wire Copy Checkout{Reset}",
+            $"{text}2  Tap this computer in the AirDrop list, then OK{Reset}",
+            string.Empty,
+            $"{dim}Your phone knows this computer through iCloud Drive{(computers > 1 ? $" ({computers} computers in all)" : string.Empty)}.{Reset}",
+            string.Empty,
+        };
+
+        var arrivals = now.Arrivals.Skip(baseline).ToList();
+        if (arrivals.Count == 0)
+        {
+            lines.Add($"{text}Watching {folderName} for pages from your phone…{Reset}");
+        }
+        else
+        {
+            lines.Add($"{good}{Bold}{arrivals.Count} {(arrivals.Count == 1 ? "page" : "pages")} collected{Reset}{dim} — in the Reading List{Reset}");
+            foreach (var arrival in arrivals.TakeLast(Math.Max(1, height - 20)))
+            {
+                lines.Add($"{dim}{(arrival.AlreadySaved ? "=" : "+")} {Reset}{text}{arrival.Title}{Reset}");
+            }
+        }
+
+        if (now.LeftForAnother > 0)
+        {
+            lines.Add(string.Empty);
+            lines.Add($"{dim}{now.LeftForAnother} sealed for another computer {(now.LeftForAnother == 1 ? "was" : "were")} left in {folderName}:{Reset}");
+            lines.Add($"{dim}AirDrop {(now.LeftForAnother == 1 ? "it" : "them")} on to that computer from the Finder.{Reset}");
+        }
+
+        if (now.Discarded > 0)
+        {
+            lines.Add($"{dim}{now.Discarded} could not be read and {(now.Discarded == 1 ? "was" : "were")} dropped.{Reset}");
+        }
+
+        if (now.Problem is not null)
+        {
+            lines.Add(string.Empty);
+            lines.Add($"{warn}{now.Problem}{Reset}");
+        }
+
+        lines.Add(string.Empty);
+        lines.Add($"{dim}First time? {Reset}{text}Enter{Reset}{dim} shows the set-up steps.{Reset}");
+
+        Paint(
+            lines.Select(line => line.Length == 0 ? line : left + Clip(line, width - 4)).ToList(),
+            $"{dim}Nothing listens on the network · Esc closes this screen{Reset}",
+            width,
+            height,
+            left);
+    }
+
+    /// <summary>The set-up steps, a window of them at a time.</summary>
+    private static void RenderSteps(RenderOptions options, ThemePalette palette, IReadOnlyList<string> steps, int top, int page)
+    {
+        var width = Math.Max(20, options.TerminalWidth);
+        var height = Math.Max(8, options.TerminalHeight);
+        var left = new string(' ', Math.Max(0, options.ContentLeftOffset) + 2);
+        var accent = palette.GetAccentFg().AnsiFg;
+        var dim = palette.GetDimFg().AnsiFg;
+        var text = palette.PrimaryText.AnsiFg;
+        var heading = palette.HeaderTitleFg.AnsiFg;
+
+        var lines = new List<string>
+        {
+            string.Empty,
+            $"{left}{accent}{Bold}Set up your iPhone{Reset}{dim} — once{Reset}",
+            string.Empty,
+        };
+        foreach (var step in steps.Skip(top).Take(page))
+        {
+            var coloured = step switch
+            {
+                _ when step.StartsWith("# ", StringComparison.Ordinal) => $"{heading}{Bold}{step[2..]}{Reset}",
+                _ when step.StartsWith("! ", StringComparison.Ordinal) => $"{text}{step[2..]}{Reset}",
+                _ => $"{dim}{step}{Reset}",
+            };
+            lines.Add(step.Length == 0 ? string.Empty : left + Clip(coloured, width - 4));
+        }
+
+        var last = Math.Min(steps.Count, top + page);
+        var more = string.Empty;
+        if (last < steps.Count)
+        {
+            more = "j / k scroll · ";
+        }
+        else if (top > 0)
+        {
+            more = "k scrolls back · ";
+        }
+
+        Paint(lines, $"{dim}{more}lines {top + 1}–{last} of {steps.Count} · Esc goes back{Reset}", width, height, left);
+    }
+
+    /// <summary>Writes a screen: the lines from the top, the footer on the last row.</summary>
+    private static void Paint(IReadOnlyList<string> lines, string footer, int width, int height, string left)
+    {
+        var sb = new StringBuilder();
+        sb.Append("\x1b[H");
+        for (var row = 0; row < height - 1; row++)
+        {
+            if (row < lines.Count)
+            {
+                sb.Append(lines[row]);
+            }
+
+            sb.Append(Reset).Append("\x1b[K\n");
+        }
+
+        sb.Append(left).Append(Clip(footer, width - 4)).Append(Reset).Append("\x1b[K");
+        Console.Out.Write(sb.ToString());
+        Console.Out.Flush();
+    }
+
     private static void Render(
         RenderOptions options,
         ThemePalette palette,
@@ -129,7 +372,8 @@ internal static class PhoneTillScreen
         int codeColumns,
         string name,
         PhoneTill.Snapshot now,
-        bool nothingYet)
+        bool nothingYet,
+        string why)
     {
         var width = Math.Max(20, options.TerminalWidth);
         var height = Math.Max(8, options.TerminalHeight);
@@ -151,6 +395,8 @@ internal static class PhoneTillScreen
             $"{dim}the code: it opens the set-up steps.{Reset}",
             string.Empty,
         };
+        side.AddRange(Wrap(why, 44).Select(line => $"{dim}{line}{Reset}"));
+        side.Add(string.Empty);
 
         if (now.Arrivals.Count == 0 && now.NotForThisComputer == 0 && now.Discarded == 0)
         {
@@ -195,8 +441,6 @@ internal static class PhoneTillScreen
         }
 
         var footer = $"{dim}Listening only while this screen is open · Esc closes it{Reset}";
-        var sb = new StringBuilder();
-        sb.Append("\x1b[H");
         var roomBeside = width - 2 - codeColumns - 3;
         var codeFits = codeColumns + 2 <= width && code.Count + 2 <= height;
         var lines = new List<string>();
@@ -236,19 +480,28 @@ internal static class PhoneTillScreen
             }
         }
 
-        for (var row = 0; row < height - 1; row++)
+        Paint(lines, footer, width, height, left);
+    }
+
+    /// <summary>Breaks a sentence into lines of at most a number of columns, at spaces.</summary>
+    private static IEnumerable<string> Wrap(string sentence, int columns)
+    {
+        var line = new StringBuilder();
+        foreach (var word in sentence.Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
-            if (row < lines.Count)
+            if (line.Length > 0 && line.Length + 1 + word.Length > columns)
             {
-                sb.Append(lines[row]);
+                yield return line.ToString();
+                line.Clear();
             }
 
-            sb.Append(Reset).Append("\x1b[K\n");
+            line.Append(line.Length > 0 ? " " : string.Empty).Append(word);
         }
 
-        sb.Append(left).Append(Clip(footer, width - 4)).Append(Reset).Append("\x1b[K");
-        Console.Out.Write(sb.ToString());
-        Console.Out.Flush();
+        if (line.Length > 0)
+        {
+            yield return line.ToString();
+        }
     }
 
     /// <summary>Cuts a coloured line to a number of visible columns (escape sequences take no room).</summary>

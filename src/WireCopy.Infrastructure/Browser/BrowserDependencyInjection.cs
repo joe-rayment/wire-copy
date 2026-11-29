@@ -198,6 +198,11 @@ public static class BrowserDependencyInjection
         services.AddSingleton<BrowserExtension.IReadingListCapture>(
             sp => sp.GetRequiredService<BrowserExtension.ReadingListCapture>());
 
+        // workspace-20vcl.5: what AirDrop leaves in Downloads. Started by the interactive
+        // session only (BrowserOrchestrator.StartPhoneCollection) - never by a recipe run
+        // or the native-messaging host, which build this same container.
+        services.AddSingleton<Phone.PhoneInbox>();
+
         // workspace-frpl.11 (B8): opportunistic cookie freshness — a headless scheduled
         // load that renders a logged-in page refreshes cookies.json from the foreground
         // session so later runs stay authenticated. Previously the class existed but was

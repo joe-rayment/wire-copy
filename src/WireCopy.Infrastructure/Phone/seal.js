@@ -1,7 +1,7 @@
-// Wire Copy — seal this page for my computers.
+// Wire Copy - seal this page for my computers.
 // Runs in the page, from the "Save to Wire Copy" shortcut's Run JavaScript on Web Page step.
-// In the line below, replace the capital-letter words between the two ` marks with the
-// text of the computers file (the File variable of the step before this one).
+// TILLS holds one line for each computer. Wire Copy fills it in when it writes this file
+// to iCloud Drive; a shortcut set up by scanning a code puts its computers file there.
 var TILLS = `PUT-COMPUTERS-HERE`;
 
 (async function () {
@@ -33,15 +33,16 @@ var TILLS = `PUT-COMPUTERS-HERE`;
     return out;
   }
   try {
-    // The computers this phone has been pointed at: one scanned line each. Only the key
-    // and the name are used; a line that is not exactly a Wire Copy code is ignored.
+    // The computers this phone knows: one line each, either a card Wire Copy wrote
+    // (WIRECOPY/key/name) or a code that was scanned. Only the key and the name are used;
+    // a line that is not exactly one of those is ignored.
     var keys = {};
     TILLS.split(/\r?\n/).forEach(function (line) {
-      var m = /^HTTP:\/\/[0-9.]+:[0-9]+\/C\/[A-Z2-7]+\/([A-Z2-7]{104})\/([A-Z0-9-]{1,16})$/.exec(line.trim());
+      var m = /^(?:WIRECOPY|HTTP:\/\/[0-9.]+:[0-9]+\/C\/[A-Z2-7]+)\/([A-Z2-7]{104})\/([A-Z0-9-]{1,16})$/.exec(line.trim());
       if (m) keys[m[1]] = m[2];
     });
     if (Object.keys(keys).length === 0) {
-      return say('No Wire Copy computer known yet. Run Wire Copy Checkout once and point it at the code on your computer (press g p there). Not saved.');
+      return say('No Wire Copy computer known yet. Open Wire Copy on your computer and press g p, then try again. Not saved.');
     }
     if (!(window.crypto && crypto.subtle)) {
       return say('This page cannot be sealed: it is not an https page. Not saved.');
@@ -65,7 +66,7 @@ var TILLS = `PUT-COMPUTERS-HERE`;
     var aes = await crypto.subtle.importKey('raw', contentKey, 'AES-GCM', false, ['encrypt']);
     var ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: enc.encode(CONTEXT + id) }, aes, plain);
     // That key is then wrapped once for each computer, so any one of them can open the page
-    // and nothing else can — this phone included.
+    // and nothing else can - this phone included.
     var eph = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     var ephRaw = new Uint8Array(await crypto.subtle.exportKey('raw', eph.publicKey));
     var to = [];

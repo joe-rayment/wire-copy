@@ -509,6 +509,9 @@ public partial class BrowserOrchestrator : IBrowserService
 
             SubscribeUiMode(cancellationToken);
 
+            // workspace-20vcl.5: pages the phone handed over while the app was closed.
+            StartPhoneCollection();
+
             // Start resize detection and pre-loading in the background
             _ = _resizeDetector.StartAsync(cancellationToken)
                 .ContinueWith(
@@ -772,6 +775,12 @@ public partial class BrowserOrchestrator : IBrowserService
                 else
                 {
                     // Timer elapsed — update loading status or check preload progress
+                    // workspace-20vcl.5.2: a page the phone handed over while this screen sat idle.
+                    if (await ShowPhoneArrivalsAsync(options, cancellationToken).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+
                     if (_routineRunEnded)
                     {
                         _routineRunEnded = false;
