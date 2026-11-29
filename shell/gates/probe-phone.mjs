@@ -10,17 +10,22 @@
 //   --guide   the address in the code, opened on the "phone", shows the set-up guide; the
 //             script its Copy button hands over is the script that works
 //   --entry   the Reading List row and the help that lead here
-//   --all     every stage
+//   --webkit  the page script and the guide in a headed WebKit window - Safari's engine,
+//             where every other stage uses Chromium (bash scripts/sandbox-x-env.sh --webkit
+//             installs it; not part of --all)
+//   --all     collect, guide and entry
 //   --offline with any stage: the app runs with the network cable pulled (gates/nonet.c)
 //
-// NOT covered, and it cannot be from here: the two Shortcuts themselves. What stands in for
-// them is exactly what they do — run seal.js in the page, POST the result to the scanned
-// address, delete on an answer that begins with TAKEN.
+// NOT covered, and it cannot be from here: the two Shortcuts themselves, and Safari on iOS.
+// What stands in for them is exactly what they do — run seal.js in the page, POST the
+// result to the scanned address, delete on an answer that begins with TAKEN — in Chromium,
+// and with --webkit in WebKit for Linux (Safari's engine, not Safari).
 //
 // Run from shell/: source ~/.local/bin/x-env.sh && node gates/probe-phone.mjs [stage] [--offline] [--no-build]
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { Env, attach, Cdp, findTarget, pollTermText, sleep, buildTui, check, summary, SHELL_DIR, ROOT } from './lib.mjs'
@@ -28,6 +33,7 @@ import { Env, attach, Cdp, findTarget, pollTermText, sleep, buildTui, check, sum
 const argv = process.argv.slice(2)
 const want = s => argv.includes('--all') || argv.includes('--' + s)
 const stages = ['collect', 'guide', 'entry'].filter(want)
+if (argv.includes('--webkit')) stages.push('webkit')
 if (stages.length === 0) stages.push('collect')
 if (!argv.includes('--no-build')) buildTui('Release')
 
@@ -204,8 +210,9 @@ async function tapAndPaste (page, site, button, note, shotName) {
 }
 // What the "Save to Wire Copy" shortcut does: run the script in the page with the computers
 // file's text in place of PUT-COMPUTERS-HERE, and take what completion() is given.
-const seal = (page, computers, script = SEAL) => page.eval(
-  `new Promise(resolve => { window.completion = resolve;\n${script.split(PLACEHOLDER).join(computers)}\n})`)
+const sealing = (computers, script = SEAL) =>
+  `new Promise(resolve => { window.completion = resolve;\n${script.split(PLACEHOLDER).join(computers)}\n})`
+const seal = (page, computers, script = SEAL) => page.eval(sealing(computers, script))
 // What "Wire Copy Checkout" does with each file: POST it to the scanned text.
 async function post (code, body) {
   try {
@@ -428,7 +435,86 @@ async function stageEntry () {
   await quit(app)
 }
 
-const run = { collect: stageCollect, guide: stageGuide, entry: stageEntry }
+// The same two things a phone does, in WebKit: Safari's engine. Every other stage runs the
+// page script in Chromium; this one answers whether it also runs where it is meant to.
+async function stageWebkit () {
+  console.log('\n— webkit: the page script and the guide in Safari\'s engine —')
+  const home = process.env.WEBKIT_HOME || path.join(os.homedir(), '.local', 'webkit')
+  const launcher = path.join(home, 'minibrowser.sh')
+  let webkit = null
+  try { webkit = createRequire(home + path.sep)('playwright-core').webkit } catch { webkit = null }
+  check('W0 a WebKit build is installed here (bash scripts/sandbox-x-env.sh --webkit)', Boolean(webkit) && fs.existsSync(launcher), home)
+  if (!webkit || !fs.existsSync(launcher)) return
+
+  const site = await startSite()
+  const app = await boot(5)
+  const till = await openTill(app.term, 'webkit-collect-screen')
+  check('W1 the code is read off the window', CODE.test(till.code), till.code.slice(0, 50))
+  if (!CODE.test(till.code)) { await site.close(); await quit(app); return }
+
+  // Headed, on the probe's display, beside the app. Never headless.
+  const browser = await webkit.launch({ headless: false, executablePath: launcher, env: { ...process.env, DISPLAY } })
+  const toFront = async () => {
+    const wid = env.x('search', '--onlyvisible', '--name', 'Playwright').trim().split('\n').filter(Boolean).pop()
+    if (wid) { env.x('windowmove', wid, '1040', '20'); env.x('windowactivate', '--sync', wid); await sleep(600) }
+    return Boolean(wid)
+  }
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 420, height: 760 } })).newPage()
+    await page.goto(site.url('article-one'))
+    const facts = await page.evaluate(() => ({ ua: navigator.userAgent, subtle: Boolean(window.crypto && crypto.subtle), gzip: typeof CompressionStream }))
+    const visible = await toFront()
+    shot('webkit-article', true)
+    check('W2 the article is open in a headed WebKit window on the display', visible && /AppleWebKit/.test(facts.ua) && !/Chrome|Chromium/.test(facts.ua) && facts.subtle,
+      `WebKit ${browser.version()} · ${facts.ua.replace(/^.*\) /, '')} · crypto ${facts.subtle} · CompressionStream ${facts.gzip}`)
+
+    const none = await page.evaluate(sealing(''))
+    check('W3 with no computer known the script refuses in words', typeof none === 'string' && /^No Wire Copy computer known yet/.test(none), String(none).slice(0, 70))
+
+    const envelope = await page.evaluate(sealing(till.code))
+    let parsed = {}
+    try { parsed = JSON.parse(envelope) } catch {}
+    check('W4 the script seals the page in WebKit, and the envelope holds none of the page',
+      typeof envelope === 'string' && envelope.startsWith('{') && parsed.to?.length === 1 && hidden(envelope, ['ZQXPHONE', 'Harbour Dredging', 'council voted', '127.0.0.1']),
+      `${String(envelope).length} chars, to ${parsed.to?.length}, ${parsed.z}`)
+    const taken = await post(till.code, String(envelope))
+    const shown = await pollTermText(app.term, 'ZQXPHONE-TITLE Harbour Dredging Plan Approved', 12000)
+    shot('webkit-collected')
+    check('W5 the computer takes what WebKit sealed and shows its title', taken.text === 'TAKEN' && shown.ok, taken.text)
+
+    // Both computers known: one envelope, two recipients - the key wrapping loop in WebKit.
+    const fake = till.code.replace(/\/C\/([A-Z2-7]{12})\//, '/C/AAAAAAAAAAAA/')
+    const two = await page.evaluate(sealing(till.code + '\n' + till.code + '\n' + fake + '\nnot a code'))
+    let twoParsed = {}
+    try { twoParsed = JSON.parse(two) } catch {}
+    check('W6 a repeated line and a line that is not a code are ignored', twoParsed.to?.length === 1, `to ${twoParsed.to?.length}`)
+
+    // The guide, as the phone's camera would open it: a plain-http page on the local network.
+    await page.goto(till.code.replace(/^HTTP:/, 'http:'))
+    const text = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ')
+    const fits = await page.evaluate(() => ({ w: document.documentElement.scrollWidth, v: window.innerWidth }))
+    await toFront()
+    shot('webkit-guide', true)
+    check('W7 the guide shows in WebKit and fits the width', /is ready/.test(text) && /Wire Copy Checkout/.test(text) && /Match Text/.test(text) && fits.w <= fits.v + 1, `${fits.w}px in ${fits.v}px`)
+    await page.locator('#copy').click()
+    const said = await page.evaluate(() => { const n = document.getElementById('copied'); return n.hidden ? '' : n.textContent })
+    await page.locator('#copy-pattern').click()
+    const saidPattern = await page.evaluate(() => { const n = document.getElementById('pattern-copied'); return n.hidden ? '' : n.textContent })
+    await sleep(900)
+    shot('webkit-guide-copied', true)
+    check('W8 both copy buttons answer Copied in WebKit', said === 'Copied' && saidPattern === 'Copied', `script "${said}", pattern "${saidPattern}"`)
+    // The same page is not https: there the script must say so rather than fail in silence.
+    const plain = await page.evaluate(sealing(till.code))
+    check('W9 on a page that is not https the script says so and saves nothing', typeof plain === 'string' && /not an https page/.test(plain), String(plain).slice(0, 80))
+  } finally {
+    await browser.close().catch(() => {})
+    await site.close()
+  }
+  await k('Escape', 1200)
+  await quit(app)
+}
+
+const run = { collect: stageCollect, guide: stageGuide, entry: stageEntry, webkit: stageWebkit }
 try {
   for (const s of stages) await run[s]()
 } catch (err) {

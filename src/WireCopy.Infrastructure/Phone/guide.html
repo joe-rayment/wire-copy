@@ -15,8 +15,9 @@
   p { margin: 0 0 10px; }
   .lead { color:var(--white); }
   .soft { color:var(--dim); font-size:14px; }
-  ol { margin: 6px 0 14px; padding-left: 22px; }
-  li { margin: 0 0 9px; }
+  ol { margin: 6px 0 14px; padding-left: 0; list-style: none; }
+  li { margin: 0 0 9px; padding-left: 30px; position: relative; }
+  li > .n { position: absolute; left: 0; top: 0; width: 24px; text-align: right; color: var(--dim); font: 700 14px/1.75 ui-monospace, Menlo, monospace; }
   b, strong { color:var(--white); }
   code, .k { font: 14px ui-monospace, Menlo, monospace; color:var(--green); background:#061806; padding:1px 5px; border-radius:4px; word-break: break-all; }
   .card { border:1px solid var(--line); border-radius:10px; padding:14px 14px 6px; margin:14px 0; background:#030903; }
@@ -40,8 +41,8 @@
 
   <h2>Before you start</h2>
   <ol>
-    <li>Settings → Apps → Shortcuts → Advanced: turn on <b>Allow Running Scripts</b> and <b>Allow Deleting Without Confirmation</b>.</li>
-    <li>Copy the script — you will paste it in step 2 of the first shortcut.<br>
+    <li><span class="n">1</span> Settings → Apps → Shortcuts → Advanced: turn on <b>Allow Running Scripts</b> and <b>Allow Deleting Without Confirmation</b>.</li>
+    <li><span class="n">2</span> Copy the script — you will paste it in step 2 of the first shortcut.<br>
       <button id="copy" type="button">Copy the script</button><span id="copied" class="copied" hidden>Copied</span>
       <textarea id="script" readonly spellcheck="false">{{SCRIPT}}</textarea>
     </li>
@@ -49,15 +50,15 @@
 
   <h2>1 · Save to Wire Copy</h2>
   <div class="card">
-    <p>In Shortcuts tap <b>+</b>, name it <span class="k">Save to Wire Copy</span>. Tap the ⓘ: turn on <b>Show in Share Sheet</b>, and under Share Sheet Types keep only <b>Safari web pages</b>. Then add these actions in order:</p>
+    <p>In Shortcuts tap <b>+</b>, name it <span class="k">Save to Wire Copy</span>. Tap the info button (i): turn on <b>Show in Share Sheet</b>, and under Share Sheet Types keep only <b>Safari web pages</b>. Then add these actions in order:</p>
     <ol>
-      <li><b>Get File from Folder</b> — File Path <span class="k">Wire Copy/computers.txt</span>, <b>Error If Not Found</b> off.</li>
-      <li><b>Run JavaScript on Web Page</b> — Web Page: <b>Shortcut Input</b>. Delete the sample script and paste. In the pasted script, select the words <span class="k">PUT-COMPUTERS-HERE</span> and replace them with the <b>File</b> variable from action 1.</li>
-      <li><b>If</b> — <b>JavaScript Result</b> <b>begins with</b> <span class="k">{</span></li>
-      <li>inside If: <b>Set Name</b> — set the name of <b>JavaScript Result</b> to <b>Current Date</b> (Date Format: Custom, <span class="k">yyyyMMdd-HHmmss</span>).</li>
-      <li>inside If: <b>Save File</b> — the renamed item, <b>Ask Where to Save</b> off, Destination Path <span class="k">Wire Copy/cart/</span>.</li>
-      <li>inside If: <b>Show Notification</b> — <span class="k">Sealed for Wire Copy</span>.</li>
-      <li>under <b>Otherwise</b>: <b>Show Alert</b> — <b>JavaScript Result</b>. (It says why the page was not saved.)</li>
+      <li><span class="n">1</span> <b>Get File from Folder</b> — File Path <span class="k">Wire Copy/computers.txt</span>, <b>Error If Not Found</b> off.</li>
+      <li><span class="n">2</span> <b>Run JavaScript on Web Page</b> — Web Page: <b>Shortcut Input</b>. Delete the sample script and paste. In the pasted script, select the words <span class="k">PUT-COMPUTERS-HERE</span> and replace them with the <b>File</b> variable from action 1.</li>
+      <li><span class="n">3</span> <b>If</b> — <b>JavaScript Result</b> <b>begins with</b> <span class="k">{</span></li>
+      <li><span class="n">4</span> inside If: <b>Set Name</b> — set the name of <b>JavaScript Result</b> to <b>Current Date</b> (Date Format: Custom, <span class="k">yyyyMMdd-HHmmss</span>).</li>
+      <li><span class="n">5</span> inside If: <b>Save File</b> — the renamed item, <b>Ask Where to Save</b> off, Destination Path <span class="k">Wire Copy/cart/</span>.</li>
+      <li><span class="n">6</span> inside If: <b>Show Notification</b> — <span class="k">Sealed for Wire Copy</span>.</li>
+      <li><span class="n">7</span> under <b>Otherwise</b>: <b>Show Alert</b> — <b>JavaScript Result</b>. (It says why the page was not saved.)</li>
     </ol>
   </div>
 
@@ -65,27 +66,27 @@
   <div class="card">
     <p>Tap <b>+</b>, name it <span class="k">Wire Copy Checkout</span>, add it to your Home Screen if you like. Actions in order:</p>
     <ol>
-      <li><b>Scan QR Code</b> (called <b>Scan QR or Barcode</b> on some versions).</li>
-      <li><b>Match Text</b> — pattern <span class="k" id="pattern">HTTP://[0-9.]+:[0-9]+/C/[A-Z2-7]+/[A-Z2-7]+/[A-Z0-9-]+</span> in the <b>QR Code</b>.<br>
+      <li><span class="n">1</span> <b>Scan QR Code</b> (called <b>Scan QR or Barcode</b> on some versions).</li>
+      <li><span class="n">2</span> <b>Match Text</b> — pattern <span class="k" id="pattern">HTTP://[0-9.]+:[0-9]+/C/[A-Z2-7]+/[A-Z2-7]+/[A-Z0-9-]+</span> in the <b>QR Code</b>.<br>
         <button id="copy-pattern" class="small" type="button">Copy the pattern</button><span id="pattern-copied" class="copied" hidden>Copied</span><br>
         Only a real Wire Copy code gets past this step. Anything else leaves the steps after it nothing to send to.</li>
-      <li><b>Append to Text File</b> — the <b>Matches</b>, File Path <span class="k">Wire Copy/computers.txt</span>, <b>Make New Line</b> on. (This is how the phone learns a computer.)</li>
-      <li><b>Get File from Folder</b> — File Path <span class="k">Wire Copy/cart</span>, <b>Error If Not Found</b> off.</li>
-      <li><b>Get Contents of Folder</b> — the folder from action 4.</li>
-      <li><b>Repeat with Each</b> — the <b>Contents of Folder</b>.</li>
-      <li>inside Repeat: <b>Get Contents of URL</b> — URL: the <b>Matches</b>. Tap ›: Method <b>POST</b>, Request Body <b>File</b>, File: <b>Repeat Item</b>.</li>
-      <li>inside Repeat: <b>If</b> — <b>Contents of URL</b> <b>begins with</b> <span class="k">TAKEN</span></li>
-      <li>inside that If: <b>Delete Files</b> — <b>Repeat Item</b>, <b>Delete Immediately</b> on.</li>
-      <li>after End Repeat: <b>Get Contents of URL</b> — URL: the <b>Matches</b> followed by <span class="k">/DONE</span> (Method GET).</li>
-      <li><b>Show Notification</b> — that last <b>Contents of URL</b>.</li>
+      <li><span class="n">3</span> <b>Append to Text File</b> — the <b>Matches</b>, File Path <span class="k">Wire Copy/computers.txt</span>, <b>Make New Line</b> on. (This is how the phone learns a computer.)</li>
+      <li><span class="n">4</span> <b>Get File from Folder</b> — File Path <span class="k">Wire Copy/cart</span>, <b>Error If Not Found</b> off.</li>
+      <li><span class="n">5</span> <b>Get Contents of Folder</b> — the folder from action 4.</li>
+      <li><span class="n">6</span> <b>Repeat with Each</b> — the <b>Contents of Folder</b>.</li>
+      <li><span class="n">7</span> inside Repeat: <b>Get Contents of URL</b> — URL: the <b>Matches</b>. Tap ›: Method <b>POST</b>, Request Body <b>File</b>, File: <b>Repeat Item</b>.</li>
+      <li><span class="n">8</span> inside Repeat: <b>If</b> — <b>Contents of URL</b> <b>begins with</b> <span class="k">TAKEN</span></li>
+      <li><span class="n">9</span> inside that If: <b>Delete Files</b> — <b>Repeat Item</b>, <b>Delete Immediately</b> on.</li>
+      <li><span class="n">10</span> after End Repeat: <b>Get Contents of URL</b> — URL: the <b>Matches</b> followed by <span class="k">/DONE</span> (Method GET).</li>
+      <li><span class="n">11</span> <b>Show Notification</b> — that last <b>Contents of URL</b>.</li>
     </ol>
   </div>
 
   <h2>Using it</h2>
   <ol>
-    <li>Once: on the computer press <span class="k">g p</span> in Wire Copy, run <b>Wire Copy Checkout</b> and point the phone at the code. Now the phone knows that computer. If iOS asks whether Shortcuts may connect to devices on your local network, allow it.</li>
-    <li>In Safari: Share → <b>Save to Wire Copy</b>. Nothing leaves the phone.</li>
-    <li>Back at a computer: <span class="k">g p</span>, <b>Wire Copy Checkout</b>, point. The pages land in the Reading List and are deleted from the phone.</li>
+    <li><span class="n">1</span> Once: on the computer press <span class="k">g p</span> in Wire Copy, run <b>Wire Copy Checkout</b> and point the phone at the code. Now the phone knows that computer. If iOS asks whether Shortcuts may connect to devices on your local network, allow it.</li>
+    <li><span class="n">2</span> In Safari: Share → <b>Save to Wire Copy</b>. Nothing leaves the phone.</li>
+    <li><span class="n">3</span> Back at a computer: <span class="k">g p</span>, <b>Wire Copy Checkout</b>, point. The pages land in the Reading List and are deleted from the phone.</li>
   </ol>
 
   <hr>

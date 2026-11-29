@@ -109,12 +109,12 @@ Save a page on the phone now, hand it to a computer later. Nothing goes over the
 
 **Limits**
 
-- The two Shortcuts have never been run on an iPhone. The computer side is checked end to end with a browser standing in for the phone (it runs the same script and sends the same requests); the Shortcuts themselves are written from Apple's documentation of the actions they use.
+- The two Shortcuts have never been run on an iPhone, and neither has Safari on iOS. The computer side is checked end to end with a browser standing in for the phone, running the same script and sending the same requests: Chromium, and WebKit built for Linux (Safari's engine, not Safari). The Shortcuts themselves are written from Apple's documentation of the actions they use.
 - Safari only, and `https` pages only.
 - The phone and the computer must be on the same Wi-Fi (or the computer on the phone's Personal Hotspot). macOS may ask whether to allow incoming connections the first time: allow it. iOS may ask whether Shortcuts can connect to devices on your local network: allow that too.
 - A private document on screen refuses `g p`, like every other key that is not reading.
 
-The computer side is checked by `shell/gates/probe-phone.mjs` (`--collect`, `--guide`, `--entry`; add `--offline` to pull the network cable): it reads the code off a screenshot of the real window with a QR reader, seals pages in a headed browser, and hands them to the address in the code.
+The computer side is checked by `shell/gates/probe-phone.mjs` (`--collect`, `--guide`, `--entry`, `--webkit`; add `--offline` to pull the network cable): it reads the code off a screenshot of the real window with a QR reader, seals pages in a headed browser, and hands them to the address in the code. `--webkit` does the same in a headed WebKit window; `bash scripts/sandbox-x-env.sh --webkit` installs one.
 
 ## Site layout setup (`g l`)
 

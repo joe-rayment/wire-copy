@@ -5,6 +5,8 @@
 # wipes ~/.local, so run this again after one (about a minute, ~200 MB).
 #
 #   bash scripts/sandbox-x-env.sh          # install / repair
+#   bash scripts/sandbox-x-env.sh --webkit # ...and a headed WebKit, Safari's engine, for
+#                                          # probe-phone.mjs --webkit (about 300 MB more)
 #   source ~/.local/bin/x-env.sh           # then, in the shell that runs a probe
 #
 # What it leaves behind:
@@ -15,9 +17,15 @@
 #                            "Failed to activate virtual core keyboard".
 #   ~/.local/bin/x-env.sh    PATH, LD_LIBRARY_PATH, XVFB_PRELOAD, XVFB_XKBDIR, fonts,
 #                            GTK pixbuf loaders, ImageMagick module paths
+#   ~/.local/webkit          (--webkit) Playwright's WebKit build, its driver, and
+#                            minibrowser.sh, the launcher the phone probe starts it with
 # Start a display by hand:
 #   LD_PRELOAD="$XVFB_PRELOAD" nohup Xvfb :96 -screen 0 1500x950x24 -xkbdir "$XVFB_XKBDIR" &
 set -euo pipefail
+
+WEBKIT=0
+[ "${1:-}" = "--webkit" ] && WEBKIT=1
+PLAYWRIGHT_CORE=1.56.1 # the driver; it decides which WebKit build is fetched
 
 A="$HOME/.local/apt"
 ETC="$HOME/.local/etc"
@@ -46,6 +54,58 @@ if [ ! -x "$A/pkgs/usr/bin/Xvfb" ] || [ ! -x "$A/pkgs/usr/bin/xdotool" ] || [ ! 
   (cd "$A/debs" && "${APT[@]}" download "${PKGS[@]}" >/dev/null 2>&1) \
     || { echo "sandbox-x-env: apt-get download failed" >&2; exit 1; }
   for deb in "$A"/debs/*.deb; do dpkg -x "$deb" "$A/pkgs"; done
+fi
+
+# --webkit: a headed WebKit for the phone probe (workspace-20vcl.4). The page script the
+# iPhone shortcut runs is Safari's to run; Safari is WebKit, and Playwright publishes a
+# WebKit build for Linux. Its own launcher resets LD_LIBRARY_PATH to its bundle, which
+# drops everything unpacked here, so the probe starts it through minibrowser.sh instead.
+WK="$HOME/.local/webkit"
+if [ "$WEBKIT" = 1 ]; then
+  WK_WANT=(libgtk-4-1 libicu74 libatomic1 libenchant-2-2 libepoxy0 libevent-2.1-7t64 libflite1
+           libgles2 libegl1 libegl-mesa0 libgl1-mesa-dri libgstreamer-gl1.0-0
+           libgstreamer-plugins-bad1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer1.0-0
+           libharfbuzz-icu0 libhyphen0 libjpeg-turbo8 liblcms2-2 liblzo2-2 libmanette-0.2-0
+           libopus0 libsecret-1-0 libvpx9 libwayland-client0 libwayland-egl1 libwayland-server0
+           libwebp7 libwebpdemux2 libwoff1 libxml2 libxslt1.1 libx264-164 libavif16)
+  if ! ls "$A"/pkgs/usr/lib/*/libgtk-4.so.1 >/dev/null 2>&1 || ! ls "$A"/pkgs/lib/*/liblzo2.so.2 >/dev/null 2>&1; then
+    echo "sandbox-x-env: fetching WebKit's libraries into $A..." >&2
+    "${APT[@]}" update >/dev/null 2>&1 || { echo "sandbox-x-env: apt-get update failed (network?)" >&2; exit 1; }
+    mapfile -t PKGS < <("${APT[@]}" -s install --no-install-recommends "${WK_WANT[@]}" 2>/dev/null \
+                         | awk '/^Inst /{print $2}' | grep -vE "$SKIP")
+    [ "${#PKGS[@]}" -gt 0 ] || { echo "sandbox-x-env: apt resolved no packages for WebKit" >&2; exit 1; }
+    mkdir -p "$A/debs-webkit"
+    (cd "$A/debs-webkit" && "${APT[@]}" download "${PKGS[@]}" >/dev/null 2>&1) \
+      || { echo "sandbox-x-env: apt-get download failed (WebKit's libraries)" >&2; exit 1; }
+    for deb in "$A"/debs-webkit/*.deb; do dpkg -x "$deb" "$A/pkgs"; done
+  fi
+  mkdir -p "$WK"
+  if [ ! -d "$WK/node_modules/playwright-core" ]; then
+    (cd "$WK" && { [ -f package.json ] || npm init -y >/dev/null 2>&1; } \
+      && npm i --no-audit --no-fund "playwright-core@$PLAYWRIGHT_CORE" >/dev/null 2>&1) \
+      || { echo "sandbox-x-env: could not install playwright-core (network?)" >&2; exit 1; }
+  fi
+  if ! ls -d "$WK"/browsers/webkit-*/minibrowser-gtk >/dev/null 2>&1; then
+    echo "sandbox-x-env: fetching the WebKit build (about 250 MB)..." >&2
+    # The installer ends by checking for system libraries it cannot see here; the build
+    # is on disk by then, so its exit code is not the answer - the folder is.
+    PLAYWRIGHT_BROWSERS_PATH="$WK/browsers" node "$WK/node_modules/playwright-core/cli.js" install webkit >/dev/null 2>&1 || true
+    ls -d "$WK"/browsers/webkit-*/minibrowser-gtk >/dev/null 2>&1 \
+      || { echo "sandbox-x-env: the WebKit build did not arrive (network?)" >&2; exit 1; }
+  fi
+  cat > "$WK/minibrowser.sh" <<'WKEOF'
+#!/bin/sh
+# Written by scripts/sandbox-x-env.sh --webkit: starts Playwright's WebKit with the
+# libraries unpacked under ~/.local/apt still on its path, and a software GL driver.
+D="$(ls -d "$HOME"/.local/webkit/browsers/webkit-*/minibrowser-gtk | tail -1)"
+P="$HOME/.local/apt/pkgs"
+T="$(uname -m)-linux-gnu"
+export WEBKIT_EXEC_PATH="$D/bin" WEBKIT_INJECTED_BUNDLE_PATH="$D/lib"
+export LD_LIBRARY_PATH="$D/lib:$D/sys/lib:$P/usr/lib/$T:$P/lib/$T:$P/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export __EGL_VENDOR_LIBRARY_DIRS="$P/usr/share/glvnd/egl_vendor.d" LIBGL_DRIVERS_PATH="$P/usr/lib/$T/dri" LIBGL_ALWAYS_SOFTWARE=1
+WEBKIT_FORCE_COMPLEX_TEXT=1 exec "$D/bin/MiniBrowser" "$@"
+WKEOF
+  chmod +x "$WK/minibrowser.sh"
 fi
 
 cat > "$SHIM_DIR/xkbshim.c" <<'EOF'
@@ -146,6 +206,14 @@ if [ -x "$ELECTRON" ]; then
   [ "$miss" = 0 ] || { echo "sandbox-x-env: electron has $miss unresolved libraries" >&2; fail=1; }
 else
   echo "sandbox-x-env: note - $ELECTRON not installed yet (./run installs shell deps on first launch)" >&2
+fi
+if [ "$WEBKIT" = 1 ]; then
+  WKD="$(ls -d "$WK"/browsers/webkit-*/minibrowser-gtk 2>/dev/null | tail -1)"
+  T="$(uname -m)-linux-gnu"
+  miss="$(LD_LIBRARY_PATH="$WKD/lib:$WKD/sys/lib:$A/pkgs/usr/lib/$T:$A/pkgs/lib/$T:$A/pkgs/usr/lib" ldd "$WKD/bin/MiniBrowser" "$WKD/bin/WebKitWebProcess" 2>/dev/null | grep -c 'not found' || true)"
+  if [ -z "$WKD" ]; then echo "sandbox-x-env: MISSING the WebKit build" >&2; fail=1
+  elif [ "$miss" != 0 ]; then echo "sandbox-x-env: WebKit has $miss unresolved libraries" >&2; fail=1
+  else echo "sandbox-x-env: WebKit ready - node gates/probe-phone.mjs --webkit" >&2; fi
 fi
 [ "$fail" = 0 ] && echo "sandbox-x-env: ready - source ~/.local/bin/x-env.sh" >&2
 exit "$fail"
