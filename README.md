@@ -83,7 +83,7 @@ Several documents can be open at once: `g d` lists them (Enter reads one, `x` fo
 
 **What it cannot read.** Scans (pictures of pages with no text), password-protected files and the old `.doc` / `.ppt` formats are refused with the reason. Magazine-style pages (three columns with boxed tables) can come out in the wrong order.
 
-The claims above are checked by `shell/gates/probe-documents.mjs` (`--open`, `--leaks`, `--arrive`, `--shelf`; add `--offline` to pull the network cable): it drives the real app, then searches every file the session wrote for strings planted in the documents.
+The claims above are checked by `shell/gates/probe-documents.mjs` (`--open`, `--leaks`, `--arrive`, `--icon`, `--shelf`; add `--offline` to pull the network cable): it drives the real app, then searches every file the session wrote for strings planted in the documents.
 
 ## Site layout setup (`g l`)
 

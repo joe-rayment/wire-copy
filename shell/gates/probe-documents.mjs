@@ -255,6 +255,15 @@ const NOT_SCANNED = [
   [path.join(ROOT, '.claude-dev'), 'the same tool\'s home as mounted in the repo (its transcript and scratch output)']
 ]
 const skipped = p => NOT_SCANNED.some(([dir]) => p === dir || p.startsWith(dir + path.sep))
+// The file this probe's own output is being sent to, when it is sent to one (`> run.log`).
+// The probe prints what was on the screen, planted strings included, so that file would be
+// found by every scan — and it is the probe's doing, not the app's: no process of the app
+// is given this output (the shell's goes down a pipe, the rest to nowhere). Known by what
+// the file IS (device and inode), so it is left out wherever it happens to be.
+const OWN_OUTPUT = new Set([1, 2].map(fd => {
+  try { const st = fs.fstatSync(fd); return st.isFile() ? `${st.dev}:${st.ino}` : null } catch { return null }
+}).filter(Boolean))
+if (OWN_OUTPUT.size) console.log('note: this probe\'s output is going to a file; that one file is left out of the scans (it quotes the planted strings)')
 function * walk (dir) {
   let entries
   try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
@@ -271,7 +280,11 @@ function snapshot () {
   const roots = SCAN_ROOTS.filter(r => !SCAN_ROOTS.some(o => o !== r && r.startsWith(o + path.sep)))
   for (const root of roots) {
     for (const f of walk(root)) {
-      try { const st = fs.statSync(f); seen.set(f, { size: st.size, mtime: st.mtimeMs, ctime: st.ctimeMs }) } catch {}
+      try {
+        const st = fs.statSync(f)
+        if (OWN_OUTPUT.has(`${st.dev}:${st.ino}`)) continue
+        seen.set(f, { size: st.size, mtime: st.mtimeMs, ctime: st.ctimeMs })
+      } catch {}
     }
   }
   return seen
@@ -907,7 +920,9 @@ async function stageIcon () {
   const valid = spawnSync('desktop-file-validate', [desktop], { encoding: 'utf8' })
   check('I1 the droplet is made and is a well-formed desktop launcher', made.status === 0 && fs.existsSync(desktop) && valid.status === 0,
     `${path.basename(desktop)}; desktop-file-validate: ${valid.error ? 'not installed (scripts/sandbox-x-env.sh)' : (valid.stdout + valid.stderr).trim() || 'clean'}`)
-  const dropOnIcon = file => spawnSync('gio', ['launch', desktop, file], { env: appEnv, encoding: 'utf8' })
+  // No pipes: the app the launcher starts inherits them and keeps them open for as long as
+  // it runs, and spawnSync waits for them to close — the probe would sit here for ever.
+  const dropOnIcon = file => spawnSync('gio', ['launch', desktop, file], { env: appEnv, stdio: 'ignore', timeout: 60000 })
 
   await env.up()
   const firstDrop = dropOnIcon(files.pdf)

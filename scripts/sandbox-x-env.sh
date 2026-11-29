@@ -108,6 +108,7 @@ export LIBGL_DRIVERS_PATH=$LIB/dri
 export MAGICK_CONFIGURE_PATH=$IM_ETC
 export MAGICK_CODER_MODULE_PATH=$IM_MODULES/coders
 export MAGICK_FILTER_MODULE_PATH=$IM_MODULES/filters
+export GIO_LAUNCH_DESKTOP=$A/pkgs/usr/lib/aarch64-linux-gnu/glib-2.0/gio-launch-desktop
 EOF
 # shellcheck disable=SC1091
 source "$HOME/.local/bin/x-env.sh"
