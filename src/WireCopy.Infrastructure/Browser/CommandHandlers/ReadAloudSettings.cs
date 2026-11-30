@@ -20,29 +20,32 @@ internal static class ReadAloudSettings
         "Shift+F in the reader. Better voices on a Mac: Accessibility \u203a Spoken Content \u203a Manage Voices";
 
     private static SpeechProgram? _program;
-    private static IReadOnlyList<SayVoices.Voice> _voices = [];
-    private static bool _looked;
 
     /// <summary>Gets a value indicating whether this computer can read aloud at all.</summary>
     public static bool Available => _program is not null;
 
-    /// <summary>Looks once for the speech program and its voices; the row is drawn from what was found.</summary>
+    private static IReadOnlyList<SayVoices.Voice> Voices => InstalledVoices.Known ?? [];
+
+    /// <summary>
+    /// Looks for the speech program and its voices; the row is drawn from what was found.
+    /// The voices are waited for only when they have never been listed: after that the
+    /// row opens with the list as remembered and the program is asked again behind it.
+    /// </summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task that ends when the look is over.</returns>
     public static async Task WarmUpAsync(CancellationToken ct)
     {
-        if (_looked)
+        _program = SpeechProgram.Find();
+        if (_program is not { HasVoices: true } program)
         {
             return;
         }
 
-        _program = SpeechProgram.Find();
-        if (_program is not null)
+        var asking = InstalledVoices.AskAsync(program);
+        if (InstalledVoices.Known is null)
         {
-            _voices = await BrowserOrchestrator.InstalledVoicesAsync(_program, ct).ConfigureAwait(false);
+            await asking.WaitAsync(ct).ConfigureAwait(false);
         }
-
-        _looked = true;
     }
 
     /// <summary>What the row shows as its value.</summary>
@@ -63,7 +66,7 @@ internal static class ReadAloudSettings
         var setting = store.Get(BrowserOrchestrator.ReadAloudVoiceKey);
         if (string.IsNullOrWhiteSpace(setting))
         {
-            var best = SayVoices.Best(_voices, BrowserOrchestrator.ReadAloudLocale());
+            var best = SayVoices.Best(Voices, BrowserOrchestrator.ReadAloudLocale());
             return best is null
                 ? "Best installed — none better than the system voice"
                 : $"Best installed — {best.Name}";
@@ -89,7 +92,7 @@ internal static class ReadAloudSettings
             return $"{_program.Name} has the one voice here";
         }
 
-        var choices = SayVoices.Choices(_voices, BrowserOrchestrator.ReadAloudLocale());
+        var choices = SayVoices.Choices(Voices, BrowserOrchestrator.ReadAloudLocale());
         var current = store.Get(BrowserOrchestrator.ReadAloudVoiceKey) ?? SayVoices.Auto;
         var at = -1;
         for (var i = 0; i < choices.Count; i++)

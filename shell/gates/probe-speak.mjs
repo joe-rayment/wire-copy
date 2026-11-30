@@ -15,7 +15,12 @@
 //             which voice is asked for, the Settings row, a voice that fails, a voice
 //             that says nothing
 //   --document a private document is read aloud, and its words are on no command line
-//   --all     all four
+//   --speed   how fast it is (workspace-njoda), timed from the sound server's own record of
+//             each sound stream opening and closing: the key to the first sound, the gap
+//             between one paragraph and the next, the gap after a skip; a voice list that
+//             is slow to come back is not waited for, the first time or after; a better
+//             voice installed while the app is open is picked up at the next paragraph
+//   --all     all five
 //   --offline with any stage: the app runs with the network cable pulled (gates/nonet.c)
 //
 // NOT covered, and it cannot be from here: macOS's say itself and its voices. --mac shows
@@ -32,7 +37,7 @@ import { Env, attach, pollTermText, sleep, buildTui, check, summary, SHELL_DIR }
 
 const argv = process.argv.slice(2)
 const want = s => argv.includes('--all') || argv.includes('--' + s)
-const stages = ['read', 'none', 'mac', 'document'].filter(want)
+const stages = ['read', 'none', 'mac', 'document', 'speed'].filter(want)
 if (stages.length === 0) stages.push('read')
 
 const FIX = path.join(SHELL_DIR, 'gates', 'fixtures', 'speak')
@@ -115,6 +120,37 @@ function record (name) {
 }
 const heard = file => execFileSync(PYTHON, [CHECKER, 'transcribe', file], { env: { ...process.env, HF_HUB_DISABLE_PROGRESS_BARS: '1' }, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
 const level = file => JSON.parse(execFileSync(PYTHON, [CHECKER, 'level', file]).toString())
+// Every stretch of quiet between two stretches of sound, at least so many milliseconds long.
+const silencesIn = (file, ms) => JSON.parse(execFileSync(PYTHON, [CHECKER, 'silences', file, String(ms)]).toString())
+const median = xs => { const sorted = [...xs].sort((a, b) => a - b); return sorted.length ? sorted[Math.floor(sorted.length / 2)] : -1 }
+// The sound server's own record of every sound stream opening and closing. Each line is
+// stamped with its time as it arrives, by a process of its own, so a probe that is busy
+// sending a key cannot blur the times.
+function watchStreams () {
+  const lines = []
+  const proc = spawn('bash', ['-c', `pactl subscribe | "${PYTHON}" "${CHECKER}" stamp`], { env: sndEnv, stdio: ['ignore', 'pipe', 'ignore'], detached: true })
+  let buf = ''
+  proc.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { lines.push(buf.slice(0, i)); buf = buf.slice(i + 1) } })
+  return {
+    // The streams that carried speech, oldest first: { from, to } in milliseconds since
+    // 1970. A speech program also opens a stream for an instant as it starts; those are
+    // left out.
+    speech () {
+      const open = new Map()
+      const out = []
+      for (const l of lines) {
+        const m = /^(\d+) Event '(new|remove)' on sink-input #(\d+)/.exec(l)
+        if (!m) continue
+        const t = Number(m[1])
+        if (m[2] === 'new') open.set(m[3], t)
+        else if (open.has(m[3])) { const from = open.get(m[3]); open.delete(m[3]); if (t - from > 150) out.push({ from, to: t }) }
+      }
+      for (const from of open.values()) out.push({ from, to: null })
+      return out.sort((a, b) => a.from - b.from)
+    },
+    stop () { try { process.kill(-proc.pid, 'SIGKILL') } catch {} }
+  }
+}
 const count = (text, words) => words.filter(w => new RegExp(`\\b${w}`).test(text))
 
 const env = new Env({ display: DISPLAY, cdpPort: CDP_PORT, isolateData: false, screen: '1500x950x24' })
@@ -152,6 +188,19 @@ async function untilMarked (term, word, timeoutMs) {
   return { ok: false, ms: -1, text: now }
 }
 const k = async (key, wait = 600) => { env.key(key); await sleep(wait) }
+// A key, pressed: when the tool that sends it was started, and when it returned. The key
+// went down somewhere between the two - and the app can now answer a key before the
+// tool has returned - so a time after a key is a range: at least (counted from the
+// return) and at most (counted from the start).
+function pressed (key) {
+  const before = Date.now()
+  env.x('keydown', key)
+  const after = Date.now()
+  env.x('keyup', key)
+  return { before, after }
+}
+const since = (press, t) => ({ least: Math.max(0, t - press.after), most: t - press.before })
+const range = r => r.most < 0 ? 'never' : `${r.least}-${r.most} ms`
 
 function computer (n) {
   const xdg = path.join(base, `computer-${n}`, 'xdg')
@@ -195,6 +244,13 @@ async function quit ({ shell, term }) {
 function startSite () {
   const server = http.createServer((req, res) => {
     const name = req.url.replace(/^\//, '').split('?')[0]
+    if (name === 'long') {
+      // Three thousand paragraphs: does a long article take longer to start speaking?
+      const paragraphs = Array.from({ length: 3000 }, (_, i) => `<p>Paragraph ${i + 1} of the long report says that the river rose again on day ${i + 1} and that nothing else of note happened in the town.</p>`)
+      res.setHeader('content-type', 'text/html; charset=utf-8')
+      res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>A Very Long Report About The River</title></head><body><main><article><h1>A Very Long Report About The River</h1>${paragraphs.join('\n')}</article></main></body></html>`)
+      return
+    }
     const file = path.join(FIX, name + '.html')
     if (!/^[a-z-]+$/.test(name) || !fs.existsSync(file)) { res.statusCode = 404; res.end('no'); return }
     res.setHeader('content-type', 'text/html; charset=utf-8')
@@ -206,17 +262,25 @@ function startSite () {
   })))
 }
 // Keystrokes can be lost while the machine is busy, so opening a URL is retried.
-async function openInReader (term, url) {
+// settle false: come back the moment the article is on screen, without the usual pauses
+// (for pressing a key before the app has had time to do anything else).
+async function openInReader (term, url, waitFor = 'The market opens early', settle = true) {
   let r = { ok: false, txt: '' }
   for (let attempt = 0; attempt < 3 && !r.ok; attempt++) {
     if (attempt) { await k('Escape', 600) }
     await k('o', 900)
     env.type('http:/'); await sleep(200); env.type(url.slice('http:/'.length)); await sleep(500)
-    await k('Return', 3500)
-    await k('r', 1200) // the reader view, whichever view the page opened in
-    r = await pollTermText(term, 'The market opens early', 25000)
+    if (settle) {
+      await k('Return', 3500)
+      await k('r', 1200) // the reader view, whichever view the page opened in
+      r = await pollTermText(term, waitFor, 25000)
+    } else {
+      env.key('Return')
+      r = await pollTermText(term, waitFor, 3000)
+      if (!r.ok) { env.key('r'); r = await pollTermText(term, waitFor, 20000) }
+    }
   }
-  await sleep(800)
+  if (settle) await sleep(800)
   return r
 }
 
@@ -505,7 +569,156 @@ async function stageDocument () {
   await quit(app)
 }
 
-const run = { read: stageRead, none: stageNone, mac: stageMac, document: stageDocument }
+async function stageSpeed () {
+  console.log('\n— speed: from the key to the voice, between paragraphs, after a skip —')
+  const site = await startSite()
+  const streams = watchStreams()
+  await sleep(600)
+  const PACE = [...fs.readFileSync(path.join(FIX, 'pace.html'), 'utf8').matchAll(/<p>([^<]+)<\/p>/g)].map(m => m[1])
+
+  // 0. For comparison: the pause the voice itself leaves between two sentences, when one
+  //    run of the speech program is given the same five paragraphs.
+  const recOwn = record('own-pause')
+  await sleep(500)
+  spawnSync('espeak-ng', ['--stdin', '-s', '190'], { input: PACE.join('\n\n'), env: sndEnv })
+  await sleep(500)
+  const own = silencesIn(await recOwn.stop(), 150).map(q => q.ms)
+
+  const app = await boot(6)
+  const opened = await openInReader(app.term, site.url('pace'), 'The old clock in the station')
+  check('V0 the five-paragraph article is open in the reader and nothing is speaking', opened.ok && playing() === 0 && PACE.length === 5, (await flat(app.term)).slice(0, 100))
+
+  // 1. Shift+F at the top: the headline and the five paragraphs, to the end.
+  const rec = record('pace')
+  await sleep(800)
+  const down = pressed('F')
+  const finished = await pollTermText(app.term, 'Finished reading aloud', 90000)
+  await sleep(800)
+  const paceFile = await rec.stop()
+  shot('speed-finished')
+  const run = streams.speech().filter(s => s.from >= down.before)
+  const first = run.length ? since(down, run[0].from) : { least: -1, most: -1 }
+  const between = run.slice(1).map((s, i) => s.from - run[i].to)
+  const quiet = silencesIn(paceFile, 150).map(q => q.ms)
+  check('V1 Shift+F: the voice starts within a quarter of a second of the key going down',
+    finished.ok && run.length === 6 && first.most >= 0 && first.most < 250, `${range(first)} from the key going down to the sound stream opening · ${run.length} passages spoken (headline + 5)`)
+  check('V2 between paragraphs the next one\'s sound starts within 25 ms of the last one ending (the speech program for it is already started and waiting)',
+    between.length === 5 && between.every(g => g >= 0 && g < 25), `no sound stream for ${between.join(', ')} ms between passages (median ${median(between)} ms)`)
+  check('V3 what is heard between paragraphs is the voice\'s own pause, not a longer one',
+    quiet.length === 5 && own.length === 4 && median(quiet) - median(own) < 60,
+    `silence in the recording between passages: ${quiet.join(', ')} ms (median ${median(quiet)}) · the voice's own pause between the same sentences in one run: ${own.join(', ')} ms (median ${median(own)})`)
+
+  // 2. Skips. The marker is on the last paragraph: Shift+F starts there, then k k j j.
+  pressed('F')
+  await sleep(1800)
+  const presses = []
+  for (const key of ['k', 'k', 'j', 'j']) { presses.push({ key, at: pressed(key) }); await sleep(1800) }
+  const rateAt = pressed('greater')
+  await sleep(1800)
+  shot('speed-after-skips')
+  env.key('F')
+  const fell = await waitPlaying(false, 4000)
+  await sleep(900)
+  let left = ''
+  try { left = execFileSync('pgrep', ['-x', 'espeak-ng']).toString().trim() } catch { left = '' }
+  const all = streams.speech()
+  // After a key: how long until the next sound stream opened, and how long nothing
+  // was playing (from the stream the key cut off closing to the next one opening).
+  const after = press => {
+    const next = all.find(s => s.from > press.before)
+    const cut = all.filter(s => s.from < press.before && s.to !== null && s.to >= press.before - 10).pop()
+    return next ? { ...since(press, next.from), quiet: cut ? next.from - cut.to : -1 } : { least: -1, most: -1, quiet: -1 }
+  }
+  const skips = presses.map(p => ({ name: p.key, ...after(p.at) }))
+  const rate = after(rateAt)
+  check('V4 j and k: the paragraph skipped to is heard within 45 ms of the key, with under 25 ms of silence',
+    skips.every(sk => sk.most >= 0 && sk.most < 45 && sk.quiet >= 0 && sk.quiet < 25), skips.map(sk => `${sk.name}: ${range(sk)} after the key, ${sk.quiet} ms silent`).join(' · '))
+  check('V5 a change of rate is heard within a quarter of a second (the paragraph starts again with a newly started speech program)',
+    rate.most >= 0 && rate.most < 250, `${range(rate)} after the key, ${rate.quiet} ms silent`)
+  check('V6 after Shift+F stops it nothing is playing and no speech program is left running (the one kept waiting has gone too)',
+    fell >= 0 && fell < 1000 && left === '', `quiet after ${fell} ms · speech programs left: ${left || 'none'}`)
+
+  await quit(app)
+
+  // 3. A long article starts as fast as a short one.
+  const big = await boot(8)
+  const long = await openInReader(big.term, site.url('long'), 'Paragraph 1 of the long report')
+  await sleep(1500)
+  const longDown = pressed('F')
+  await sleep(2500)
+  const longText = await flat(big.term)
+  shot('speed-long-article')
+  env.key('F')
+  await waitPlaying(false, 4000)
+  await sleep(600)
+  const longRun = streams.speech().find(s => s.from > longDown.before)
+  const longFirst = longRun ? since(longDown, longRun.from) : { least: -1, most: -1 }
+  check('V7 an article of three thousand paragraphs starts as fast as one of five',
+    long.ok && longFirst.most >= 0 && longFirst.most < 250 && /Reading aloud/.test(longText), `${range(longFirst)} from the key to the sound (five paragraphs: ${range(first)})`)
+  await quit(big)
+
+  // 4. The Mac path, with a voice list that takes three seconds to come back and has
+  //    one better voice in it. Shift+F is pressed before the list has ever come back,
+  //    then again once it has; then a better voice is "installed" while the app is open.
+  const log = path.join(base, 'say-speed.log')
+  const voices = path.join(base, 'voices.txt')
+  fs.writeFileSync(log, '')
+  fs.writeFileSync(voices, 'Samantha            en_US    # Hello! My name is Samantha.\nZoe (Enhanced)      en_US    # Hello! My name is Zoe.\n')
+  const mac = await boot(7, { WIRECOPY_SPEECH_SAY: path.join(FIX, 'say-stand-in.sh'), SAY_STAND_IN_LOG: log, SAY_STAND_IN_LIST_DELAY: '3', SAY_STAND_IN_VOICES: voices })
+  const spoken = () => fs.readFileSync(log, 'utf8').split('\n').filter(l => l && l !== '-v ?')
+  await openInReader(mac.term, site.url('pace'), 'The old clock in the station', false)
+  const earlyDown = pressed('F')
+  const earlyText = (await pollTermText(mac.term, 'Reading aloud —', 6000)).txt.replace(/\s+/g, ' ')
+  const tookOver = await pollTermText(mac.term, 'Now reading with Zoe (Enhanced)', 25000)
+  await sleep(1000)
+  shot('speed-mac-list-not-back-yet')
+  env.key('F')
+  await waitPlaying(false, 4000)
+  await sleep(900)
+  const earlyRun = streams.speech().find(s => s.from > earlyDown.before)
+  const earlyFirst = earlyRun ? since(earlyDown, earlyRun.from) : { least: -1, most: -1 }
+  const early = spoken()
+  check('V8 Shift+F before the voice list has ever come back (it takes 3 s): the system voice starts within three quarters of a second, and the best voice takes over at the next paragraph, saying so',
+    earlyFirst.most >= 0 && earlyFirst.most < 750 && /Reading aloud — the system voice/.test(earlyText) && tookOver.ok && early[0] === '-r 190' && early[early.length - 1] === '-r 190 -v Zoe (Enhanced)',
+    `${range(earlyFirst)} from the key to the sound · say was run with: ${early.join(' | ')}`)
+
+  const markKnown = spoken().length
+  const macDown = pressed('F')
+  await sleep(2200)
+  const macText = await flat(mac.term)
+  shot('speed-mac-slow-list')
+  env.key('F')
+  await waitPlaying(false, 4000)
+  await sleep(900)
+  const macRun = streams.speech().find(s => s.from > macDown.before)
+  const macFirst = macRun ? since(macDown, macRun.from) : { least: -1, most: -1 }
+  const known = spoken().slice(markKnown)
+  check('V9 once the list is known it is not waited for again: the best voice in it is speaking within a quarter of a second of the key, though the list still takes 3 s',
+    macFirst.most >= 0 && macFirst.most < 250 && /Reading aloud — Zoe \(Enhanced\)/.test(macText) && known.length >= 1 && known.every(a => a === '-r 190 -v Zoe (Enhanced)'),
+    `${range(macFirst)} from the key to the sound · say was run with: ${[...new Set(known)].join(' | ')}`)
+
+  fs.appendFileSync(voices, 'Ava (Premium)       en_US    # Hello! My name is Ava.\n')
+  const mark = spoken().length
+  const againDown = pressed('F')
+  const switched = await pollTermText(mac.term, 'Now reading with Ava (Premium)', 25000)
+  await sleep(1200)
+  shot('speed-mac-better-voice')
+  const onSecond = (await marked(mac.term))
+  env.key('F')
+  await waitPlaying(false, 4000)
+  await sleep(600)
+  const againRun = streams.speech().find(s => s.from > againDown.before)
+  const againFirst = againRun ? since(againDown, againRun.from) : { least: -1, most: -1 }
+  const ran = spoken().slice(mark)
+  check('V10 a better voice installed while the app is open: the reading starts at once with the voice it knew, and changes to the better one at the next paragraph, saying so',
+    againFirst.most >= 0 && againFirst.most < 250 && switched.ok && ran[0] === '-r 190 -v Zoe (Enhanced)' && ran[ran.length - 1] === '-r 190 -v Ava (Premium)',
+    `${range(againFirst)} from the key to the sound · say was run with: ${ran.join(' | ')} · marked when it changed: "${onSecond.slice(0, 40)}"`)
+  await quit(mac)
+  streams.stop()
+  await site.close()
+}
+
+const run = { read: stageRead, none: stageNone, mac: stageMac, document: stageDocument, speed: stageSpeed }
 try {
   for (const s of stages) await run[s]()
 } catch (err) {

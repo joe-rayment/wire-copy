@@ -145,13 +145,20 @@ A quick voice for what you are reading now. It is not the podcast: nothing is ge
 
 **The voice.** Wire Copy uses the computer's own speech program: `say` on a Mac, `espeak-ng` on Linux. On a Mac it picks the best voice installed for your language — a Premium one, then an Enhanced one — and otherwise uses the Mac's system voice. Settings (`c` on the launcher) has a **Read-aloud voice** row: Enter steps through *best installed*, *system voice*, and each installed voice. Choose *system voice* to hear a Siri voice: `say` only uses one when it is the Mac's system voice. Better voices are a free download in macOS: System Settings › Accessibility › Spoken Content (Read & Speak on newer versions) › System voice › Manage Voices. If a voice cannot be used, Wire Copy says so and carries on with the system voice.
 
+**Speed.** The first word does not wait for anything it can do without, and neither does the next paragraph:
+
+- While it reads, one more run of the speech program is kept started and waiting for its words, so the next paragraph, and `j` / `k`, go to a program that has already started. Nothing is kept waiting when nothing is being read: stopping ends it too.
+- The list of installed voices (`say -v ?`) is asked for in the background when the reader first shows an article, and again behind the voice each time reading starts. `Shift+F` uses the list as remembered. When a better voice has been installed since, the next paragraph is read with it, and a line says so. Pressed before the list has ever come back, `Shift+F` waits 0.4 s at most, then starts in the system voice and changes to the best one at the next paragraph.
+- A voice chosen by name in Settings, or the system voice, needs no list at all.
+- Measured on Linux with `espeak-ng`: 60 to 80 ms from `Shift+F` going down to sound; about 10 ms between one paragraph's sound ending and the next one's beginning; under 30 ms from `j` or `k` to the paragraph skipped to, with 2 or 3 ms of silence. A change of rate still starts a new speech program: 60 to 85 ms.
+
 **Limits**
 
-- `say` itself has never been run: there is no Mac where this is built. What Wire Copy asks of `say`, and what it does when a voice fails or says nothing, is checked against a stand-in script; how the real voices sound, and how quickly they start, is not.
+- `say` itself has never been run: there is no Mac where this is built. What Wire Copy asks of `say`, and what it does when a voice fails or says nothing, is checked against a stand-in script; how the real voices sound, how quickly they start, and how much of that the waiting program saves, is not.
 - A paragraph is the unit: starting again, skipping, or changing the rate begins a paragraph from its first word.
 - Windows has no speech program wired up: the key answers with one line.
 
-Checked by `shell/gates/probe-speak.mjs` (`--read`, `--none`, `--mac`, `--document`; add `--offline` to pull the network cable): it drives the real app with a real speech program, records what comes out of a sound server, and turns the recording back into words to compare with the paragraph the marker is on (`bash scripts/sandbox-x-env.sh --audio` installs what it needs).
+Checked by `shell/gates/probe-speak.mjs` (`--read`, `--none`, `--mac`, `--document`, `--speed`; add `--offline` to pull the network cable): it drives the real app with a real speech program, records what comes out of a sound server, and turns the recording back into words to compare with the paragraph the marker is on (`bash scripts/sandbox-x-env.sh --audio` installs what it needs).
 
 ## Audio / Podcast Mode
 

@@ -578,6 +578,7 @@ public partial class BrowserOrchestrator : IBrowserService
 
                 // workspace-76pwr: the voice reading aloud belongs to the article it started
                 // on; and when it has moved to another paragraph, the marker goes with it.
+                AskForVoicesAhead();
                 if (StopReadAloudIfElsewhere())
                 {
                     await RenderCurrentPageAsync(options, cancellationToken).ConfigureAwait(false);

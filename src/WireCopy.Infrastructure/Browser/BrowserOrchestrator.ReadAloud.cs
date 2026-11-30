@@ -2,8 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the repository root.
 // </copyright>
 
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -33,9 +31,14 @@ public partial class BrowserOrchestrator
     internal const string ReadAloudRateKey = "ReadAloudRate";
 
     private const int ReadAloudRateStep = 20;
+
+    // How long Shift+F waits for a voice list that has never come back. Past this the
+    // system voice starts, and the best voice takes over at the next paragraph.
+    private static readonly TimeSpan FirstVoiceListPatience = TimeSpan.FromMilliseconds(400);
     private LiveSpeech? _readAloud;
     private Page? _readAloudPage;
     private bool _readAloudSaysTitle;
+    private bool _readAloudVoicesAsked;
     private int _readAloudSeen;
 
     /// <summary>The locale voices are chosen for: the computer's, or US English when it has none.</summary>
@@ -46,55 +49,24 @@ public partial class BrowserOrchestrator
         return string.IsNullOrEmpty(name) ? "en_US" : name.Replace('-', '_');
     }
 
-    /// <summary>Asks a speech program that has voices which ones are installed.</summary>
-    /// <param name="program">The speech program.</param>
-    /// <param name="cancellationToken">Cancellation.</param>
-    /// <returns>The voices; none when the program has none to list or did not answer in time.</returns>
-    internal static async Task<IReadOnlyList<SayVoices.Voice>> InstalledVoicesAsync(SpeechProgram program, CancellationToken cancellationToken)
+    /// <summary>
+    /// The voice was chosen from a list remembered from earlier, or with no list at all.
+    /// The program is asked while the voice is already speaking, and when the best voice
+    /// turns out to be another one (a voice installed or removed since, or the list
+    /// arriving at last) the next paragraph is read with it.
+    /// </summary>
+    private static void FindBetterVoiceBehind(SpeechProgram program, LiveSpeech speech, string? used, TimeSpan after)
     {
-        if (!program.HasVoices)
+        _ = Task.Run(async () =>
         {
-            return [];
-        }
-
-        var start = new ProcessStartInfo(program.Path)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var argument in SpeechProgram.ListVoicesArguments())
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        try
-        {
-            using var process = Process.Start(start);
-            if (process is null)
+            await Task.Delay(after).ConfigureAwait(false);
+            var voices = await InstalledVoices.AskAsync(program).ConfigureAwait(false);
+            var best = SayVoices.Best(voices, ReadAloudLocale())?.Name;
+            if (!string.Equals(best, used, StringComparison.Ordinal))
             {
-                return [];
+                speech.UseVoice(best, $"Now reading with {best ?? "the system voice"}");
             }
-
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            limit.CancelAfter(TimeSpan.FromSeconds(4));
-            try
-            {
-                var listing = await process.StandardOutput.ReadToEndAsync(limit.Token).ConfigureAwait(false);
-                await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
-                return SayVoices.Parse(listing);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                process.Kill(entireProcessTree: true);
-                return [];
-            }
-        }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
-        {
-            return [];
-        }
+        });
     }
 
     private async Task ToggleReadAloudAsync(RenderOptions options, CancellationToken cancellationToken)
@@ -139,16 +111,18 @@ public partial class BrowserOrchestrator
 
         // From where the reader is: the paragraph under the marker, or the headline first
         // when the reader has not left the top.
+        // The paragraphs go in as they are shown: each is made sayable when its turn
+        // comes, so a long article starts as soon as a short one.
         var cursor = _navigationService.ReaderCursorLine;
-        var title = SpokenText.For(page.Metadata.Title);
-        var saysTitle = cursor < spans[0].StartLine && title.Length > 0;
+        var title = page.Metadata.Title;
+        var saysTitle = cursor < spans[0].StartLine && SpokenText.For(title).Length > 0;
         var passages = new List<string>(texts.Count + 1);
         if (saysTitle)
         {
             passages.Add(title);
         }
 
-        passages.AddRange(texts.Select(SpokenText.For));
+        passages.AddRange(texts);
         var from = 0;
         if (!saysTitle)
         {
@@ -161,13 +135,18 @@ public partial class BrowserOrchestrator
             from = under;
         }
 
-        var (voice, rate) = await ReadAloudChoiceAsync(program, cancellationToken).ConfigureAwait(false);
+        var (voice, rate, lookAgainAfter) = await ReadAloudChoiceAsync(program).ConfigureAwait(false);
         _navigationService.StopSpeedRead();
         _readAloud = new LiveSpeech(program, passages, voice, rate, _logger);
         _readAloudSeen = _readAloud.Version;
         _readAloudPage = page;
         _readAloudSaysTitle = saysTitle;
         _readAloud.SpeakFrom(from);
+        if (lookAgainAfter is { } after)
+        {
+            FindBetterVoiceBehind(program, _readAloud, voice, after);
+        }
+
         _navigationService.SetReadingAloud(true, rate);
         PlaceReadAloudMarker(options);
 
@@ -366,7 +345,30 @@ public partial class BrowserOrchestrator
         }
     }
 
-    private async Task<(string? Voice, int Rate)> ReadAloudChoiceAsync(SpeechProgram program, CancellationToken cancellationToken)
+    /// <summary>
+    /// The first time the reader shows an article, the speech program is asked which
+    /// voices are installed - in the background, so that the answer is there before
+    /// Shift+F is pressed and the first word does not wait for it.
+    /// </summary>
+    private void AskForVoicesAhead()
+    {
+        if (_readAloudVoicesAsked || _navigationService.CurrentContext.ViewMode != ViewMode.Readable)
+        {
+            return;
+        }
+
+        _readAloudVoicesAsked = true;
+        if (SpeechProgram.Find() is { HasVoices: true } program)
+        {
+            _ = InstalledVoices.AskAsync(program);
+        }
+    }
+
+    /// <summary>
+    /// The voice and rate to read with - and, when the voice was chosen without a fresh
+    /// list of voices, how long after the first word to look for a better one.
+    /// </summary>
+    private async Task<(string? Voice, int Rate, TimeSpan? LookAgainAfter)> ReadAloudChoiceAsync(SpeechProgram program)
     {
         using var scope = _scopeFactory.CreateScope();
         var settings = scope.ServiceProvider.GetService<IUserSettingsStore>();
@@ -375,11 +377,36 @@ public partial class BrowserOrchestrator
             : SpeechProgram.DefaultRate;
         if (!program.HasVoices)
         {
-            return (null, rate);
+            return (null, rate, null);
         }
 
-        var voices = await InstalledVoicesAsync(program, cancellationToken).ConfigureAwait(false);
-        return (SayVoices.Resolve(settings?.Get(ReadAloudVoiceKey), voices, ReadAloudLocale()), rate);
+        // A voice chosen by name, or the system voice: the program is told as much and
+        // the list of voices is not needed.
+        var setting = settings?.Get(ReadAloudVoiceKey);
+        if (!string.IsNullOrWhiteSpace(setting))
+        {
+            return (SayVoices.Resolve(setting, [], ReadAloudLocale()), rate, null);
+        }
+
+        // The best voice installed, from the list as remembered. The program is asked
+        // again a second after the first word: not at the same moment, when the two
+        // would compete to start.
+        var known = InstalledVoices.Known;
+        if (known is not null)
+        {
+            return (SayVoices.Best(known, ReadAloudLocale())?.Name, rate, TimeSpan.FromSeconds(1));
+        }
+
+        // Never listed yet (the first article of this run, opened a moment ago): the
+        // answer is on its way and is given a moment. Past that the system voice starts,
+        // and the best voice takes over at the next paragraph.
+        var asking = InstalledVoices.AskAsync(program);
+        if (await Task.WhenAny(asking, Task.Delay(FirstVoiceListPatience)).ConfigureAwait(false) == asking)
+        {
+            return (SayVoices.Best(await asking.ConfigureAwait(false), ReadAloudLocale())?.Name, rate, null);
+        }
+
+        return (null, rate, TimeSpan.Zero);
     }
 
     private void StoreReadAloudRate(int rate)
