@@ -5,6 +5,7 @@ using WireCopy.Application.DTOs.Browser;
 using WireCopy.Application.DTOs.Scheduling;
 using WireCopy.Domain.Entities.Scheduling;
 using WireCopy.Domain.Enums.Scheduling;
+using WireCopy.Infrastructure.Podcast;
 using WireCopy.Infrastructure.Scheduling;
 
 namespace WireCopy.Infrastructure.Browser.CommandHandlers;
@@ -30,12 +31,21 @@ internal static class RoutineRunPage
             selected = Math.Max(0, stages.FindLastIndex(s => s.State == RoutineRunStageState.Done));
         }
 
+        // workspace-hkwv4: the publish tile waits, dimmed, for the whole run. When the run already
+        // knows its episode will not be published, the page says so in a line of its own.
+        const string savedHere = ": saved here";
+        var wontPublish = stages.Find(s => s.Key == "publish" && s.State == RoutineRunStageState.Waiting
+            && s.Hint is { } hint && hint.EndsWith(savedHere, StringComparison.Ordinal));
+
         return new TileScreen
         {
             Screen = "run",
             Numbered = false,
             Eyebrow = $"Routines › {recipe.Name} › Run",
             Title = progress.CancelRequested ? "Stopping…" : "Running…",
+            HintRow = wontPublish is null
+                ? null
+                : $"This episode will NOT be published ({wontPublish.Hint![..^savedHere.Length]}). It will be saved on this computer.",
             Tagline = $"Started {started.ToString("HH:mm", CultureInfo.InvariantCulture)} · {elapsed} so far",
             CountLabel = progress.StoriesTotal > 0 ? $"{progress.StoriesDone} of {progress.StoriesTotal} stories" : string.Empty,
             Cells = cells,
@@ -96,7 +106,10 @@ internal static class RoutineRunPage
         }
         else if (success)
         {
-            thisRun = new TileCell { Legend = "This run", Top = again, Bottom = showFile };
+            // workspace-hkwv4: saved, and it reached no podcast feed. The fix takes the place of
+            // "run again" (still on r): running again before the feed is set changes nothing.
+            var publishing = new Tile { Id = "publishing", Title = "SET UP PUBLISHING", Hint = "the fix · Enter opens audio-engine’s podcast feed settings" };
+            thisRun = new TileCell { Legend = "This run", Top = publishing, Bottom = showFile };
         }
         else if (missed)
         {
@@ -131,6 +144,10 @@ internal static class RoutineRunPage
         if (success)
         {
             tagline = $"{run.ItemCount} stories · took {Duration(run)}";
+            if (!hasFeed)
+            {
+                tagline += $" · not published: {PublishingText.WhyFrom(run.ErrorMessage)}";
+            }
         }
         else if (run.ErrorClass is "NarrationNotReady" or "GenerationFailed" && RoutineRunDiagnosis.IsKnownShort(diagnosis.Short))
         {
@@ -223,8 +240,8 @@ internal static class RoutineRunPage
         var feed = !string.IsNullOrWhiteSpace(run.TargetFeedUrl);
         return run.Status switch
         {
-            ScheduledRunStatus.Completed => feed ? "Published" : "Saved on this computer",
-            ScheduledRunStatus.PartialSuccess => "Published, with gaps",
+            ScheduledRunStatus.Completed => feed ? "Published" : "Saved, not published",
+            ScheduledRunStatus.PartialSuccess => feed ? "Published, with gaps" : "Saved with gaps, not published",
             ScheduledRunStatus.Failed => run.ErrorClass switch
             {
                 "NarrationNotReady" or "GenerationFailed" => "Couldn’t narrate",
@@ -242,8 +259,7 @@ internal static class RoutineRunPage
         var feed = !string.IsNullOrWhiteSpace(run.TargetFeedUrl);
         return run.Status switch
         {
-            ScheduledRunStatus.Completed => feed ? "published" : "saved",
-            ScheduledRunStatus.PartialSuccess => "published",
+            ScheduledRunStatus.Completed or ScheduledRunStatus.PartialSuccess => feed ? "published" : "saved",
             ScheduledRunStatus.Interrupted => "stopped",
             ScheduledRunStatus.Skipped => run.ErrorClass == "MissedPastGrace" ? "missed" : "skipped",
             _ => "failed",
@@ -267,8 +283,9 @@ internal static class RoutineRunPage
         }
         else if (run.Status is ScheduledRunStatus.Completed or ScheduledRunStatus.PartialSuccess)
         {
-            var glyph = run.Status == ScheduledRunStatus.Completed ? "✓" : "⚠";
-            hint = $"{glyph} {VerbFor(run)} · {run.ItemCount} stories · {Duration(run)}";
+            var unpublished = RoutineText.IsUnpublished(run);
+            var glyph = run.Status == ScheduledRunStatus.Completed && !unpublished ? "✓" : "⚠";
+            hint = $"{glyph} {VerbFor(run)}{(unpublished ? ", not published" : string.Empty)} · {run.ItemCount} stories · {Duration(run)}";
         }
         else
         {

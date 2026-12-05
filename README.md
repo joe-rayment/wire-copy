@@ -166,9 +166,19 @@ Generate narrated M4B files from your saved articles. Narration and podcast publ
 
 1. **Start audio-engine** — in its checkout run `./run` (serves http://127.0.0.1:8080, no API key needed). Wire Copy also looks for a checkout itself (`~/audio-engine`, `AUDIO_ENGINE_HOME`, or a search of your home folder) and starts it when needed.
 2. **Pick the narration engine and voice** in audio-engine's **Settings** (Chatterbox, local and free, is the default; OpenAI is the cloud option). Wire Copy has no narration engine, voice or sample settings.
-3. **(Optional) publish as a podcast:** create a feed in audio-engine's **Feeds** tab, pick it as the **Default feed**, and use **Test publishing** to check the bucket setup (see audio-engine's "Private podcast feeds"). Subscribe in your podcast app with the feed's link.
+3. **Publish as a podcast:** in audio-engine's **Settings**, under **Podcast feeds**, set the storage bucket and its key (see audio-engine's "Private podcast feeds"), create a feed in its **Feeds** tab, pick it as the **Default feed**, and use **Test publishing** to check the bucket. Subscribe in your podcast app with the feed's link. Wire Copy keeps none of this: in its Settings the **Podcast feed** row shows where episodes go, and Enter on it opens that page of audio-engine.
 
-Every podcast is sent with the default feed. If audio-engine has one, the episode is published and Wire Copy shows **Published** with the subscribe link; if not, it is saved on this computer only ("Saved on this computer. Not published: no default feed is set in audio-engine.").
+Every podcast is sent to audio-engine's default feed. When audio-engine would publish it, Wire Copy shows **Published** with the subscribe link. When it would not, the episode is saved on this computer only and Wire Copy says so as a warning, with the cause, everywhere the episode or its routine is shown:
+
+| Where | What it says | What Enter (or the key shown) does |
+|-------|--------------|-------------------------------------|
+| Settings, **Podcast feed** | `NOT PUBLISHED: audio-engine has no storage bucket set` | opens audio-engine's podcast feed settings |
+| A routine's page, **PODCAST** | `NOT published: …` (or `published to <feed>`) | opens the same page; `n` renames the podcast |
+| A routine's card on Routines, and the launcher badge | `⚠ not published: … · Enter to fix` | opens the run |
+| The run's page | **Saved, not published**, with the cause | **SET UP PUBLISHING** opens the same page |
+| The result of `p` on a reading list | `⚠ Podcast saved on this computer, NOT published` | `f` opens the same page |
+
+The cause is audio-engine's own answer: no storage bucket set, a bucket it can't use (with its reason), no feed yet, or no default feed chosen. A run also says it at its start, in the log and on its publish tile, so it is known before the narration and not hours after. Checked by `shell/gates/probe-publish.mjs` against the real audio-engine and a local stand-in for the bucket.
 
 Press `p` on a reading list. While generating:
 

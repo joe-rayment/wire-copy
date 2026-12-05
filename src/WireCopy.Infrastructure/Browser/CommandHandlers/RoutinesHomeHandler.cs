@@ -12,6 +12,7 @@ using WireCopy.Domain.ValueObjects.Scheduling;
 using WireCopy.Infrastructure.Browser.Themes;
 using WireCopy.Infrastructure.Browser.UI.Components;
 using WireCopy.Infrastructure.Browser.UI.Renderers;
+using WireCopy.Infrastructure.Podcast;
 using WireCopy.Infrastructure.Scheduling;
 
 namespace WireCopy.Infrastructure.Browser.CommandHandlers;
@@ -42,7 +43,7 @@ internal static class RoutinesHomeHandler
 
             while (!ct.IsCancellationRequested)
             {
-                var (alerts, badge) = await LoadAttentionAsync(ctx, recipes).ConfigureAwait(false);
+                var (alerts, badge, seenNotPublished) = await LoadAttentionAsync(ctx, recipes).ConfigureAwait(false);
                 var now = DateTimeOffset.Now;
                 var running = tracker.Active.ToDictionary(x => x.RecipeId);
                 var screen = RoutinesHomePage.Build(recipes, running, alerts, badge, now, sel);
@@ -207,7 +208,8 @@ internal static class RoutinesHomeHandler
                         await store.SaveAsync(current).ConfigureAwait(false);
                         recipes = (await store.GetAllAsync().ConfigureAwait(false)).ToList();
                         break;
-                    case CommandType.ActivateLink when current != null && (alerts.ContainsKey(current.Id) || running.ContainsKey(current.Id)):
+                    case CommandType.ActivateLink when current != null
+                        && ((alerts.ContainsKey(current.Id) && !seenNotPublished.Contains(current.Id)) || running.ContainsKey(current.Id)):
                         await RoutineRunDetailsHandler.OpenAsync(ctx, options, current.Id, ct).ConfigureAwait(false);
                         recipes = (await store.GetAllAsync().ConfigureAwait(false)).ToList();
                         break;
@@ -235,17 +237,21 @@ internal static class RoutinesHomeHandler
     /// <summary>
     /// Re-read on every frame (cheap, local store) so it follows creates, deletes, finished runs
     /// and acknowledgements: per-card alert lines from each routine's newest run, and the header
-    /// badge in Routines-home wording.
+    /// badge in Routines-home wording. A run that was saved and not published keeps its line on
+    /// the card until a later run is published, but once its page has been seen Enter opens the
+    /// routine again (workspace-hkwv4): while no feed is set that is every run, and the routine
+    /// must stay reachable. Those routines are returned as <c>SeenNotPublished</c>.
     /// </summary>
-    private static async Task<(Dictionary<Guid, string> Alerts, string? Badge)> LoadAttentionAsync(
+    private static async Task<(Dictionary<Guid, string> Alerts, string? Badge, HashSet<Guid> SeenNotPublished)> LoadAttentionAsync(
         CommandContext ctx, IReadOnlyList<ScheduleRecipe> recipes)
     {
         var alerts = new Dictionary<Guid, string>();
+        var seenNotPublished = new HashSet<Guid>();
         using var scope = ctx.ScopeFactory.CreateScope();
         var repo = scope.ServiceProvider.GetService<IScheduledRunRepository>();
         if (repo is null)
         {
-            return (alerts, null);
+            return (alerts, null, seenNotPublished);
         }
 
         foreach (var recipeId in recipes.Select(r => r.Id))
@@ -253,13 +259,25 @@ internal static class RoutinesHomeHandler
             var newest = (await repo.GetRecentForRecipeAsync(recipeId, 1).ConfigureAwait(false)).FirstOrDefault();
             if (newest is not null && ScheduledRunBadge.NeedsAttention(newest))
             {
-                alerts[recipeId] = RoutineText.CardAlert(
-                    RoutineRunDiagnosis.Diagnose(newest).Short, newest.Status == ScheduledRunStatus.PartialSuccess);
+                // Not reaching the feed outranks a section that had a problem: nothing was delivered.
+                if (RoutineText.IsUnpublished(newest))
+                {
+                    var seen = newest.AcknowledgedAtUtc is not null;
+                    alerts[recipeId] = RoutineText.CardNotPublished(PublishingText.WhyFrom(newest.ErrorMessage), seen);
+                    if (seen)
+                    {
+                        seenNotPublished.Add(recipeId);
+                    }
+                }
+                else
+                {
+                    alerts[recipeId] = RoutineText.CardAlert(RoutineRunDiagnosis.Diagnose(newest).Short, newest.Status == ScheduledRunStatus.PartialSuccess);
+                }
             }
         }
 
         var unacked = await repo.GetUnacknowledgedFinishedRunsAsync().ConfigureAwait(false);
-        return (alerts, ScheduledRunBadge.Describe(unacked, onRoutinesHome: true));
+        return (alerts, ScheduledRunBadge.Describe(unacked, onRoutinesHome: true), seenNotPublished);
     }
 
     private static async Task<Guid?> CreateAsync(

@@ -57,6 +57,9 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
     /// <summary>What the narrate tile says while audio-engine narrates another job first (the tile shows about 34 characters).</summary>
     private const string WaitingTurnHint = "another narration first";
 
+    /// <summary>How long audio-engine is given, as a run starts, to say whether it would publish (it may test its bucket to answer).</summary>
+    private static readonly TimeSpan PublishingAnswerPatience = TimeSpan.FromSeconds(20);
+
     private readonly IUnattendedSectionLoader _loader;
     private readonly ISectionResolver _resolver;
     private readonly IPodcastOrchestrator _orchestrator;
@@ -165,12 +168,13 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
 
                 _logger.LogInformation("Narration preflight: audio-engine ready");
 
-                // workspace-wxll0.1: audio-engine publishes to ITS default feed. With none set the
-                // episode only lands on this computer — say so now, not after hours of narration.
-                if (await _narrator.GetDefaultFeedAsync(ct).ConfigureAwait(false) is null)
+                // workspace-wxll0.1, workspace-hkwv4: audio-engine publishes to ITS default feed. When it
+                // would not, the episode only lands on this computer: say so now, and say what is
+                // missing, not after hours of narration.
+                if (await WouldNotPublishAsync(ct).ConfigureAwait(false) is { } gap)
                 {
-                    _logger.LogInformation("audio-engine has no default feed: this run's episode will be saved on this computer, not published");
-                    _tracker?.SetStage(recipe.Id, "publish", RoutineRunStageState.Waiting, "no feed set: saved here");
+                    _logger.LogWarning("This run's episode will be saved on this computer and NOT published: {Why}", PublishingText.Why(gap));
+                    _tracker?.SetStage(recipe.Id, "publish", RoutineRunStageState.Waiting, PublishingText.StageHint(gap));
                 }
             }
 
@@ -716,7 +720,7 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
         // Past the quality floor every Required step resolved, so any degraded
         // (optional) step makes this a PartialSuccess; otherwise a clean Completed.
         _tracker?.SetStage(recipe.Id, "narrate", RoutineRunStageState.Done, NarratedHint(recipe.Id, 0));
-        _tracker?.SetStage(recipe.Id, "publish", RoutineRunStageState.Done, result.FeedUrl is null ? "saved on this computer" : "published");
+        _tracker?.SetStage(recipe.Id, "publish", RoutineRunStageState.Done, result.FeedUrl is null ? "saved here, not published" : "published");
         var degraded = outcomes.Any(o => o.Status != ResolutionStatus.Resolved.ToString());
         var scheduledStatus = degraded ? ScheduledRunStatus.PartialSuccess : ScheduledRunStatus.Completed;
         var runStatus = degraded ? RunStatus.PartialSuccess : RunStatus.Success;
@@ -729,6 +733,27 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
             stepOutcomesJson: outcomesJson,
             errorMessage: result.FeedUrl is null ? result.PublicationNote : null);
         await PersistAsync(recipe, run, runStatus).ConfigureAwait(false);
+    }
+
+    /// <summary>What audio-engine is missing to publish this run's episode; null when it would publish, or cannot say in time.</summary>
+    private async Task<PublishingGap?> WouldNotPublishAsync(CancellationToken ct)
+    {
+        if (_narrator is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            patience.CancelAfter(PublishingAnswerPatience);
+            var publishing = await _narrator.GetPublishingAsync(patience.Token).ConfigureAwait(false);
+            return publishing is { WillPublish: false } ? publishing.Gap : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     /// <summary>Says how long the run stood still and what it was doing, for the run's own record.</summary>

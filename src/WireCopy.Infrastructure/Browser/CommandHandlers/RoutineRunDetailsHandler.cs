@@ -244,6 +244,21 @@ internal static class RoutineRunDetailsHandler
                 status = await FixAsync(ctx, options, recipe, viewRun, diagnosis.Fix, Paint, ct).ConfigureAwait(false);
                 selId = "again";
             }
+            else if (activate && selId == "publishing" && viewRun is not null)
+            {
+                ctx.Renderer.HideLauncherPane();
+                var paintRun = viewRun;
+                var paintRecipe = recipe;
+                var paintEarlier = earlier;
+                var paintLatest = isLatest;
+                void Paint(string interim)
+                {
+                    var page = RoutineRunPage.Finished(paintRecipe, paintRun, paintEarlier, paintLatest, DateTimeOffset.Now, 0, interim);
+                    ctx.Renderer.RenderTileScreen(page with { Selected = TileGrid.IndexOfId(page, "publishing", 0) }, ctx.GetCurrentRenderOptions());
+                }
+
+                status = await PublishingSetup.OpenAsync(ctx, Paint, ct).ConfigureAwait(false) + " Then run again.";
+            }
             else if (activate && viewRun is not null && selId is not null)
             {
                 if (selId.StartsWith("run:", StringComparison.Ordinal) && Guid.TryParse(selId.AsSpan(4), out var earlierId))

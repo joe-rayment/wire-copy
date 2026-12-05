@@ -2,6 +2,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using WireCopy.Application.DTOs.Browser;
+using WireCopy.Application.DTOs.Podcast;
 using WireCopy.Application.DTOs.Scheduling;
 using WireCopy.Application.Interfaces;
 using WireCopy.Application.Interfaces.Scheduling;
@@ -22,6 +23,9 @@ namespace WireCopy.Infrastructure.Browser.CommandHandlers;
 /// </summary>
 internal static class RoutineEditorHandler
 {
+    /// <summary>How old audio-engine's answer about publishing may get before a key press asks again.</summary>
+    private static readonly TimeSpan PublishingAskAgainAfter = TimeSpan.FromSeconds(5);
+
     public static async Task OpenAsync(CommandContext ctx, RenderOptions options, Guid routineId, CancellationToken ct, string? firstHint = null, string? openingProblem = null)
     {
         var selected = 0;
@@ -31,6 +35,18 @@ internal static class RoutineEditorHandler
         var tracker = trackerScope.ServiceProvider.GetRequiredService<IRoutineRunTracker>();
         Task<NavigationCommand>? inputTask = null;
 
+        // workspace-hkwv4: where the episodes go is audio-engine's to say. It is asked behind the
+        // page (the page never waits for it) and asked again after a key once the answer is a few
+        // seconds old, so a feed set up in audio-engine shows here without leaving the page.
+        NarrationPublishing? publishing = null;
+        var asking = PublishingSetup.ProbeAsync(ctx.ScopeFactory, PublishingSetup.ScreenPatience, ct);
+        var askedAt = DateTime.UtcNow;
+        var keySinceAnswer = false;
+
+        // What Enter on the podcast tile last said (what was opened, what to do there): kept on
+        // the page until the next key, through the repaints that audio-engine's answers cause.
+        string? publishingSaid = null;
+
         while (!ct.IsCancellationRequested)
         {
             var recipe = await LoadAsync(ctx, routineId).ConfigureAwait(false);
@@ -39,15 +55,27 @@ internal static class RoutineEditorHandler
                 return;
             }
 
+            if (asking.IsCompleted)
+            {
+                publishing = await asking.ConfigureAwait(false);
+                if (keySinceAnswer && DateTime.UtcNow - askedAt > PublishingAskAgainAfter)
+                {
+                    asking = PublishingSetup.ProbeAsync(ctx.ScopeFactory, PublishingSetup.ScreenPatience, ct);
+                    askedAt = DateTime.UtcNow;
+                    keySinceAnswer = false;
+                }
+            }
+
             var lastRun = await LoadLastRunAsync(ctx, routineId).ConfigureAwait(false);
-            var screen = RoutinePage.Build(recipe, lastRun, DateTimeOffset.Now, ctx.Bookmarks?.ToList() ?? new List<Bookmark>(), 0, barError ?? (recipe.Steps.Count > 0 ? firstHint : null), tracker.Get(routineId));
+            var bookmarks = ctx.Bookmarks?.ToList() ?? new List<Bookmark>();
+            var screen = RoutinePage.Build(recipe, lastRun, DateTimeOffset.Now, bookmarks, 0, barError ?? publishingSaid ?? (recipe.Steps.Count > 0 ? firstHint : null), tracker.Get(routineId), publishing);
             barError = null;
             selected = TileGrid.IndexOfId(screen, selectedId, selected);
             screen = RoutinePage.Select(screen, selected);
             ctx.Renderer.RenderTileScreen(screen, ctx.GetCurrentRenderOptions());
 
             inputTask ??= TakeParked(ctx) ?? ctx.InputHandler.WaitForInputAsync(ct);
-            await WakeAsync(inputTask, tracker, tracker.Get(routineId) is not null, ct).ConfigureAwait(false);
+            await WakeAsync(inputTask, tracker, tracker.Get(routineId) is not null, ct, asking.IsCompleted ? null : asking).ConfigureAwait(false);
             if (!inputTask.IsCompleted)
             {
                 continue;
@@ -55,6 +83,12 @@ internal static class RoutineEditorHandler
 
             var command = await inputTask.ConfigureAwait(false);
             inputTask = null;
+            keySinceAnswer = true;
+            if (command.Type != CommandType.TerminalResized)
+            {
+                publishingSaid = null;
+            }
+
             if (command.Type != CommandType.TerminalResized)
             {
                 firstHint = null;
@@ -113,6 +147,21 @@ internal static class RoutineEditorHandler
             else if (command.RawKeyChar == 'd' && tile is not null && tile.Id.StartsWith("site:", StringComparison.Ordinal))
             {
                 await RemoveAsync(ctx, screen, recipe, tile, ct).ConfigureAwait(false);
+            }
+            else if (command.RawKeyChar == 'n' && tile is { Id: "publishing" })
+            {
+                await EditPodcastAsync(ctx, options, recipe, ct).ConfigureAwait(false);
+            }
+            else if (command.Type == CommandType.ActivateLink && tile is { Id: "publishing" })
+            {
+                var lit = screen;
+                publishingSaid = await PublishingSetup.OpenAsync(
+                    ctx,
+                    interim => ctx.Renderer.RenderTileScreen(lit with { HintRow = interim }, ctx.GetCurrentRenderOptions()),
+                    ct).ConfigureAwait(false);
+
+                // Whatever was done in audio-engine: ask again at the next key.
+                askedAt = DateTime.MinValue;
             }
             else if (command.RawKeyChar == 's' && selected != TileGrid.Bar)
             {
@@ -186,7 +235,7 @@ internal static class RoutineEditorHandler
         return parked;
     }
 
-    internal static async Task WakeAsync(Task input, IRoutineRunTracker tracker, bool running, CancellationToken ct)
+    internal static async Task WakeAsync(Task input, IRoutineRunTracker tracker, bool running, CancellationToken ct, Task? also = null)
     {
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnChanged(object? sender, EventArgs e) => changed.TrySetResult();
@@ -195,6 +244,11 @@ internal static class RoutineEditorHandler
         {
             using var tick = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var wake = new List<Task> { input, changed.Task };
+            if (also is not null)
+            {
+                wake.Add(also);
+            }
+
             if (running)
             {
                 wake.Add(Task.Delay(TimeSpan.FromSeconds(1), tick.Token));

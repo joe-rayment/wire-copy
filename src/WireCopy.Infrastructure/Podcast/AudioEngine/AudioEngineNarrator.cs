@@ -62,6 +62,13 @@ public sealed class AudioEngineNarrator : IPodcastNarrator
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    /// <summary>How audio-engine ends a publishing sentence: what follows from the cause, which Wire Copy says itself.</summary>
+    private static readonly string[] ConsequenceTails =
+    [
+        "This run would be narrated but never published.",
+        "Runs are narrated and kept here, but nothing reaches a podcast feed.",
+    ];
+
     private readonly IUserSettingsStore _store;
     private readonly AudioEngineConfiguration _config;
     private readonly IHttpClientFactory _httpClientFactory;
@@ -360,11 +367,78 @@ public sealed class AudioEngineNarrator : IPodcastNarrator
 
             var list = await response.Content.ReadFromJsonAsync<FeedListDto>(Json, ct).ConfigureAwait(false);
             var def = list?.Items?.FirstOrDefault(f => f.IsDefault);
-            return def is null ? null : new NarrationFeed(def.Name ?? string.Empty, def.Title ?? def.Name ?? string.Empty, def.SubscribeUrl);
+            return def is null ? null : ToFeed(def);
         }
         catch (Exception ex) when (!IsCallerCancel(ex, ct))
         {
             _logger.LogWarning(ex, "Could not read audio-engine's default feed");
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<NarrationPublishing?> GetPublishingAsync(CancellationToken ct = default)
+    {
+        var s = CurrentSettings();
+        if (!IsReady(s))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var session = OpenSession(s);
+
+            // audio-engine's own answer to "would a run sent to the default feed be published?".
+            // An audio-engine from before it had this check answers 404: the feeds and the bucket
+            // setting are then read one by one.
+            var report = await GetOrNullAsync<PreflightDto>(session, "v1/preflight?feed=%40default", s, ct).ConfigureAwait(false);
+            var feeds = await GetOrNullAsync<FeedListDto>(session, "v1/feeds", s, ct).ConfigureAwait(false);
+            if (!feeds.Asked)
+            {
+                return null;
+            }
+
+            var items = feeds.Value?.Items ?? [];
+            var chosen = items.Find(f => f.IsDefault);
+            var feed = chosen is null ? null : ToFeed(chosen);
+
+            if (report.Value is { } answer)
+            {
+                var stop = answer.Checks?.Find(c => c.Area == "publishing" && c.Status is "warn" or "fail");
+                if (stop is null)
+                {
+                    return new NarrationPublishing(feed, feed is null ? PublishingGap.NoDefaultFeed : PublishingGap.None);
+                }
+
+                return stop.Id switch
+                {
+                    "publish_bucket" => new NarrationPublishing(null, PublishingGap.NoBucket),
+                    "publish_storage" => new NarrationPublishing(null, PublishingGap.BucketUnusable, WithoutConsequence(stop.Message)),
+                    _ when stop.Fix == "create_feed" => new NarrationPublishing(null, PublishingGap.NoFeed),
+                    _ when stop.Fix == "choose_default_feed" && stop.Message?.StartsWith("No default feed", StringComparison.Ordinal) == true
+                        => new NarrationPublishing(null, PublishingGap.NoDefaultFeed),
+                    _ => new NarrationPublishing(null, PublishingGap.NoDefaultFeed, WithoutConsequence(stop.Message)),
+                };
+            }
+
+            if (feed is not null)
+            {
+                return new NarrationPublishing(feed, PublishingGap.None);
+            }
+
+            var settings = await GetOrNullAsync<List<SettingDto>>(session, "v1/settings", s, ct).ConfigureAwait(false);
+            var bucket = settings.Value?.Find(x => string.Equals(x.Key, "FeedsBucket", StringComparison.OrdinalIgnoreCase));
+            if (bucket is { IsSet: false })
+            {
+                return new NarrationPublishing(null, PublishingGap.NoBucket);
+            }
+
+            return new NarrationPublishing(null, items.Count == 0 ? PublishingGap.NoFeed : PublishingGap.NoDefaultFeed);
+        }
+        catch (Exception ex) when (!IsCallerCancel(ex, ct))
+        {
+            _logger.LogWarning(ex, "Could not ask audio-engine whether it would publish");
             return null;
         }
     }
@@ -732,6 +806,36 @@ public sealed class AudioEngineNarrator : IPodcastNarrator
         return uri;
     }
 
+    private static NarrationFeed ToFeed(FeedDto feed) =>
+        new(feed.Name ?? string.Empty, feed.Title ?? feed.Name ?? string.Empty, feed.SubscribeUrl);
+
+    /// <summary>
+    /// audio-engine ends each publishing sentence with what follows from it ("This run would be
+    /// narrated but never published."). Wire Copy says that part itself, so only the cause is kept.
+    /// </summary>
+    private static string? WithoutConsequence(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return null;
+        }
+
+        var text = message.Trim();
+        var tail = ConsequenceTails.FirstOrDefault(t => text.EndsWith(t, StringComparison.Ordinal));
+        if (tail is not null)
+        {
+            text = text[..^tail.Length].TrimEnd();
+        }
+
+        var so = text.IndexOf(", so a run sent to the default feed", StringComparison.Ordinal);
+        if (so > 0)
+        {
+            text = text[..so] + ".";
+        }
+
+        return text.Length == 0 ? null : text;
+    }
+
     private static HttpRequestMessage NewRequest(HttpMethod method, string relative, string? apiKey)
     {
         var message = new HttpRequestMessage(method, relative);
@@ -884,6 +988,30 @@ public sealed class AudioEngineNarrator : IPodcastNarrator
     }
 
     private AudioEngineSettings CurrentSettings() => AudioEngineSettings.Resolve(_store, _config, _getEnv);
+
+    /// <summary>
+    /// One GET. <c>Asked</c> is false when audio-engine refused or failed the request; an
+    /// address it does not have (404, 405) counts as asked, with no value.
+    /// </summary>
+    private async Task<(bool Asked, T? Value)> GetOrNullAsync<T>(Session session, string relative, AudioEngineSettings s, CancellationToken ct)
+        where T : class
+    {
+        using var request = NewRequest(HttpMethod.Get, relative, s.ApiKey);
+        using var response = await session.Http.SendAsync(request, ct).ConfigureAwait(false);
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+        {
+            return (true, null);
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var failure = await FailureFromResponseAsync(response, s, ct).ConfigureAwait(false);
+            _logger.LogWarning("audio-engine did not answer {Relative}: {Message}", relative, failure.Message);
+            return (false, null);
+        }
+
+        return (true, await response.Content.ReadFromJsonAsync<T>(Json, ct).ConfigureAwait(false));
+    }
 
     private Session OpenSession(AudioEngineSettings s)
     {
@@ -1140,6 +1268,12 @@ public sealed class AudioEngineNarrator : IPodcastNarrator
     private sealed record FeedDto(string? Name, string? Title, string? SubscribeUrl, bool IsDefault);
 
     private sealed record FeedListDto(List<FeedDto>? Items);
+
+    private sealed record PreflightDto(bool WillPublish, List<PreflightCheckDto>? Checks);
+
+    private sealed record PreflightCheckDto(string? Id, string? Area, string? Status, string? Message, string? Fix);
+
+    private sealed record SettingDto(string? Key, bool IsSet);
 
     /// <summary>Reports each audio-engine event to the caller's callback synchronously, on the thread that raised it.</summary>
     private sealed class ProgressSink : IProgress<JobEvent>

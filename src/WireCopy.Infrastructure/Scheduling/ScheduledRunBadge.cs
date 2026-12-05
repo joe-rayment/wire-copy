@@ -10,9 +10,10 @@ namespace WireCopy.Infrastructure.Scheduling;
 /// workspace-frpl.13 (B11) — turns the unacknowledged finished scheduled runs into a
 /// single launcher-badge line, collapsing many to "N scheduled runs need attention"
 /// so a backlog never spams the chrome. A run "needs attention" when it failed, was
-/// interrupted, only partially succeeded, OR succeeded via a B9a/B9b RECOVERED step
-/// that the user should ratify — a clean success never nags. The recovered case is
-/// surfaced distinctly from a hard failure. Pure + render-free so it is unit-tested;
+/// interrupted, only partially succeeded, succeeded via a B9a/B9b RECOVERED step
+/// that the user should ratify, OR narrated and saved its episode without publishing it
+/// to a podcast feed (workspace-hkwv4) — a clean, published success never nags. The
+/// recovered and not-published cases are surfaced distinctly from a hard failure. Pure + render-free so it is unit-tested;
 /// the renderer wraps the returned text with theme colour.
 /// </summary>
 internal static class ScheduledRunBadge
@@ -27,7 +28,8 @@ internal static class ScheduledRunBadge
         }
 
         return run.Status is ScheduledRunStatus.Failed or ScheduledRunStatus.Interrupted or ScheduledRunStatus.PartialSuccess
-               || IsRecovered(run);
+               || IsRecovered(run)
+               || RoutineText.IsUnpublished(run);
     }
 
     /// <summary>
@@ -66,6 +68,11 @@ internal static class ScheduledRunBadge
         if (run.Status is ScheduledRunStatus.Failed or ScheduledRunStatus.Interrupted)
         {
             return RoutineText.BadgeFailed(run.RecipeName, RoutineRunDiagnosis.Diagnose(run).Short, suffix);
+        }
+
+        if (RoutineText.IsUnpublished(run))
+        {
+            return RoutineText.BadgeUnpublished(run.RecipeName, suffix);
         }
 
         return IsRecovered(run)

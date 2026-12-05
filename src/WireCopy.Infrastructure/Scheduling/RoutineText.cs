@@ -264,6 +264,21 @@ public static class RoutineText
     /// <summary>Fourth line on a Routines-home card whose newest run needs attention (⚠ for a partial success, ✗ otherwise).</summary>
     public static string CardAlert(string shortReason, bool partial) => partial ? $"⚠ {StripUrls(shortReason)} · Enter to see" : $"✗ {StripUrls(shortReason)} · Enter to fix";
 
+    /// <summary>
+    /// Card alert line for a run whose episode was saved and did not reach a podcast feed. Until
+    /// its page has been seen Enter opens it; after that Enter opens the routine and e the run.
+    /// </summary>
+    public static string CardNotPublished(string why, bool seen) =>
+        $"⚠ not published: {StripUrls(why)} · {(seen ? "e to fix" : "Enter to fix")}";
+
+    /// <summary>True for a run that narrated and saved its episode and did not publish it to a podcast feed.</summary>
+    public static bool IsUnpublished(ScheduledRun run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return run.Status is ScheduledRunStatus.Completed or ScheduledRunStatus.PartialSuccess
+               && string.IsNullOrWhiteSpace(run.TargetFeedUrl);
+    }
+
     /// <summary>Removes http(s) URL tokens from a raw message so plain text never carries an address.</summary>
     public static string StripUrls(string text) =>
         System.Text.RegularExpressions.Regex.Replace(text, @"\s*https?://\S+", string.Empty).Trim();
@@ -292,6 +307,8 @@ public static class RoutineText
 
     public static string BadgeSeveral(int count, string suffix) => $"⚠ {count} routines need attention{suffix}";
 
+    public static string BadgeUnpublished(string name, string suffix) => $"⚠ {name}: saved, not published{suffix}";
+
     /// <summary>Editor "Last run" row value: glyph + status word + when, plus the short reason when it needs attention.</summary>
     public static string LastRunValue(ScheduledRun? run, string? shortReason, DateTimeOffset nowLocal)
     {
@@ -305,17 +322,18 @@ public static class RoutineText
             return $"missed · {MissedSlot(run)} (Wire Copy wasn't open)";
         }
 
+        var unpublished = IsUnpublished(run);
         var word = run.Status switch
         {
-            ScheduledRunStatus.Completed => "✓",
-            ScheduledRunStatus.PartialSuccess => "⚠ partial",
+            ScheduledRunStatus.Completed => unpublished ? "⚠ not published ·" : "✓",
+            ScheduledRunStatus.PartialSuccess => unpublished ? "⚠ partial, not published ·" : "⚠ partial",
             ScheduledRunStatus.Interrupted when run.ErrorClass == "Cancelled" => "stopped",
             ScheduledRunStatus.Failed or ScheduledRunStatus.Interrupted => "✗ failed",
             ScheduledRunStatus.Skipped => run.ErrorClass == "MissedPastGrace" ? "missed" : "skipped",
             _ => "running",
         };
         var text = $"{word} {When(run.StartedAtUtc, nowLocal)}";
-        if (run.Status == ScheduledRunStatus.Completed && LateDue(run.OccurrenceKey, run.StartedAtUtc) is { } due)
+        if (run.Status == ScheduledRunStatus.Completed && !unpublished && LateDue(run.OccurrenceKey, run.StartedAtUtc) is { } due)
         {
             text = $"ran late · {When(run.StartedAtUtc, nowLocal)} (due {due})";
         }

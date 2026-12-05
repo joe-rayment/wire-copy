@@ -49,7 +49,10 @@ const CASES = {
   attach: { scheduled: false, fixture: [], engine: ['--chunk-seconds', '2'], appEnv: {}, take: 3, waitS: 420, killDriver: true },
   e2e:    { scheduled: true, fixture: ['--browser-only-articles'], engine: ['--chunk-seconds', '215'], appEnv: {}, take: 6, waitS: 1800 },
   awake:  { scheduled: false, fixture: [], engine: ['--chunk-seconds', '6'], appEnv: {}, take: 3, waitS: 300 },
-  'flaky-net': { scheduled: false, fixture: [], engine: ['--chunk-seconds', '2'], appEnv: { WIRECOPY_ROUTINE_LOAD_RETRY_SECONDS: '12' }, take: 3, waitS: 300, fixtureDelayS: 15 }
+  'flaky-net': { scheduled: false, fixture: [], engine: ['--chunk-seconds', '2'], appEnv: { WIRECOPY_ROUTINE_LOAD_RETRY_SECONDS: '12' }, take: 3, waitS: 300, fixtureDelayS: 15 },
+  // An older audio-engine (no /v1/preflight, no /v1/settings) with no feed: the run is saved,
+  // not published, and says why (workspace-hkwv4).
+  'no-feed': { scheduled: false, fixture: [], engine: ['--chunk-seconds', '2', '--no-default-feed'], appEnv: {}, take: 3, waitS: 300 }
 }
 const C = CASES[CASE]
 if (!C) { console.error(`unknown --case ${CASE}; one of ${Object.keys(CASES).join(', ')}`); process.exit(2) }

@@ -209,6 +209,35 @@ public sealed record NarrationPublication(string FeedName, string Status, string
 /// <param name="SubscribeUrl">The secret RSS URL for podcast apps.</param>
 public sealed record NarrationFeed(string Name, string Title, string? SubscribeUrl);
 
+/// <summary>What audio-engine is missing when an episode sent to its default feed would not be published.</summary>
+public enum PublishingGap
+{
+    /// <summary>Nothing: the episode would be published.</summary>
+    None,
+
+    /// <summary>No storage bucket is set for podcast feeds.</summary>
+    NoBucket,
+
+    /// <summary>A bucket is set, and audio-engine's own test of it failed.</summary>
+    BucketUnusable,
+
+    /// <summary>No feed exists.</summary>
+    NoFeed,
+
+    /// <summary>Feeds exist, and none is chosen as the default (or the chosen one is gone).</summary>
+    NoDefaultFeed,
+}
+
+/// <summary>Whether audio-engine would publish an episode sent to its default feed, and what is missing when it would not.</summary>
+/// <param name="Feed">The feed episodes go to; null when they would not be published.</param>
+/// <param name="Gap">What is missing.</param>
+/// <param name="Detail">audio-engine's own words about the gap, when it gave more than the gap's name; else null.</param>
+public sealed record NarrationPublishing(NarrationFeed? Feed, PublishingGap Gap, string? Detail = null)
+{
+    /// <summary>Gets a value indicating whether an episode sent now would reach a feed.</summary>
+    public bool WillPublish => Feed is not null && Gap == PublishingGap.None;
+}
+
 /// <summary>The outcome of a narration call.</summary>
 public sealed record NarrationResult
 {

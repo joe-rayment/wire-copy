@@ -138,8 +138,17 @@ internal static class SettingsCommandHandler
         // after a row that can change it — render reads the cached value, never the network.
         NarratorStatus? narratorStatus = null;
         var narratorStatusFresh = false;
-        NarrationFeed? defaultFeed = null;
+
+        // workspace-hkwv4: whether audio-engine would publish, and what is missing when it would
+        // not. audio-engine may test its bucket to answer, so it is asked behind the screen: the
+        // row says "checking…" until the answer is in, and the screen never waits for it.
+        NarrationPublishing? publishing = null;
+        var publishingKnown = false;
+        Task<NarrationPublishing?>? publishingAsk = null;
         string? paintedFeedText = null;
+
+        // What Enter on the Podcast feed row last said (what was opened, and what to do there).
+        string? publishingSaid = null;
 
         // workspace-08e4u: the status words last painted on the Audio engine row, so the 3 s
         // refresh repaints "starting…" → "ready ✓" / "not running" even when the probe looks the same.
@@ -161,7 +170,10 @@ internal static class SettingsCommandHandler
             if (!narratorStatusFresh)
             {
                 narratorStatus = await ProbeNarratorAsync(scope, ct).ConfigureAwait(false);
-                defaultFeed = narratorStatus?.Reachable == true ? await ProbeDefaultFeedAsync(scope, ct).ConfigureAwait(false) : null;
+                publishingKnown = false;
+                publishingAsk = narratorStatus?.Reachable == true
+                    ? PublishingSetup.ProbeAsync(ctx.ScopeFactory, PublishingSetup.ScreenPatience, ct)
+                    : null;
                 narratorStatusFresh = true;
 
                 // workspace-08e4u: nothing answers at a local URL — start audio-engine for the user
@@ -346,7 +358,14 @@ internal static class SettingsCommandHandler
                 narrationValue = $"{engineName} (chosen in audio-engine)";
             }
 
-            paintedFeedText = DescribePublishing(narratorStatus, defaultFeed);
+            if (publishingAsk is { IsCompleted: true })
+            {
+                publishing = await publishingAsk.ConfigureAwait(false);
+                publishingKnown = true;
+                publishingAsk = null;
+            }
+
+            paintedFeedText = DescribePublishing(narratorStatus, publishing, publishingKnown);
 
             RenderRow(
                 helpers,
@@ -363,7 +382,8 @@ internal static class SettingsCommandHandler
                 "Open",
                 helperText: "Engine and voice are chosen in audio-engine. Enter opens audio-engine.");
 
-            var publishing = defaultFeed is not null;
+            var willPublish = engineAnswered && publishingKnown && publishing is { WillPublish: true };
+            var notPublishing = engineAnswered && publishingKnown && publishing is { WillPublish: false };
             RenderRow(
                 helpers,
                 palette,
@@ -371,13 +391,27 @@ internal static class SettingsCommandHandler
                 rows,
                 selectedIndex,
                 SetupRow.Publishing,
-                publishing ? "●" : "○",
-                publishing ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Publishing",
+                willPublish ? "●" : "○",
+                willPublish ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
+                "Podcast feed",
                 paintedFeedText,
-                publishing ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Open",
-                helperText: "Podcast feeds are set up in audio-engine: Settings, Podcast feeds, Default feed. Enter opens audio-engine.");
+                willPublish ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
+                willPublish ? "Open" : "Set up",
+                helperText: "Set in audio-engine (bucket, key, Default feed). Enter opens that page.",
+                isWarning: notPublishing);
+            if (publishingSaid is not null)
+            {
+                // What Enter last did, wrapped under the row: this screen has no status line.
+                foreach (var line in RenderHelpers.WrapText(publishingSaid, Math.Max(20, width - 8)))
+                {
+                    helpers.WriteLine($"      {palette.PrimaryText.AnsiFg}{line}{Reset}");
+                }
+
+                if (rows[selectedIndex] == SetupRow.Publishing && helpers.CapturedFocus is { } focus)
+                {
+                    helpers.CapturedFocus = (focus.Start, helpers.CapturedLineCount - 1);
+                }
+            }
 
             // ---- Podcast output ----
             helpers.WriteLine();
@@ -549,10 +583,30 @@ internal static class SettingsCommandHandler
             var statusChanged = false;
             while (!pendingInput.IsCompleted && !ct.IsCancellationRequested)
             {
-                var finished = await Task.WhenAny(pendingInput, Task.Delay(NarratorStatusRefresh, ct)).ConfigureAwait(false);
+                var waits = new List<Task> { pendingInput, Task.Delay(NarratorStatusRefresh, ct) };
+                if (publishingAsk is not null)
+                {
+                    waits.Add(publishingAsk);
+                }
+
+                var finished = await Task.WhenAny(waits).ConfigureAwait(false);
                 if (finished == pendingInput)
                 {
                     break;
+                }
+
+                if (publishingAsk is { IsCompleted: true })
+                {
+                    publishing = await publishingAsk.ConfigureAwait(false);
+                    publishingKnown = true;
+                    publishingAsk = null;
+                    if (DescribePublishing(narratorStatus, publishing, publishingKnown) != paintedFeedText)
+                    {
+                        statusChanged = true;
+                        break;
+                    }
+
+                    continue;
                 }
 
                 var probed = await ProbeNarratorAsync(scope, ct).ConfigureAwait(false);
@@ -561,12 +615,16 @@ internal static class SettingsCommandHandler
                     continue;
                 }
 
-                var probedFeed = probed.Reachable ? await ProbeDefaultFeedAsync(scope, ct).ConfigureAwait(false) : null;
+                if (probed.Reachable)
+                {
+                    // Asked again on every refresh, so a feed set up in audio-engine shows here by itself.
+                    publishingAsk ??= PublishingSetup.ProbeAsync(ctx.ScopeFactory, PublishingSetup.ScreenPatience, ct);
+                }
+
                 if (DescribeNarratorStatus(probed, launcher.IsStarting(probed.Url)) != paintedNarratorText
-                    || DescribePublishing(probed, probedFeed) != paintedFeedText)
+                    || DescribePublishing(probed, publishing, publishingKnown) != paintedFeedText)
                 {
                     narratorStatus = probed;
-                    defaultFeed = probedFeed;
                     statusChanged = true;
                     break;
                 }
@@ -620,6 +678,13 @@ internal static class SettingsCommandHandler
                 // job — drop it so the screen reads as a regular settings page.
                 showWelcomeBanner = false;
                 var dispatched = rows[selectedIndex];
+                if (dispatched == SetupRow.Publishing)
+                {
+                    // Says on the row itself what was opened: this screen has no status line.
+                    publishingSaid = await PublishingSetup.OpenAsync(ctx, null, ct).ConfigureAwait(false);
+                    continue;
+                }
+
                 await DispatchRowAsync(ctx, options, dispatched, ct).ConfigureAwait(false);
 
                 if (dispatched is SetupRow.AudioEngine or SetupRow.AudioEngineProgram or SetupRow.AudioEngineKey)
@@ -684,8 +749,13 @@ internal static class SettingsCommandHandler
                 return;
 
             case SetupRow.Narration:
-            case SetupRow.Publishing:
                 OpenAudioEngine(ctx);
+                return;
+
+            case SetupRow.Publishing:
+                var said = await PublishingSetup.OpenAsync(
+                    ctx, interim => ctx.NavigationService.SetStatusMessage(interim), ct).ConfigureAwait(false);
+                ctx.NavigationService.SetStatusMessage(said);
                 return;
 
             case SetupRow.BrowserExtension:
@@ -820,11 +890,12 @@ internal static class SettingsCommandHandler
         return null;
     }
 
-    /// <summary>The Publishing row's value for the last probes.</summary>
+    /// <summary>The Podcast feed row's value: where episodes go, or what audio-engine is missing to publish them.</summary>
     /// <param name="status">The last status probe; null while none has completed.</param>
-    /// <param name="feed">audio-engine's default feed, or null.</param>
+    /// <param name="publishing">audio-engine's answer about publishing; null when it gave none.</param>
+    /// <param name="known">False while audio-engine has not been asked yet, or has not answered.</param>
     /// <returns>The words the row shows.</returns>
-    private static string DescribePublishing(NarratorStatus? status, NarrationFeed? feed)
+    private static string DescribePublishing(NarratorStatus? status, NarrationPublishing? publishing, bool known)
     {
         if (status is null)
         {
@@ -836,30 +907,23 @@ internal static class SettingsCommandHandler
             return "audio-engine isn't running";
         }
 
-        if (feed is null)
+        if (!known)
         {
-            return "not published (no default feed in audio-engine)";
+            return "checking…";
         }
 
-        var title = string.IsNullOrWhiteSpace(feed.Title) ? feed.Name : feed.Title;
-        return $"to {title}";
-    }
+        if (publishing is null)
+        {
+            return "audio-engine didn't say";
+        }
 
-    /// <summary>One bounded audio-engine default-feed probe; null when there is none or it times out.</summary>
-    private static async Task<NarrationFeed?> ProbeDefaultFeedAsync(IServiceScope scope, CancellationToken ct)
-    {
-        try
+        if (!publishing.WillPublish)
         {
-            var narrator = scope.ServiceProvider.GetRequiredService<IPodcastNarrator>();
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(NarratorProbeTimeout);
-            return await narrator.GetDefaultFeedAsync(cts.Token).ConfigureAwait(false);
+            return $"NOT PUBLISHED: {PublishingText.Why(publishing.Gap)}";
         }
-        catch (Exception)
-        {
-            // Broad by design: a feed probe must never abort the Setup screen.
-            return null;
-        }
+
+        var feed = publishing.Feed!;
+        return $"to {(string.IsNullOrWhiteSpace(feed.Title) ? feed.Name : feed.Title)}";
     }
 
     /// <summary>Enter on the Narration / Publishing rows: opens audio-engine's web UI in the default browser.</summary>

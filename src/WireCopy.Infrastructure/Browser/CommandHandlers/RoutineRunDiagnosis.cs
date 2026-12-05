@@ -4,6 +4,7 @@ using System.Text.Json;
 using WireCopy.Application.DTOs.Scheduling;
 using WireCopy.Domain.Entities.Scheduling;
 using WireCopy.Domain.Enums.Scheduling;
+using WireCopy.Infrastructure.Podcast;
 using WireCopy.Infrastructure.Scheduling;
 
 namespace WireCopy.Infrastructure.Browser.CommandHandlers;
@@ -54,7 +55,20 @@ internal static class RoutineRunDiagnosis
         var attention = ScheduledRunBadge.NeedsAttention(run);
         if (run.Status == ScheduledRunStatus.Completed)
         {
-            return Make(string.IsNullOrWhiteSpace(run.TargetFeedUrl) ? "✓ Done — saved on this computer" : "✓ Published", run.ErrorMessage ?? string.Empty, null, null, None, attention);
+            if (!RoutineText.IsUnpublished(run))
+            {
+                return Make("✓ Published", run.ErrorMessage ?? string.Empty, null, null, None, attention);
+            }
+
+            // workspace-hkwv4: narrated and saved, and it reached no podcast feed. Not a success to tick off.
+            var detail = PublishingText.DetailFrom(run.ErrorMessage);
+            return Make(
+                "⚠ Saved, not published",
+                $"{PublishingText.WhyFrom(run.ErrorMessage)}.{(detail.Length > 0 ? " " + detail : string.Empty)}",
+                "Publishing",
+                "Set up the podcast feed in audio-engine, then run again.",
+                None,
+                attention);
         }
 
         if (run.Status == ScheduledRunStatus.Skipped && run.ErrorClass == "MissedPastGrace")
@@ -92,7 +106,12 @@ internal static class RoutineRunDiagnosis
                 : steps.Where(s => s.ItemsContributed == 0).OrderByDescending(s => s.Required).FirstOrDefault();
             if (bad is not null)
             {
-                var head = run.Status == ScheduledRunStatus.PartialSuccess ? "⚠ Published, with a problem" : "✗ Failed";
+                var head = "✗ Failed";
+                if (run.Status == ScheduledRunStatus.PartialSuccess)
+                {
+                    head = RoutineText.IsUnpublished(run) ? "⚠ Saved with a problem, not published" : "⚠ Published, with a problem";
+                }
+
                 var host = Host(bad.SourceUrl);
                 var section = bad.SectionName;
                 switch (bad.Status)

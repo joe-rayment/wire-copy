@@ -20,4 +20,10 @@ public record PodcastTargets
     /// has no feed for it (local-only mode).
     /// </summary>
     public string? FeedUrl { get; init; }
+
+    /// <summary>
+    /// When the episode will not be published: what audio-engine is missing, as the end of
+    /// "not published: …". Null when it will be published, or audio-engine could not say.
+    /// </summary>
+    public string? NotPublishedWhy { get; init; }
 }

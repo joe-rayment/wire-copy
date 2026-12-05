@@ -72,9 +72,9 @@ Narration and podcast publishing are done by [audio-engine](https://github.com/j
 
 1. **Start it:** in its checkout run `./run` (serves http://127.0.0.1:8080, no API key; data in `~/audio-engine-data`; needs `ffmpeg` and `uv`). Wire Copy also finds a checkout itself (`~/audio-engine`, `AUDIO_ENGINE_HOME`, or a search of your home folder) and starts it.
 2. **Narration:** in audio-engine's **Settings** pick the engine (Chatterbox, local and free, is the default; or OpenAI) and the voice. The first Chatterbox run downloads model weights (a few GB).
-3. **Publishing (optional):** follow audio-engine's "Private podcast feeds" to set up the bucket, create a feed in its **Feeds** tab, pick it as the **Default feed**, and click **Test publishing**. Subscribe in a podcast app with the feed's link.
+3. **Publishing:** follow audio-engine's "Private podcast feeds" to set up the bucket (its **Settings**, **Podcast feeds**: the bucket and its key), create a feed in its **Feeds** tab, pick it as the **Default feed**, and click **Test publishing**. Subscribe in a podcast app with the feed's link. From Wire Copy, Enter on the **Podcast feed** row in Settings opens that page.
 
-Wire Copy keeps three settings for it (`c` on the launcher): the URL (`AudioEngineUrl`), the optional API key (`AudioEngineApiKey`, asked only if audio-engine answers 401), and the program or folder used to launch it (`AudioEngineProgram`). Then press `p` on a reading list. With a Default feed the episode is published and you get the subscribe link; without one it is saved on this computer only.
+Wire Copy keeps three settings for it (`c` on the launcher): the URL (`AudioEngineUrl`), the optional API key (`AudioEngineApiKey`, asked only if audio-engine answers 401), and the program or folder used to launch it (`AudioEngineProgram`). Then press `p` on a reading list. When audio-engine would publish it the episode is published and you get the subscribe link. When it would not (no bucket, a bucket it can't use, no feed, no default feed) the episode is saved on this computer only, and Wire Copy says "not published" and why on the Settings row, the routine's page and card, the run's page and the podcast result, each with a key that opens audio-engine's podcast feed settings.
 
 ## Site logins (paywalled content)
 

@@ -23,8 +23,10 @@ internal sealed class PodcastOrchestrator : IPodcastOrchestrator
 {
     private const string PublishedStatus = "published";
     private const string FailedStatus = "failed";
-    private const string NotPublishedNote = "Saved on this computer. Not published: no default feed is set in audio-engine.";
     private const string StillPublishingNote = "audio-engine is still publishing this episode. Check its Feeds page.";
+
+    /// <summary>How long audio-engine is given to say why it did not publish (it may test its bucket to answer).</summary>
+    private static readonly TimeSpan PublishingAnswerPatience = TimeSpan.FromSeconds(20);
 
     /// <summary>
     /// workspace-hzjs (F.3): how often the orchestrator allows the
@@ -93,8 +95,30 @@ internal sealed class PodcastOrchestrator : IPodcastOrchestrator
         ArgumentNullException.ThrowIfNull(collection);
 
         var localPath = GetOutputFilePath(collection.Name);
-        var feed = await _narrator.GetDefaultFeedAsync(cancellationToken).ConfigureAwait(false);
-        return new PodcastTargets { LocalFilePath = localPath, FeedUrl = feed?.SubscribeUrl };
+        NarrationPublishing? publishing = null;
+        try
+        {
+            using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            patience.CancelAfter(PublishingAnswerPatience);
+            publishing = await _narrator.GetPublishingAsync(patience.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // audio-engine did not say in time whether it would publish: only its default feed is asked.
+        }
+
+        if (publishing is null)
+        {
+            var feed = await _narrator.GetDefaultFeedAsync(cancellationToken).ConfigureAwait(false);
+            return new PodcastTargets { LocalFilePath = localPath, FeedUrl = feed?.SubscribeUrl };
+        }
+
+        return new PodcastTargets
+        {
+            LocalFilePath = localPath,
+            FeedUrl = publishing.WillPublish ? publishing.Feed!.SubscribeUrl : null,
+            NotPublishedWhy = publishing.WillPublish ? null : PublishingText.Why(publishing.Gap),
+        };
     }
 
     public async Task<PodcastResult> GeneratePodcastAsync(
@@ -559,7 +583,7 @@ internal sealed class PodcastOrchestrator : IPodcastOrchestrator
                     PercentComplete = 100,
                     Message = "Done!",
                 });
-                return Saved(null, null, null, NotPublishedNote);
+                return Saved(null, null, null, await NotPublishedNoteAsync(cancellationToken).ConfigureAwait(false));
             }
 
             progress?.Report(new PodcastProgress
@@ -620,6 +644,29 @@ internal sealed class PodcastOrchestrator : IPodcastOrchestrator
                 $"Podcast generation failed: {ex.Message}",
                 failedArticleDetails: extractionFailures);
         }
+    }
+
+    /// <summary>
+    /// The episode was narrated with no feed to go to: asks audio-engine what is missing, so
+    /// the note says which of the bucket, the feed or the default feed it is.
+    /// </summary>
+    private async Task<string> NotPublishedNoteAsync(CancellationToken cancellationToken)
+    {
+        NarrationPublishing? publishing = null;
+        try
+        {
+            using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            patience.CancelAfter(PublishingAnswerPatience);
+            publishing = await _narrator.GetPublishingAsync(patience.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // audio-engine did not answer in time: the note says only that nothing was published.
+        }
+
+        var note = PublishingText.Note(publishing);
+        _logger.LogWarning("{Note}", note);
+        return note;
     }
 
     /// <summary>Same path as <see cref="GetOutputFilePath"/> but without creating the folder (estimates must not touch disk).</summary>

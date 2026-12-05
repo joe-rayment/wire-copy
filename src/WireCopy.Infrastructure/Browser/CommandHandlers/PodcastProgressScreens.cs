@@ -14,6 +14,7 @@ using WireCopy.Infrastructure.Browser.UI.Animations;
 using WireCopy.Infrastructure.Browser.UI.Components;
 using WireCopy.Infrastructure.Browser.UI.Renderers;
 using WireCopy.Infrastructure.Configuration;
+using WireCopy.Infrastructure.Podcast;
 
 namespace WireCopy.Infrastructure.Browser.CommandHandlers;
 
@@ -272,6 +273,11 @@ internal static class PodcastProgressScreens
 
         Task<NavigationCommand>? pendingKeyTask = null;
 
+        // workspace-hkwv4: the key wait gets a token of its own, ended when this screen ends.
+        // Left on the caller's token it outlived the screen, and the wait nobody was reading
+        // any more swallowed the first key pressed on the result screen.
+        using var inputCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
         try
         {
             while (!ct.IsCancellationRequested)
@@ -293,7 +299,7 @@ internal static class PodcastProgressScreens
                     aggregator);
                 helpers.ClearRemainingLines();
 
-                pendingKeyTask ??= ctx.InputHandler.WaitForInputAsync(ct);
+                pendingKeyTask ??= ctx.InputHandler.WaitForInputAsync(inputCts.Token);
                 var tickCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 Task completed;
                 try
@@ -449,6 +455,8 @@ internal static class PodcastProgressScreens
         }
         finally
         {
+            await inputCts.CancelAsync().ConfigureAwait(false);
+
             // Clear generating state so the CTA returns to normal — but only
             // if we're NOT detaching. A detached run keeps these flags set so
             // the CTA still shows "Generating" until the manager fires
@@ -640,6 +648,11 @@ internal static class PodcastProgressScreens
 
         Task<NavigationCommand>? pendingKeyTask = null;
 
+        // workspace-hkwv4: the key wait gets a token of its own, ended when this screen ends.
+        // Left on the caller's token it outlived the screen, and the wait nobody was reading
+        // any more swallowed the first key pressed on the result screen.
+        using var inputCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
         try
         {
             while (!ct.IsCancellationRequested)
@@ -661,7 +674,7 @@ internal static class PodcastProgressScreens
                     aggregator);
                 helpers.ClearRemainingLines();
 
-                pendingKeyTask ??= ctx.InputHandler.WaitForInputAsync(ct);
+                pendingKeyTask ??= ctx.InputHandler.WaitForInputAsync(inputCts.Token);
                 var tickCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 Task completed;
                 try
@@ -772,6 +785,7 @@ internal static class PodcastProgressScreens
         }
         finally
         {
+            await inputCts.CancelAsync().ConfigureAwait(false);
             jobManager.ProgressUpdated -= OnProgress;
 
             // Only clear when we're not detaching again — re-detach keeps the
@@ -883,7 +897,9 @@ internal static class PodcastProgressScreens
             var browserConfig = animScope.ServiceProvider
                 .GetRequiredService<IOptions<BrowserConfiguration>>().Value;
 
-            if (!browserConfig.DisableAnimations)
+            // workspace-hkwv4: no celebration in front of a warning. An episode that was saved and
+            // not published goes straight to the screen that says so.
+            if (!browserConfig.DisableAnimations && !(result.Success && string.IsNullOrEmpty(result.FeedUrl)))
             {
                 var celebrationMessage = CelebrationAnimation.BuildMessage(
                     result.ArticlesProcessed, result.TotalDuration);
@@ -906,6 +922,10 @@ internal static class PodcastProgressScreens
         }
 
         var scrollOffset = 0;
+        var notPublished = result.Success && string.IsNullOrEmpty(result.FeedUrl);
+
+        // What f (set up the podcast feed) last said: this screen has no status line of its own.
+        string? publishingSaid = null;
 
         while (!ct.IsCancellationRequested)
         {
@@ -918,8 +938,9 @@ internal static class PodcastProgressScreens
             // Build all content lines, then render a scrollable window
             var lines = BuildCompletionLines(p, result, width);
 
-            // Reserve 2 lines for key hints at bottom
-            var viewportHeight = options.TerminalHeight - 2;
+            // Reserve 2 lines for key hints at bottom, and as many as what f said needs
+            var saidLines = publishingSaid is null ? [] : RenderHelpers.WrapText(publishingSaid, Math.Max(20, width - 4));
+            var viewportHeight = options.TerminalHeight - 2 - saidLines.Count;
             var maxScroll = Math.Max(0, lines.Count - viewportHeight);
             scrollOffset = Math.Clamp(scrollOffset, 0, maxScroll);
 
@@ -950,9 +971,19 @@ internal static class PodcastProgressScreens
 
             hintParts.Add($"{p.GetAccentFg().AnsiFg}r{Reset}{p.SecondaryText.AnsiFg}:retry{Reset}");
 
+            if (notPublished)
+            {
+                hintParts.Add($"{p.GetAccentFg().AnsiFg}f{Reset}{p.SecondaryText.AnsiFg}:set up the podcast feed{Reset}");
+            }
+
             if (maxScroll > 0)
             {
                 hintParts.Add($"{p.GetAccentFg().AnsiFg}j/k{Reset}{p.SecondaryText.AnsiFg}:scroll{Reset}");
+            }
+
+            foreach (var saidLine in saidLines)
+            {
+                helpers.WriteLine($"  {p.PrimaryText.AnsiFg}{saidLine}{Reset}");
             }
 
             helpers.WriteLine("  " + string.Join("   ", hintParts));
@@ -992,6 +1023,12 @@ internal static class PodcastProgressScreens
             if (command.RawKeyChar == 'r')
             {
                 return CompletionScreenAction.Retry;
+            }
+
+            if (command.RawKeyChar == 'f' && notPublished)
+            {
+                publishingSaid = await PublishingSetup.OpenAsync(ctx, null, ct).ConfigureAwait(false);
+                continue;
             }
 
             if (command.Type == CommandType.MoveDown)
@@ -1152,7 +1189,7 @@ internal static class PodcastProgressScreens
         var (glyph, glyphColor, headline) = shape switch
         {
             CompletionShape.FullSuccess => ("✓", p.GetSuccessFg().AnsiFg, string.IsNullOrWhiteSpace(result.FeedTitle) ? "Published" : $"Published to {result.FeedTitle}"),
-            CompletionShape.LocalOnlySuccess => ("✓", p.GetSuccessFg().AnsiFg, "Podcast saved on this computer"),
+            CompletionShape.LocalOnlySuccess => ("⚠", p.GetWarningFg().AnsiFg, "Podcast saved on this computer, NOT published"),
             CompletionShape.PartialFailure => ("⚠", p.GetWarningFg().AnsiFg, $"Podcast generated with {result.ArticlesFailed} article failure{(result.ArticlesFailed == 1 ? string.Empty : "s")}"),
             _ => ("✓", p.GetSuccessFg().AnsiFg, "Podcast generated"),
         };
@@ -1239,11 +1276,6 @@ internal static class PodcastProgressScreens
 
             case CompletionShape.LocalOnlySuccess:
                 lines.Add($"  {p.SecondaryText.AnsiFg}Listen with VLC, Apple Books, or any M4B-aware player.{Reset}");
-                if (!string.IsNullOrWhiteSpace(result.PublicationNote))
-                {
-                    lines.Add($"  {p.SecondaryText.AnsiFg}{result.PublicationNote}{Reset}");
-                }
-
                 break;
 
             case CompletionShape.PartialFailure:
@@ -1264,6 +1296,21 @@ internal static class PodcastProgressScreens
                 }
 
                 break;
+        }
+
+        // workspace-hkwv4: saved and not published is said as a warning on every shape, with the
+        // reason and the key that opens the place it is set.
+        if (string.IsNullOrEmpty(result.FeedUrl) && result.Success)
+        {
+            lines.Add(string.Empty);
+            var why = PublishingText.WhyFrom(result.PublicationNote);
+            var detail = PublishingText.DetailFrom(result.PublicationNote);
+            foreach (var wrapped in RenderHelpers.WrapText($"Not published: {why}.{(detail.Length > 0 ? " " + detail : string.Empty)}", Math.Max(20, width - 4)))
+            {
+                lines.Add($"  {p.GetWarningFg().AnsiFg}{wrapped}{Reset}");
+            }
+
+            lines.Add($"  {p.SecondaryText.AnsiFg}Press f to set up the podcast feed in audio-engine, then r to run this again.{Reset}");
         }
 
         lines.Add(string.Empty);
@@ -1700,7 +1747,9 @@ internal static class PodcastProgressScreens
                 $"  {p.SecondaryText.AnsiFg}{LocalLabel.PadRight(labelWidth)}{Reset}  " +
                 $"{p.PrimaryText.AnsiFg}{localDisplay}{Reset}");
             helpers.WriteLine(
-                $"  {p.SecondaryText.AnsiFg}(audio-engine has no default feed — the episode will be saved on this computer only){Reset}");
+                $"  {p.GetWarningFg().AnsiFg}⚠ Will NOT be published: {targets.NotPublishedWhy ?? PublishingText.UnknownWhy}. The episode stays on this computer.{Reset}");
+            helpers.WriteLine(
+                $"  {p.SecondaryText.AnsiFg}Set it up: Settings (c on the launcher), Podcast feed.{Reset}");
         }
 
         helpers.WriteLine();

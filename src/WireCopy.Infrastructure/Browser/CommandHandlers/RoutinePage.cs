@@ -1,6 +1,7 @@
 // Licensed under the MIT License. See LICENSE in the repository root.
 
 using WireCopy.Application.DTOs.Browser;
+using WireCopy.Application.DTOs.Podcast;
 using WireCopy.Application.DTOs.Scheduling;
 using WireCopy.Domain.Entities.Bookmarks;
 using WireCopy.Domain.Entities.Scheduling;
@@ -13,7 +14,7 @@ namespace WireCopy.Infrastructure.Browser.CommandHandlers;
 internal static class RoutinePage
 {
     public static TileScreen Build(
-        ScheduleRecipe recipe, ScheduledRun? lastRun, DateTimeOffset now, IReadOnlyList<Bookmark> bookmarks, int selected, string? hintRow = null, RoutineRunProgress? running = null)
+        ScheduleRecipe recipe, ScheduledRun? lastRun, DateTimeOffset now, IReadOnlyList<Bookmark> bookmarks, int selected, string? hintRow = null, RoutineRunProgress? running = null, NarrationPublishing? publishing = null)
     {
         var freq = RoutineText.Frequency(recipe.Cadence);
         var schedule = recipe.Enabled ? $"{freq} · {RoutineText.NextRun(recipe.Cadence, now)}" : $"off · {freq}";
@@ -41,7 +42,7 @@ internal static class RoutinePage
             new TileCell
             {
                 Legend = "Output",
-                Top = new Tile { Id = "podcast", Title = "PODCAST", Hint = $"{recipe.OutputCollectionName} · episodes go to this feed" },
+                Top = PodcastTile(recipe, publishing),
                 Bottom = new Tile { Id = "lastRun", Title = "LAST RUN", Hint = running is null ? LastRunValue(lastRun, now) : RoutinesHomePage.RunningLabel(running) },
             },
         };
@@ -82,9 +83,34 @@ internal static class RoutinePage
         return path is "/" or "" ? label : label + path;
     }
 
+    /// <summary>
+    /// Where this routine's episodes go (workspace-hkwv4). audio-engine publishes them, to its
+    /// default feed: the tile names that feed, or says what is missing - and is then the way
+    /// to set it up (its id changes so Enter means that). Nothing is claimed while
+    /// audio-engine has not answered. The tile shows about 60 characters, so what is missing
+    /// stands alone, without the podcast's name in front of it.
+    /// </summary>
+    internal static Tile PodcastTile(ScheduleRecipe recipe, NarrationPublishing? publishing)
+    {
+        var name = recipe.OutputCollectionName;
+        if (publishing is { WillPublish: false })
+        {
+            return new Tile { Id = "publishing", Title = "PODCAST", Hint = PublishingSetup.Describe(publishing) ?? string.Empty };
+        }
+
+        return new Tile
+        {
+            Id = "podcast",
+            Title = "PODCAST",
+            Hint = publishing is null ? name : $"{name} · {PublishingSetup.Describe(publishing)}",
+        };
+    }
+
     internal static string LastRunValue(ScheduledRun? run, DateTimeOffset now)
     {
-        var d = run is null ? null : RoutineRunDiagnosis.Diagnose(run);
+        // A run that was saved and not published says just that here: the tile shows about 60
+        // characters, and the cause is on the PODCAST tile above it and on the run's own page.
+        var d = run is null || RoutineText.IsUnpublished(run) ? null : RoutineRunDiagnosis.Diagnose(run);
         return RoutineText.LastRunValue(run, d is { NeedsAttention: true } ? d.Short : null, now);
     }
 
@@ -110,7 +136,8 @@ internal static class RoutinePage
         {
             "schedule" => "change schedule",
             "name" => "rename",
-            "podcast" => "rename feed",
+            "podcast" => "rename podcast",
+            "publishing" => "set up publishing",
             "lastRun" => "see last run",
             "addSite" or "bar" => "add a site",
             _ => "open",
@@ -127,6 +154,11 @@ internal static class RoutinePage
         if (litId is not null && litId.StartsWith("site:", StringComparison.Ordinal))
         {
             hints.Add(new() { Key = "d", Label = "remove" });
+        }
+
+        if (litId == "publishing")
+        {
+            hints.Add(new() { Key = "n", Label = "rename podcast" });
         }
 
         hints.Add(new() { Key = "?", Label = "all keys" });
