@@ -660,7 +660,7 @@ public class TerminalInputHandler : IInputHandler
             // path below remains active for Hierarchical/Reader views, where
             // count-prefixed motions like 5j / 10G are useful.
             if (keyInfo.KeyChar >= '1' && keyInfo.KeyChar <= '9' && !_waitingForSecondKey
-                && _navigationService.InLauncherMode && _numericPrefix == 0)
+                && (_navigationService.InLauncherMode || _navigationService.TilePageUp) && _numericPrefix == 0)
             {
                 return new NavigationCommand
                 {

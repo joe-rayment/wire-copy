@@ -1,38 +1,18 @@
 // Licensed under the MIT License. See LICENSE in the repository root.
 
 using System.Globalization;
-using WireCopy.Application.DTOs.Browser;
 using WireCopy.Application.DTOs.Podcast;
-using WireCopy.Infrastructure.Browser.Themes;
-using WireCopy.Infrastructure.Browser.UI.Renderers;
 
 namespace WireCopy.Infrastructure.Browser.CommandHandlers;
 
 /// <summary>
-/// One-line cost-gate confirm modal (workspace-lr80, Phase 2 of workspace-mhwa).
-/// Appears between the cache analysis and the progress screen when the
-/// estimated spend OR the article count exceeds <see cref="PodcastCostGateConfig"/>'s
-/// thresholds. Below the thresholds the gate is silent — the user gets
-/// one-keystroke generation that Phase 1 (workspace-kuu7) shipped.
-///
-/// <para>
-/// Shape (one line, no full-screen takeover):
-/// </para>
-/// <code>
-///   Generate 12 articles · est. $0.84 · ~6 min                       [Enter] go  [Esc] cancel
-/// </code>
-///
-/// <para>
-/// With cached articles dominating, the line reflects the actual TTS spend:
-/// </para>
-/// <code>
-///   Generate 12 articles (8 cached · est. $0.18) · ~2 min            [Enter] go  [Esc] cancel
-/// </code>
+/// The words of the cost question (workspace-lr80): how many articles, what they are expected
+/// to cost and how long the audio will be. The question itself is asked where the user is, in
+/// one line, by <see cref="AudioCommandHandler"/> (workspace-ifd19) — only when the list is long
+/// or the "always ask" setting is on.
 /// </summary>
 internal static class PodcastCostGateModal
 {
-    private const string Reset = "\x1b[0m";
-
     /// <summary>
     /// Roughly how many minutes the listener will get out of one uncached
     /// article on the default OpenAI TTS voice (rule-of-thumb so the
@@ -47,82 +27,6 @@ internal static class PodcastCostGateModal
     /// conservative read across the assembly + publish phases.
     /// </summary>
     private const double MinutesPerArticleCached = 0.5;
-
-    /// <summary>
-    /// Decides whether the modal should appear; if yes, renders it and waits
-    /// for Enter (proceed) / Esc (cancel). Returns true when the user
-    /// accepts the cost OR when the gate is skipped entirely (small jobs).
-    /// </summary>
-    public static async Task<bool> ShowAsync(
-        CommandContext ctx,
-        RenderOptions options,
-        CacheAnalysis analysis,
-        PodcastCostGateConfig config,
-        CancellationToken ct,
-        bool engineIsLocal = false)
-    {
-        ArgumentNullException.ThrowIfNull(ctx);
-        ArgumentNullException.ThrowIfNull(analysis);
-        ArgumentNullException.ThrowIfNull(config);
-
-        if (!config.ShouldShowGate(analysis))
-        {
-            return true;
-        }
-
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
-        var summary = BuildSummaryLine(analysis, engineIsLocal);
-        var hint = $"{palette.GetAccentFg().AnsiFg}[Enter]{Reset} {palette.PrimaryText.AnsiFg}go{Reset}  " +
-                   $"{palette.GetAccentFg().AnsiFg}[Esc]{Reset} {palette.PrimaryText.AnsiFg}cancel{Reset}";
-        var hintPlain = "[Enter] go  [Esc] cancel";
-
-        try
-        {
-            // Paint the page once so the reading list shows behind the box.
-            options = ctx.GetCurrentRenderOptions();
-            await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
-            PodcastInlineBox.RenderBox(options, palette, summary, hint, hintPlain);
-
-            while (true)
-            {
-                ct.ThrowIfCancellationRequested();
-                var command = await ctx.InputHandler.WaitForInputAsync(ct).ConfigureAwait(false);
-
-                if (command.Type == CommandType.TerminalResized)
-                {
-                    options = ctx.GetCurrentRenderOptions();
-                    await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
-                    PodcastInlineBox.RenderBox(options, palette, summary, hint, hintPlain);
-                    continue;
-                }
-
-                if (command.Type == CommandType.ActivateLink)
-                {
-                    return true;
-                }
-
-                if (command.Type is CommandType.GoBack or CommandType.Quit)
-                {
-                    return false;
-                }
-
-                // Any other key — flash the border in the warning colour for
-                // one frame (workspace-nahg item 4) so the user sees their
-                // input was received but ignored, and the modal is still
-                // awaiting Enter/Esc.
-                await PodcastInlineBox.FlashInvalidKeyAsync(
-                    options, palette, summary, hint, hintPlain, ct).ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            // Blank the rows where the modal's box was painted so the next
-            // RenderCurrentPageAsync starts from a clean state. WriteAt leaves
-            // artifacts otherwise — the box would persist as ghost rows under
-            // the reading list when the caller repaints.
-            PodcastInlineBox.ClearBoxRows(options);
-        }
-    }
 
     internal static string BuildSummaryLine(CacheAnalysis analysis, bool engineIsLocal = false)
     {

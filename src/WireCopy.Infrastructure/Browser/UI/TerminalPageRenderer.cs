@@ -226,7 +226,7 @@ public class TerminalPageRenderer : IPageRenderer
         }
 
         _helpers.PositionAtBottom();
-        _statusBarRenderer.RenderStatusBar(context, ViewMode.Hierarchical, options.TerminalWidth, options.CacheProgress, options.CacheUsagePercent, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail);
+        _statusBarRenderer.RenderStatusBar(context, ViewMode.Hierarchical, options.TerminalWidth, options.CacheProgress, options.CacheUsagePercent, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator);
         RenderPreloadDetailOverlay(options);
         RenderToastOverlay(context, options.TerminalWidth);
     }
@@ -265,7 +265,7 @@ public class TerminalPageRenderer : IPageRenderer
             }
 
             _helpers.PositionAtBottom();
-            _statusBarRenderer.RenderStatusBar(context, ViewMode.Readable, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail);
+            _statusBarRenderer.RenderStatusBar(context, ViewMode.Readable, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator);
             RenderPreloadDetailOverlay(options);
             RenderToastOverlay(context, options.TerminalWidth);
             return;
@@ -300,7 +300,8 @@ public class TerminalPageRenderer : IPageRenderer
                 missingCookieDomains: options.MissingCookieDomains,
                 requiredAction: options.RequiredAction,
                 browserDocked: options.BrowserDocked,
-                preloadDetailVisible: options.ShowPreloadDetail);
+                preloadDetailVisible: options.ShowPreloadDetail,
+                audioIndicator: options.AudioIndicator);
         }
         else
         {
@@ -308,7 +309,7 @@ public class TerminalPageRenderer : IPageRenderer
             _helpers.LeftMargin = 0;
             _helpers.RenderEndOfContentRule(palette, options.TerminalWidth);
             _helpers.PositionAtBottom();
-            _statusBarRenderer.RenderStatusBar(context, ViewMode.Readable, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail);
+            _statusBarRenderer.RenderStatusBar(context, ViewMode.Readable, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator);
         }
 
         RenderPreloadDetailOverlay(options);
@@ -594,7 +595,7 @@ public class TerminalPageRenderer : IPageRenderer
         _helpers.ColumnOffset = options.ContentLeftOffset; // workspace-8fkv: shift into the uncovered columns when docked
         _collectionRenderer.RenderCollectionList(collections, selectedIndex, defaultCollectionId, scrollOffset, options);
         _helpers.PositionAtBottom();
-        _statusBarRenderer.RenderStatusBar(new NavigationContext { ViewMode = ViewMode.CollectionList, StatusMessage = options.StatusMessage }, ViewMode.CollectionList, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel);
+        _statusBarRenderer.RenderStatusBar(new NavigationContext { ViewMode = ViewMode.CollectionList, StatusMessage = options.StatusMessage }, ViewMode.CollectionList, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel, audioIndicator: options.AudioIndicator);
     }
 
     public void RenderCollectionItems(Collection collection, int selectedIndex, int scrollOffset, RenderOptions options)
@@ -606,7 +607,7 @@ public class TerminalPageRenderer : IPageRenderer
         _helpers.ColumnOffset = options.ContentLeftOffset; // workspace-8fkv: shift into the uncovered columns when docked
         _collectionRenderer.RenderCollectionItems(collection, selectedIndex, scrollOffset, options);
         _helpers.PositionAtBottom();
-        _statusBarRenderer.RenderStatusBar(new NavigationContext { ViewMode = ViewMode.CollectionItems, StatusMessage = options.StatusMessage }, ViewMode.CollectionItems, options.TerminalWidth, options.CacheProgress, options.CacheUsagePercent, layoutVariantLabel: options.LayoutVariantLabel, preloadDetailVisible: options.ShowPreloadDetail);
+        _statusBarRenderer.RenderStatusBar(new NavigationContext { ViewMode = ViewMode.CollectionItems, StatusMessage = options.StatusMessage }, ViewMode.CollectionItems, options.TerminalWidth, options.CacheProgress, options.CacheUsagePercent, layoutVariantLabel: options.LayoutVariantLabel, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator);
         RenderPreloadDetailOverlay(options);
     }
 

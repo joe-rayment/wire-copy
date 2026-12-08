@@ -195,6 +195,13 @@ public record RenderOptions
     public string? ScheduledRunBadge { get; init; }
 
     /// <summary>
+    /// workspace-ifd19 — the one line about things sent to audio ("♫ narrating 40% · Shift+P",
+    /// "♫ audio ready · Shift+P", "⚠ audio saved, not published · Shift+P"), or null when there
+    /// is nothing to say. Shown by every view, so narration can run behind whatever is on screen.
+    /// </summary>
+    public string? AudioIndicator { get; init; }
+
+    /// <summary>
     /// Number of items currently saved to the Reading List collection. Surfaced
     /// to the launcher's Reading List tile (workspace-fbcn) so its subtitle can
     /// read "{N} saved articles" when populated, or the empty-state copy when

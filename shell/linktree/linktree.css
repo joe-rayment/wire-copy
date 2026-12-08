@@ -61,10 +61,27 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 36px;
+  gap: 10px 36px;
   flex-wrap: wrap;
 }
 #masthead-left { min-width: 0; }
+/* A long title takes the whole line and #header-right drops under it (fitMasthead marks that):
+   one row then, the count on the left and the audio line at the right edge. */
+#masthead-inner.wrapped #header-right {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  text-align: left;
+}
+#masthead-inner.wrapped #header-right .hr-sel { margin-top: 0; }
+#masthead-inner.wrapped #header-right .hr-audio {
+  margin: 0 0 0 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 #scanlines {
   position: absolute;
   inset: 0;
@@ -114,6 +131,13 @@ html, body {
   font-size: clamp(12px, 1vw, 14.5px);
   font-weight: 700;
 }
+#header-right .hr-audio {
+  color: var(--tr-bright);
+  font-size: clamp(11px, 0.9vw, 13px);
+  margin-top: 6px;
+  white-space: nowrap;
+}
+#header-right .hr-audio.warn { color: var(--tr-amber); }
 #header-right .hr-sel {
   color: var(--tr-muted);
   font-size: clamp(11px, 0.9vw, 13px);
@@ -313,7 +337,19 @@ html, body {
   flex-wrap: wrap;
   min-width: 0;
 }
-#footer-app { color: var(--tr-green); font-weight: 700; }
+/* A message (state.footerHint) keeps to the footer's one line: see hintHtml. */
+#footer-left.hinting { flex: 1 1 auto; flex-wrap: nowrap; }
+.f-hint {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--tr-med);
+  white-space: pre;
+}
+.f-hint-head, .f-hint-tail { overflow: hidden; text-overflow: ellipsis; }
+.f-hint-head { flex: 0 1000 auto; }
+.f-hint-tail { flex: 0 1 auto; min-width: 0; }
+#footer-app { color: var(--tr-green); font-weight: 700; flex: none; }
 .f-shown { color: var(--tr-med); }
 .meter .m-on    { color: var(--tr-amber); }
 .meter .m-off   { color: var(--tr-dim); }

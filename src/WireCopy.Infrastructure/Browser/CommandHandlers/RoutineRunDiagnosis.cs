@@ -154,6 +154,18 @@ internal static class RoutineRunDiagnosis
     internal static bool IsKnownShort(string shortText) => KnownShorts.Any(k => k.Phrase == shortText);
 
     /// <summary>
+    /// The one-line summary of a raw failure message (the audio page uses it, workspace-ifd19):
+    /// the fixed phrase when the failure is a known one, else its first sentence cut to
+    /// <paramref name="max"/>.
+    /// </summary>
+    internal static string ShortFor(string? message, int max)
+    {
+        var text = (message ?? string.Empty).Replace('\r', ' ').Replace('\n', ' ');
+        var known = KnownShorts.FirstOrDefault(k => text.Contains(k.Match, StringComparison.OrdinalIgnoreCase));
+        return known.Phrase ?? PlainSentence(text, max);
+    }
+
+    /// <summary>
     /// First sentence of a raw message with any http(s) URL removed, cut at a word boundary
     /// with "…" when longer than <paramref name="max"/>.
     /// </summary>

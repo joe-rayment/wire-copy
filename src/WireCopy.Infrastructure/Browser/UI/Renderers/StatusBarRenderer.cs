@@ -65,7 +65,8 @@ internal class StatusBarRenderer
         IReadOnlyList<string>? missingCookieDomains = null,
         HumanActionRequired? requiredAction = null,
         bool browserDocked = false,
-        bool preloadDetailVisible = false)
+        bool preloadDetailVisible = false,
+        string? audioIndicator = null)
     {
         _ = readerContentWidth; // workspace-wef6.2: W badge dropped - width announces transiently on [/] instead.
         var width = terminalWidth > 0 ? terminalWidth : Console.WindowWidth;
@@ -82,7 +83,8 @@ internal class StatusBarRenderer
             requiredAction,
             browserDocked,
             _podcastJobManager,
-            preloadDetailVisible: preloadDetailVisible);
+            preloadDetailVisible: preloadDetailVisible,
+            audioIndicator: audioIndicator);
 
         RenderStatusLine(model);
     }
@@ -119,7 +121,8 @@ internal class StatusBarRenderer
         bool browserDocked = false,
         IPodcastBackgroundJobManager? podcastJobManager = null,
         TimeProvider? clock = null,
-        bool preloadDetailVisible = false)
+        bool preloadDetailVisible = false,
+        string? audioIndicator = null)
     {
         var left = BuildLeftItems(context, mode, readerTotalLines, readerViewportHeight);
         var right = BuildRightItems(
@@ -131,7 +134,8 @@ internal class StatusBarRenderer
             missingCookieDomains,
             requiredAction,
             browserDocked,
-            podcastJobManager);
+            podcastJobManager,
+            audioIndicator);
         var hints = BuildHintItem(context, mode, preloadDetailVisible);
         var help = BuildHelpItem(context);
 
@@ -401,7 +405,8 @@ internal class StatusBarRenderer
         IReadOnlyList<string>? missingCookieDomains,
         HumanActionRequired? requiredAction,
         bool browserDocked,
-        IPodcastBackgroundJobManager? podcastJobManager)
+        IPodcastBackgroundJobManager? podcastJobManager,
+        string? audioIndicator = null)
     {
         var items = new List<StatusItem>();
 
@@ -449,7 +454,7 @@ internal class StatusBarRenderer
 
         // ---- Activity channel: ONE animated "is it working" slot ----
         // Priority: foreground load > AI analysis > podcast > prefetch.
-        var activity = BuildActivityItem(context, mode, cacheProgress, podcastJobManager);
+        var activity = BuildActivityItem(context, mode, cacheProgress, podcastJobManager, audioIndicator);
         if (activity != null)
         {
             items.Add(activity);
@@ -861,11 +866,18 @@ internal class StatusBarRenderer
         NavigationContext context,
         ViewMode mode,
         PreloadProgress? cacheProgress,
-        IPodcastBackgroundJobManager? podcastJobManager)
+        IPodcastBackgroundJobManager? podcastJobManager,
+        string? audioIndicator = null)
     {
         // Registered producers (load / AI) win over derived ones.
         var registered = context.ActiveActivity;
-        var podcast = BuildPodcastActivityItem(podcastJobManager);
+
+        // Not beside its own announcement: while "Audio ready: … · Shift+P opens it" is on the
+        // line, an indicator with nothing else under way would say it twice.
+        var audio = CommandHandlers.AudioText.RepeatsWhatIsSaid(audioIndicator, context.ActiveAnnouncement?.Text)
+            ? null
+            : BuildAudioItem(audioIndicator);
+        var podcast = audio ?? BuildPodcastActivityItem(podcastJobManager);
         if (registered != null && (podcast == null || registered.Priority <= 2))
         {
             var spinner = NextSpinnerFrame();
@@ -889,8 +901,33 @@ internal class StatusBarRenderer
     }
 
     /// <summary>
-    /// Podcast generation as an activity-slot producer (replaces the bespoke
-    /// ambient 🎧 badge): spinner + percent + the restore key.
+    /// workspace-ifd19: the one line about things sent to audio ("♫ narrating 40% · Shift+P",
+    /// "♫ audio ready · Shift+P"), exactly as the HTML panes show it; squeezed, its first part alone.
+    /// </summary>
+    private static StatusItem? BuildAudioItem(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return null;
+        }
+
+        var cut = line.IndexOf(" · ", StringComparison.Ordinal);
+        var shortForm = cut > 0 ? line[..cut] : line;
+        var style = line[0] is '⚠' or '✗' ? StatusStyle.Warning : StatusStyle.Primary;
+        return new StatusItem
+        {
+            Channel = StatusChannel.Activity,
+            Variants = new[]
+            {
+                new[] { new StatusSegment(line, style) },
+                new[] { new StatusSegment(shortForm, style) },
+            },
+        };
+    }
+
+    /// <summary>
+    /// A routine's narration as an activity-slot producer: spinner + percent. (Things sent to
+    /// audio by hand have their own line, <see cref="BuildAudioItem"/>.)
     /// </summary>
     private static StatusItem? BuildPodcastActivityItem(IPodcastBackgroundJobManager? manager)
     {
@@ -912,10 +949,7 @@ internal class StatusBarRenderer
                 {
                     new StatusSegment($"{spinner} ", StatusStyle.Warning),
                     new StatusSegment("\u266b ", StatusStyle.Accent),
-                    new StatusSegment($"Generating {percent}%", StatusStyle.Primary),
-                    new StatusSegment(" · ", StatusStyle.Secondary),
-                    new StatusSegment("Shift+P", StatusStyle.Accent),
-                    new StatusSegment(":restore", StatusStyle.Dim),
+                    new StatusSegment($"Routine narrating {percent}%", StatusStyle.Primary),
                 },
                 new[]
                 {
@@ -1129,9 +1163,9 @@ internal class StatusBarRenderer
             ],
             ViewMode.CollectionItems =>
             [
-                [(open, "open"), (KeyFor(CommandType.GeneratePodcast), "podcast"), ("e", "save from browser"), ("J/K", "reorder"), (KeyFor(CommandType.DeleteItem), "remove"), (KeyFor(CommandType.ClearCollection), "clear"), (KeyFor(CommandType.OpenCommandLine), "cmd"), (back, "back")],
-                [(open, "open"), (KeyFor(CommandType.GeneratePodcast), "podcast"), ("e", "save from browser"), (KeyFor(CommandType.DeleteItem), "remove"), (back, "back")],
-                [(open, "open"), (KeyFor(CommandType.GeneratePodcast), "podcast"), (KeyFor(CommandType.DeleteItem), "remove"), (back, "back")],
+                [(open, "open"), (KeyFor(CommandType.GeneratePodcast), "send to audio"), ("e", "save from browser"), ("J/K", "reorder"), (KeyFor(CommandType.DeleteItem), "remove"), (KeyFor(CommandType.ClearCollection), "clear"), (KeyFor(CommandType.OpenCommandLine), "cmd"), (back, "back")],
+                [(open, "open"), (KeyFor(CommandType.GeneratePodcast), "send to audio"), ("e", "save from browser"), (KeyFor(CommandType.DeleteItem), "remove"), (back, "back")],
+                [(open, "open"), (KeyFor(CommandType.GeneratePodcast), "send to audio"), (KeyFor(CommandType.DeleteItem), "remove"), (back, "back")],
                 [(open, "open"), (back, "back")],
                 [(open, "open")],
             ],

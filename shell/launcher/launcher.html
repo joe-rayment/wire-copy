@@ -91,6 +91,8 @@ function paintHeaderRight (state) {
   let html = count === '' ? '' : `<div class="hr-count">${esc(count)}</div>`
   if (f.badge) html += `<div class="hr-badge">${esc(f.badge)}</div>`
   if (f.status) html += `<div class="hr-status">${esc(f.status)}</div>`
+  // The one line about things sent to audio (workspace-ifd19).
+  if (f.audio) html += `<div class="hr-audio${/^[⚠✗]/.test(f.audio) ? ' warn' : ''}">${esc(f.audio)}</div>`
   $('header-right').innerHTML = html
 }
 

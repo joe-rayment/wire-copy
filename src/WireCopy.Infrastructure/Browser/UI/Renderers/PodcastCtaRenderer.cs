@@ -304,7 +304,7 @@ internal class PodcastCtaRenderer
         var availableForRow = Math.Max(10, innerWidth - contentIndent);
         if (!string.IsNullOrEmpty(feedUrl))
         {
-            const string walkAway = "Takes a few min \u2014 subscribe in your podcast app and step away.";
+            const string walkAway = "Keep reading \u2014 it is narrated behind the page. Shift+P shows it.";
             var walkText = walkAway.Length > availableForRow ? walkAway[..availableForRow] : walkAway;
             var walkPad = Math.Max(0, innerWidth - contentIndent - walkText.Length);
             _helpers.WriteLine(

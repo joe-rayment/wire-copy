@@ -141,6 +141,8 @@ html, body {
 #header-right .hr-count  { color: var(--tr-green); font-size: 15px; font-weight: 700; }
 #header-right .hr-badge  { color: var(--tr-amber); font-size: 13px; margin-top: 8px; }
 #header-right .hr-status { color: var(--tr-green); font-size: 13px; margin-top: 4px; }
+#header-right .hr-audio  { color: var(--tr-bright); font-size: 13px; margin-top: 4px; white-space: nowrap; }
+#header-right .hr-audio.warn { color: var(--tr-amber); }
 
 /* ── URL bar ──────────────────────────────────────────────────────────────
    Full width of the content column (Launcher Responsive.dc.html); 1px dim

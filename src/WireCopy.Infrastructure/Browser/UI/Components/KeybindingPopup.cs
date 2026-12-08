@@ -46,6 +46,8 @@ internal static class KeybindingPopup
                 // the current link), never expand/collapse (h/l do that).
                 (KeyFor(CommandType.ToggleSelection), "select / deselect item"),
                 (KeyFor(CommandType.SaveToCollection), "save to reading list"),
+                (KeyFor(CommandType.GeneratePodcast), "send to audio (keep reading)"),
+                (KeyFor(CommandType.RestorePodcastModal), "audio page: narrating, in line, ready"),
                 (KeyFor(CommandType.SaveAllToReadingList), "save all links"),
                 (downUp, "down / up"),
                 ($"{KeyFor(CommandType.CollapseNode)} / {KeyFor(CommandType.ExpandNode)}", "collapse / expand group"),
@@ -71,6 +73,8 @@ internal static class KeybindingPopup
             ViewMode.Readable =>
             [
                 (KeyFor(CommandType.SaveToCollection), "save to reading list"),
+                (KeyFor(CommandType.GeneratePodcast), "send to audio (keep reading)"),
+                (KeyFor(CommandType.RestorePodcastModal), "audio page: narrating, in line, ready"),
                 (KeyFor(CommandType.OpenInBrowser), "open in browser"),
                 (KeyFor(CommandType.ToggleBrowserDock), "dock / undock browser (side pane)"),
                 (KeyFor(CommandType.AdoptLensPage), "open the browser's page here"),
@@ -111,7 +115,8 @@ internal static class KeybindingPopup
                 (KeyFor(CommandType.DeleteItem), "remove item"),
                 ("X", "clear all items"),
                 ("J / K", "reorder items"),
-                (KeyFor(CommandType.GeneratePodcast), "generate podcast"),
+                (KeyFor(CommandType.GeneratePodcast), "send this list to audio (keep reading)"),
+                (KeyFor(CommandType.RestorePodcastModal), "audio page: narrating, in line, ready"),
                 (KeyFor(CommandType.OpenPhoneTill), "collect the pages saved on your iPhone"),
                 (KeyFor(CommandType.OpenCommandLine), "command line"),
                 (KeyFor(CommandType.TogglePreloadDetail), "prefetch progress panel"),
@@ -175,7 +180,7 @@ internal static class KeybindingPopup
             (":collections", "open reading list (also :readlater)"),
             (":new <name>", "create a collection"),
             (":export [format]", "export the open collection"),
-            (":podcast", "generate / restore a podcast"),
+            (":podcast", "audio page: narrating, in line, ready (also :audio)"),
             (":routines", "podcast routines (also :schedules)"),
             (":settings", "podcast settings"),
             (":config", "settings screen"),

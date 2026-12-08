@@ -335,6 +335,9 @@ public static class BrowserDependencyInjection
         // live job + progress stream.
         services.AddSingleton<IPodcastBackgroundJobManager, PodcastBackgroundJobManager>();
 
+        // workspace-ifd19: everything sent to audio with p, narrated one at a time behind the screens.
+        services.AddSingleton<CommandHandlers.AudioSends>();
+
         // Register the main orchestrator
         services.AddSingleton<IBrowserService, BrowserOrchestrator>();
 

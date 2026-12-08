@@ -69,6 +69,9 @@ public sealed record LinkTreeViewState
     /// <summary>Pre-load cache meter for the footer; null when no progress to show.</summary>
     public LinkTreeCacheMeter? Cache { get; init; }
 
+    /// <summary>The one line about things sent to audio (workspace-ifd19); null when there is nothing to say.</summary>
+    public string? Audio { get; init; }
+
     /// <summary>True when the browser sidecar is docked (the footer's ⇉ marker).</summary>
     public bool Docked { get; init; }
 

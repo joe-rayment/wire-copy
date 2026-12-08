@@ -93,9 +93,10 @@ public partial class BrowserOrchestrator
             CacheProgress = preloadProgress,
             StatusMessage = navContext.StatusMessage,
             PodcastButtonState = isLauncher ? 0 : GetPodcastButtonState(),
-            PodcastProgressFraction = isLauncher ? 0 : _commandContext.PodcastGenerationProgress,
+            PodcastProgressFraction = isLauncher ? 0 : (ActiveListSend()?.Percent ?? 0) / 100.0,
+            AudioIndicator = GetAudioIndicator(),
             PodcastArticleCount = isLauncher ? 0 : GetPodcastArticleCount(),
-            PodcastFeedUrl = isLauncher ? null : _commandContext.PodcastFeedUrl,
+            PodcastFeedUrl = isLauncher ? null : ActiveListSend()?.Targets?.FeedUrl,
             CacheUsagePercent = isLauncher ? 0 : GetCacheUsagePercent(),
             LayoutVariantLabel = isLauncher ? null : GetLayoutVariantLabel(),
             LayoutVariant = _layoutVariantProvider.GetCurrentVariant(navContext.ViewMode),
@@ -292,6 +293,97 @@ public partial class BrowserOrchestrator
         }
     }
 
+    /// <summary>workspace-ifd19: follows what was sent to audio, so every view's one line about it stays true.</summary>
+    private void WatchAudioSends()
+    {
+        if (_audioSends is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            _audioSends = scope.ServiceProvider.GetService<CommandHandlers.AudioSends>();
+            if (_audioSends is not null)
+            {
+                _audioSends.Changed += OnAudioChanged;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed to watch audio sends");
+        }
+    }
+
+    private void UnwatchAudioSends()
+    {
+        if (_audioSends is not null)
+        {
+            _audioSends.Changed -= OnAudioChanged;
+            _audioSends = null;
+        }
+    }
+
+    private void OnAudioChanged(object? sender, EventArgs e) => _audioChanged = true;
+
+    /// <summary>The one line about audio that every view shows (see <see cref="CommandHandlers.AudioText.Indicator"/>).</summary>
+    private string? GetAudioIndicator()
+    {
+        WatchAudioSends();
+        return _audioSends is null ? null : CommandHandlers.AudioText.Indicator(_audioSends.All());
+    }
+
+    /// <summary>The send that is narrating (or waiting to narrate) the list on screen; null when none.</summary>
+    private CommandHandlers.AudioSend? ActiveListSend()
+    {
+        if (_audioSends is null
+            || _navigationService.CurrentContext.ViewMode != ViewMode.CollectionItems
+            || _navigationService.ActiveCollection is not { } list)
+        {
+            return null;
+        }
+
+        return _audioSends.Pending(list.Id);
+    }
+
+    /// <summary>
+    /// Called on the main loop's idle tick: says, once, that a send ended, and repaints the view
+    /// when its line about audio would read differently. Returns true when it repainted.
+    /// </summary>
+    private async Task<bool> ShowAudioChangesAsync(CancellationToken cancellationToken)
+    {
+        if (_audioSends is null)
+        {
+            return false;
+        }
+
+        var ended = _audioSends.TakeUnannounced();
+        if (ended.Count > 0)
+        {
+            _navigationService.Announce(
+                null,
+                CommandHandlers.AudioText.Ended(ended[^1]),
+                ttl: TimeSpan.FromSeconds(8),
+                shortText: CommandHandlers.AudioText.EndedShort(ended[^1]));
+        }
+        else if (!_audioChanged)
+        {
+            return false;
+        }
+
+        _audioChanged = false;
+        var line = CommandHandlers.AudioText.Indicator(_audioSends.All());
+        if (ended.Count == 0 && string.Equals(line, _audioShown, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        _audioShown = line;
+        await RenderCurrentPageAsync(GetCurrentRenderOptions(), cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
     private void UnwatchRoutineRuns()
     {
         if (_routineRunTracker is not null)
@@ -428,8 +520,8 @@ public partial class BrowserOrchestrator
     /// </summary>
     private int GetPodcastButtonState()
     {
-        // Generating state takes priority — active podcast generation in progress
-        if (_commandContext.IsPodcastGenerating)
+        // Generating state takes priority — the list on screen is being narrated or waits in line
+        if (ActiveListSend() is not null)
         {
             return 5; // Generating
         }

@@ -415,10 +415,10 @@ internal static class NavigationCommandHandler
         }
         else if (viewMode == ViewMode.CollectionItems)
         {
-            // CTA button focused — trigger podcast generation
+            // CTA button focused — send the list to audio
             if (ctx.NavigationService.CollectionItemSelectedIndex == -1)
             {
-                await PodcastCommandHandler.HandleGeneratePodcast(ctx, options, ct).ConfigureAwait(false);
+                await AudioCommandHandler.SendAsync(ctx, options, ct).ConfigureAwait(false);
                 return;
             }
 

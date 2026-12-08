@@ -110,4 +110,11 @@ public interface INavigationService
     /// jump-to-bookmark selection.
     /// </summary>
     bool InLauncherMode { get; }
+
+    /// <summary>
+    /// Whether a page of numbered tiles is up over a view that is not the launcher (the audio
+    /// page opened from a site or the reader, workspace-ifd19). Digits 1-9 then jump to a tile,
+    /// as the page's badges say, instead of starting a count for a motion.
+    /// </summary>
+    bool TilePageUp => false;
 }

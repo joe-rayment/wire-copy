@@ -868,6 +868,9 @@ public class NavigationService : INavigationService
     /// Gets whether the browser is currently in launcher mode.
     /// </summary>
     public bool InLauncherMode => _currentViewMode == ViewMode.Launcher;
+
+    /// <inheritdoc />
+    public bool TilePageUp { get; set; }
 #pragma warning restore SA1201
 
     /// <summary>

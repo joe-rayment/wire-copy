@@ -175,4 +175,7 @@ public sealed record LauncherFooter
 
     /// <summary>Transient status message, or null.</summary>
     public string? Status { get; init; }
+
+    /// <summary>The one line about things sent to audio (workspace-ifd19), or null.</summary>
+    public string? Audio { get; init; }
 }

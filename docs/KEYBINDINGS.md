@@ -53,6 +53,7 @@ different screens (the **Overloaded keys** section lists those).
 | `Enter` | Follow the selected link | |
 | `Space` | Select / deselect the current item (multi-select) | |
 | `s` / `Shift+S` | Save selected to default list / to a chosen list | |
+| `p` / `Shift+P` | Send the marked stories (or the lit one) to audio and keep reading / the audio page | `workspace-ifd19` |
 | `A` | Save **all** visible links to a list | *(capital kept: in the `s`/`S` save family)* |
 | `g l` | Set up site layout (AI wizard) — also `:layout` | ⟳ *was `Ctrl+L`* |
 | `g s` | **Add to routine** — pick a routine (or `+ New routine`), then choose sections / positions in pick mode (see below) | |
@@ -73,6 +74,7 @@ different screens (the **Overloaded keys** section lists those).
 | `f` · `<` / `>` | Speed-read on/off · slower / faster | |
 | `Shift+F` | Read aloud on/off: the computer's own voice (`workspace-76pwr`). While it reads: `Space` stops · `j` / `k` next / previous paragraph · `<` / `>` slower / faster | new — the capital of `f`: both read on for you, one at a time |
 | `s` / `o` | Save to list / open in system browser | |
+| `p` / `Shift+P` | Send this article to audio and keep reading / the audio page | `workspace-ifd19` |
 | `|` | Dock / undock the live browser sidecar | ⟳ |
 
 ## Reading list
@@ -82,7 +84,7 @@ different screens (the **Overloaded keys** section lists those).
 | `Enter` / `d` | Open / remove item |
 | `Shift+J` / `Shift+K` | Reorder items (pairs with `j`/`k`) |
 | `Shift+X` | Clear the whole list (with confirmation) |
-| `p` / `Shift+P` | Generate podcast / restore a background run |
+| `p` / `Shift+P` | Send to audio (a story, a marked selection, the article, or the open list) and keep reading / the audio page |
 
 ## Launcher (bookmark grid)
 

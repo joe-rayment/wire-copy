@@ -16,7 +16,7 @@ A quiet, keyboard-driven reader for the web — one screen, no ads, no popovers,
 - **Read articles in a focused reader view** — pick a comfortable width, search inside the page, tune the extraction visually when a site misbehaves, and turn on speed-reading when you want to skim.
 - **Have an article read to you, now** — `Shift+F` in the reader and the computer's own voice reads from where you are, the marker following it paragraph by paragraph. Nothing is generated ahead of time and nothing is kept. See [Read aloud](#read-aloud-shiftf).
 - **Save articles to reading lists** for later, with read / unread tracking and per-item caching so everything still works after you've closed the tab.
-- **Turn a reading list into a narrated audiobook** — generate an M4B with chapter markers and (optionally) publish it as a podcast feed so you can subscribe in your podcast app. Generation runs in the background: back out of the progress screen any time and the run keeps going.
+- **Send what you are reading to audio** — press `p` on a story, a marked handful, the article you are in, or a whole reading list, and carry on reading: it is narrated behind the page into an M4B with chapter markers and (when set up) published to your podcast feed. The page you are on says how far it is and when it is ready.
 - **Schedule recurring episodes** — recipes pull named sections from your sites on a schedule (unattended), assemble an episode, and publish it, with a quality floor so you never get a near-empty one.
 - **Save from your iPhone and hand over by AirDrop** — share a page in Safari and it is sealed and kept on the phone; near a computer, AirDrop what you saved and it lands in the Reading List and is deleted from the phone. No pages go through iCloud or over the internet. See [Save from your iPhone](#save-from-your-iphone).
 - **Read a private document on a comfortable screen** — drop a PDF, Word or PowerPoint file on the app and read it in the reader as one uninterrupted flow, with page numbers and running headers stripped. It is held in memory only and is gone when you quit; nothing about it is saved, logged or sent anywhere, and it works with no network. See [Private documents](#private-documents-pdf-word-powerpoint).
@@ -57,7 +57,7 @@ See [docs/SETUP.md](docs/SETUP.md) for full setup, including credential configur
 - **Read aloud** (`Shift+F`) — the computer's own voice reads the article in the reader, in real time; on a Mac, with the best voice installed
 - **Collections** — Save articles to reading lists with read/unread tracking and per-item caching
 - **Save from iPhone** (`g p`) — pages sealed on the phone are handed over by AirDrop, filed in the Reading List, and deleted from the phone
-- **Podcast generation** — Convert a reading list into a narrated M4B with chapter markers; runs in the background with live progress in the status bar
+- **Send to audio** — `p` turns a story, a selection, an article or a reading list into a narrated M4B with chapter markers; it never takes the screen, sends line up one behind another, and `Shift+P` opens the audio page
 - **Scheduled recipes** — Recurring podcast episodes assembled from named site sections (`:schedule`)
 - **Helix-style keybindings** (`j`/`k`, `h`/`l`, `gg`/`G`) and in-page search (`/`, `n`/`N`)
 - **In-app log viewer** (`:logs`) — scroll, filter by level, search, and **copy** (OSC 52 clipboard) or **export to a file** the recent log entries, so you can capture a problem's exact details without leaving the app
@@ -176,17 +176,41 @@ Every podcast is sent to audio-engine's default feed. When audio-engine would pu
 | A routine's page, **PODCAST** | `NOT published: …` (or `published to <feed>`) | opens the same page; `n` renames the podcast |
 | A routine's card on Routines, and the launcher badge | `⚠ not published: … · Enter to fix` | opens the run |
 | The run's page | **Saved, not published**, with the cause | **SET UP PUBLISHING** opens the same page |
-| The result of `p` on a reading list | `⚠ Podcast saved on this computer, NOT published` | `f` opens the same page |
+| Anything sent with `p` | the page you are on: `⚠ audio saved, not published · Shift+P`; the audio page: **Saved, not published**, with the cause | **SET UP PUBLISHING** opens the same page |
 
 The cause is audio-engine's own answer: no storage bucket set, a bucket it can't use (with its reason), no feed yet, or no default feed chosen. A run also says it at its start, in the log and on its publish tile, so it is known before the narration and not hours after. Checked by `shell/gates/probe-publish.mjs` against the real audio-engine and a local stand-in for the bucket.
 
-Press `p` on a reading list. While generating:
+### Sending to audio
 
-| Key | Action |
+`p` sends what you are looking at and leaves you where you are:
+
+| Where | What `p` sends |
+|-------|----------------|
+| A page of stories | the stories marked with `Space`, or the lit story when none is marked |
+| An article you are reading | that article |
+| A reading list (or any list) that is open | the whole list |
+
+One line says it was sent (`♫ Sent to audio: … · keep reading, Shift+P shows it`). From then on every view carries one line about audio — top right of the page, or in the status bar of the reader and the lists:
+
+| The line | Meaning |
+|----------|---------|
+| `♫ narrating 40% · Shift+P` | it is being narrated behind the page (also `collecting`, `putting together`, `publishing`) |
+| `… · 2 in line` | further sends wait their turn; a second `p` never has to wait for the first |
+| `♫ audio ready · Shift+P` | an episode is ready; it stays until you look |
+| `⚠ audio saved, not published · Shift+P` | saved on this computer; audio-engine has no feed to publish to |
+| `✗ audio failed · Shift+P` | no episode was made |
+
+`Shift+P` (or `:audio`) opens the **audio page**, drawn like a routine's run page. Nothing on it needs waiting for: `Esc` goes back and the narration keeps going.
+
+| On the audio page | Action |
 |-----|--------|
-| `Esc` / `b` | Back out — **generation continues** in the background (CTA and status bar show live progress) |
-| `Shift+P` | Restore the progress screen for a background run |
-| `x` | Cancel the run (asks for confirmation) |
+| `Enter` | what the lit tile says: **PLAY EPISODE**, **COPY FEED URL**, **SHOW FILE**, **SET UP PUBLISHING**, the fix for a failure, or another send |
+| `r` | send the same stories again |
+| `x` | stop the send that is under way, or take one out of the line (asks first) |
+| `l` | the log |
+| `Esc` | back to where you were |
+
+Checked by `shell/gates/probe-send-to-audio.mjs`, which marks stories on a page, presses `p`, keeps browsing, and reads what the page says until the episode is ready.
 
 ### Setup
 
@@ -263,9 +287,9 @@ Press `?` on any screen for the full, current list.
 | `Enter` / `d` | Open / remove item |
 | `Shift+J` / `Shift+K` | Reorder items |
 | `Shift+X` | Clear list (with confirmation) |
-| `p` | Generate podcast |
+| `p` | Send the list to audio (keep reading) |
 | `g p` | Collect the pages saved on your iPhone |
-| `Shift+P` | Restore a background podcast run |
+| `Shift+P` | The audio page: narrating, in line, ready |
 
 ### Everywhere
 

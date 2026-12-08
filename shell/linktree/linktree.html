@@ -69,7 +69,8 @@ function paintHeader (state) {
   $('pagetitle').textContent = state.title || ''
   if (state.loading) {
     $('metaline').innerHTML = `<span class="m-domain">${esc(state.domain || '')}</span><span class="m-sep"> · </span><span class="m-muted">loading…</span>`
-    $('header-right').innerHTML = `<div class="hr-shown">loading…</div>`
+    $('header-right').innerHTML = `<div class="hr-shown">loading…</div>` + audioHtml(state)
+    fitMasthead()
     return
   }
   const meta = []
@@ -83,7 +84,28 @@ function paintHeader (state) {
   if ((state.selectedCount ?? 0) > 0) {
     right += `<div class="hr-sel">${esc(state.selectedCount)} selected</div>`
   }
-  $('header-right').innerHTML = right
+  $('header-right').innerHTML = right + audioHtml(state)
+  fitMasthead()
+}
+
+// A long page title takes the whole line and the right-hand block drops under it. Dropped, it
+// is one row (the count on the left, the audio line at the right edge) instead of a stack
+// right-aligned to its own widest line, which read as text adrift under the title.
+function fitMasthead () {
+  const inner = $('masthead-inner')
+  const left = $('masthead-left')
+  const right = $('header-right')
+  inner.classList.remove('wrapped')
+  if (right.offsetTop >= left.offsetTop + left.offsetHeight - 2) inner.classList.add('wrapped')
+}
+window.addEventListener('resize', fitMasthead)
+
+// The one line about things sent to audio (workspace-ifd19): what is being narrated behind this
+// page, what waits in line, what is ready. A warning ("⚠ …", "✗ …") takes the warning colour.
+function audioHtml (state) {
+  if (!state.audio) return ''
+  const warn = /^[⚠✗]/.test(state.audio)
+  return `<div class="hr-audio${warn ? ' warn' : ''}">${esc(state.audio)}</div>`
 }
 
 // Section select-state marker (multi-select): ✓ fully, ◐ partially selected.
@@ -226,7 +248,7 @@ function cacheMeterHtml (cache) {
   )
 }
 
-const HINTS = [['Enter', 'open'], ['s', 'save'], ['Tab', 'reader'], ['?', 'help']]
+const HINTS = [['Enter', 'open'], ['s', 'save'], ['p', 'audio'], ['Tab', 'reader'], ['?', 'help']]
 
 function paintFooter (state) {
   const parts = [`<span id="footer-app">LinkView</span>`]
@@ -236,9 +258,23 @@ function paintFooter (state) {
   for (const [k, label] of HINTS) {
     parts.push(`<span class="kbd"><span class="brk">[</span><span class="key">${esc(k)}</span><span class="brk">]</span>:${esc(label)}</span>`)
   }
-  if (state.footerHint) parts.splice(1, parts.length, `<span class="kbd">${esc(state.footerHint)}</span>`)
+  if (state.footerHint) parts.splice(1, parts.length, hintHtml(state.footerHint))
+  $('footer-left').classList.toggle('hinting', !!state.footerHint)
   $('footer-left').innerHTML = parts.join('')
   $('footer-right').innerHTML = state.docked ? `<span class="docked">⇉ docked</span>` : ''
+}
+
+// A message in the footer stays on the footer's one line however long it is: the pane never
+// scrolls sideways for it and the grid above never moves. Its first part (up to the first " · ")
+// gives way with an ellipsis; what follows — usually the key to press — is the last to go.
+function hintHtml (text) {
+  const s = String(text)
+  const i = s.indexOf(' · ')
+  const head = i < 0 ? s : s.slice(0, i)
+  const tail = i < 0 ? '' : s.slice(i)
+  const keep = Math.min(head.length, 26)
+  return `<span class="f-hint" title="${esc(s)}"><span class="f-hint-head" style="min-width:${keep}ch">${esc(head)}</span>` +
+         (tail ? `<span class="f-hint-tail">${esc(tail)}</span>` : '') + `</span>`
 }
 
 // ':' / '/' prompt line (workspace-up3zx). The TUI draws its command / search prompt on the
