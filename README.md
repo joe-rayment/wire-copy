@@ -228,7 +228,7 @@ In Setup, Wire Copy keeps exactly three audio-engine settings: its URL (`AudioEn
 
 ### Cost management
 
-Narration cost is handled by audio-engine. Wire Copy enforces a monthly token cap for the analyzer (`OpenAiHierarchy:MonthlyTokenBudget`). A cost gate asks before unusually expensive podcast runs, using audio-engine's estimate. AI layouts are cached on disk to avoid regeneration.
+Narration cost is handled by audio-engine. Wire Copy enforces a monthly token cap for the analyzer (`OpenAiHierarchy:MonthlyTokenBudget`). Before an unusually expensive send to audio (a price over the threshold, or many stories that have never been narrated), `p` asks in one line on the page you are on, using audio-engine's estimate: `y` sends it, any other key doesn't. Setup → **Always confirm cost** makes it ask every time. AI layouts are cached on disk to avoid regeneration.
 
 ## Keybindings
 

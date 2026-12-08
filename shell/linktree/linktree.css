@@ -348,7 +348,8 @@ html, body {
 }
 .f-hint-head, .f-hint-tail { overflow: hidden; text-overflow: ellipsis; }
 .f-hint-head { flex: 0 1000 auto; }
-.f-hint-tail { flex: 0 1 auto; min-width: 0; }
+/* The last part never gives way: with any shrink at all it would show an ellipsis, however small. */
+.f-hint-tail { flex: none; }
 #footer-app { color: var(--tr-green); font-weight: 700; flex: none; }
 .f-shown { color: var(--tr-med); }
 .meter .m-on    { color: var(--tr-amber); }

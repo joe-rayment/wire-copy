@@ -874,7 +874,8 @@ internal class StatusBarRenderer
 
         // Not beside its own announcement: while "Audio ready: … · Shift+P opens it" is on the
         // line, an indicator with nothing else under way would say it twice.
-        var audio = CommandHandlers.AudioText.RepeatsWhatIsSaid(audioIndicator, context.ActiveAnnouncement?.Text)
+        // (The list views carry what is said as a plain status message, with no announcement.)
+        var audio = CommandHandlers.AudioText.RepeatsWhatIsSaid(audioIndicator, context.ActiveAnnouncement?.Text ?? context.StatusMessage)
             ? null
             : BuildAudioItem(audioIndicator);
         var podcast = audio ?? BuildPodcastActivityItem(podcastJobManager);

@@ -463,7 +463,7 @@ internal static class SettingsCommandHandler
                 costGateAlwaysShow ? "on" : "off",
                 costGateAlwaysShow ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
                 "Toggle",
-                helperText: "Pop the cost-gate modal even when the spend is below threshold");
+                helperText: "p asks about the cost before every send to audio, not only costly ones");
 
             // ---- Reading aloud (workspace-76pwr) ----
             helpers.WriteLine();
@@ -985,13 +985,13 @@ internal static class SettingsCommandHandler
                 next ? "true" : "false");
             ctx.NavigationService.SetStatusMessage(
                 next
-                    ? "Cost-gate will pop on every generate"
-                    : "Cost-gate will only pop above threshold");
+                    ? "p will ask about the cost before every send to audio"
+                    : "p will ask about the cost only when it is high");
         }
         catch (Exception ex)
         {
             ctx.Logger.LogWarning(ex, "Failed to toggle PodcastCostGateAlwaysShow");
-            ctx.NavigationService.SetStatusMessage("Failed to update cost-gate setting", StatusSeverity.Error);
+            ctx.NavigationService.SetStatusMessage("Could not change the cost setting", StatusSeverity.Error);
         }
     }
 

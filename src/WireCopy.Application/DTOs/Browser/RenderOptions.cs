@@ -115,6 +115,13 @@ public record RenderOptions
     public string? PodcastFeedUrl { get; init; }
 
     /// <summary>
+    /// workspace-ifd19: why the list's episode being narrated will NOT be published (audio-engine
+    /// has no storage bucket, no default feed…), or null when it will be or nothing is known yet.
+    /// The list's button says so while it is narrated, not only once it has ended.
+    /// </summary>
+    public string? PodcastNotPublishedWhy { get; init; }
+
+    /// <summary>
     /// Memory cache usage percentage (0-100). Used by the status bar to show
     /// a warning indicator when the cache is nearly full.
     /// </summary>

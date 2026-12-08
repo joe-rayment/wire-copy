@@ -83,7 +83,7 @@ internal class PodcastCtaRenderer
         {
             if (height >= HeroHeightThreshold && width >= 50)
             {
-                RenderGeneratingHeroBox(width, p, progressFraction, articleCount, options.PodcastFeedUrl);
+                RenderGeneratingHeroBox(width, p, progressFraction, options.PodcastFeedUrl, options.PodcastNotPublishedWhy);
             }
             else if (height >= CompactHeightThreshold && width >= 35)
             {
@@ -262,8 +262,8 @@ internal class PodcastCtaRenderer
         int width,
         ThemePalette p,
         double progressFraction,
-        int articleCount,
-        string? feedUrl)
+        string? feedUrl,
+        string? notPublishedWhy)
     {
         var (innerWidth, padStr) = ComputeHeroBox(width);
         var borderFg = p.GetCelebrationFg().AnsiFg;
@@ -274,9 +274,6 @@ internal class PodcastCtaRenderer
 
         var percent = (int)(Math.Clamp(progressFraction, 0.0, 1.0) * 100);
         var pctText = $" {percent}%";
-
-        var articleText = articleCount == 1 ? "1 article" : $"{articleCount} articles";
-        var subText = $"mixing {articleText} into a single episode";
 
         // Progress bar width: inner width minus indent, pctText, and small padding
         var barWidth = Math.Max(4, innerWidth - contentIndent - pctText.Length - 1);
@@ -298,22 +295,22 @@ internal class PodcastCtaRenderer
             $"{new string(' ', genTitlePad)}" +
             $"{borderFg}\u2502{Reset}");
 
-        // Lines 4-5: walk-away copy + Subscribe URL when a feed URL is set
-        // (workspace-y41e); fall back to the original 'mixing N articles'
-        // subtitle + blank when this is a local-only run.
+        // Lines 4-5 (workspace-ifd19): the walk-away line ALWAYS (it is narrated behind the page,
+        // nothing here needs waiting for), then where the episode goes: the feed to subscribe to,
+        // or, when audio-engine cannot publish it, that it stays on this computer and why.
         var availableForRow = Math.Max(10, innerWidth - contentIndent);
+        const string walkAway = "Keep reading \u2014 it is narrated behind the page. Shift+P shows it.";
+        var walkText = walkAway.Length > availableForRow ? walkAway[..availableForRow] : walkAway;
+        var walkPad = Math.Max(0, innerWidth - contentIndent - walkText.Length);
+        _helpers.WriteLine(
+            $"{padStr}{borderFg}\u2502{Reset}" +
+            $"{new string(' ', contentIndent)}" +
+            $"{subtitleFg}{walkText}{Reset}" +
+            $"{new string(' ', walkPad)}" +
+            $"{borderFg}\u2502{Reset}");
+
         if (!string.IsNullOrEmpty(feedUrl))
         {
-            const string walkAway = "Keep reading \u2014 it is narrated behind the page. Shift+P shows it.";
-            var walkText = walkAway.Length > availableForRow ? walkAway[..availableForRow] : walkAway;
-            var walkPad = Math.Max(0, innerWidth - contentIndent - walkText.Length);
-            _helpers.WriteLine(
-                $"{padStr}{borderFg}\u2502{Reset}" +
-                $"{new string(' ', contentIndent)}" +
-                $"{subtitleFg}{walkText}{Reset}" +
-                $"{new string(' ', walkPad)}" +
-                $"{borderFg}\u2502{Reset}");
-
             const string subscribeLabel = "Subscribe: ";
             var urlBudget = Math.Max(10, availableForRow - subscribeLabel.Length);
             var urlText = feedUrl!.Length <= urlBudget
@@ -329,16 +326,22 @@ internal class PodcastCtaRenderer
                 $"{new string(' ', urlPad)}" +
                 $"{borderFg}\u2502{Reset}");
         }
-        else
+        else if (!string.IsNullOrWhiteSpace(notPublishedWhy))
         {
-            var subPad = Math.Max(0, innerWidth - contentIndent - subText.Length);
+            // Short enough for the box (about 65 columns): the cause is what matters here; the
+            // audio page says the rest (saved on this computer, SET UP PUBLISHING).
+            var why = $"\u26a0 Not published: {notPublishedWhy.Trim().TrimEnd('.')}";
+            var whyText = why.Length > availableForRow ? why[..(availableForRow - 1)] + "\u2026" : why;
+            var whyPad = Math.Max(0, innerWidth - contentIndent - whyText.Length);
             _helpers.WriteLine(
                 $"{padStr}{borderFg}\u2502{Reset}" +
                 $"{new string(' ', contentIndent)}" +
-                $"{subtitleFg}{subText}{Reset}" +
-                $"{new string(' ', subPad)}" +
+                $"{p.GetWarningFg().AnsiFg}{whyText}{Reset}" +
+                $"{new string(' ', whyPad)}" +
                 $"{borderFg}\u2502{Reset}");
-
+        }
+        else
+        {
             _helpers.WriteLine($"{padStr}{borderFg}\u2502{Reset}{new string(' ', innerWidth)}{borderFg}\u2502{Reset}");
         }
 

@@ -265,11 +265,12 @@ function paintFooter (state) {
 }
 
 // A message in the footer stays on the footer's one line however long it is: the pane never
-// scrolls sideways for it and the grid above never moves. Its first part (up to the first " · ")
-// gives way with an ellipsis; what follows — usually the key to press — is the last to go.
+// scrolls sideways for it and the grid above never moves. Everything up to its last " · " gives
+// way with an ellipsis; the last part — the key to press ("y sends it", "Shift+P shows it") — is
+// the last to go.
 function hintHtml (text) {
   const s = String(text)
-  const i = s.indexOf(' · ')
+  const i = s.lastIndexOf(' · ')
   const head = i < 0 ? s : s.slice(0, i)
   const tail = i < 0 ? '' : s.slice(i)
   const keep = Math.min(head.length, 26)

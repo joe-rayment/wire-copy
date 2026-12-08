@@ -7,7 +7,8 @@
 //
 //   A  nothing set up        Settings row, routine page, a run from start to finish, the
 //                            launcher badge, the routine's card, the run page and its fix;
-//                            the podcast made by hand with p on a reading list
+//                            the podcast made by hand with p on a reading list (sent to
+//                            audio, ends "saved, not published", the audio page and its fix)
 //   B  a bucket strangers can list   (audio-engine refuses it)
 //   C  a good bucket, no feed yet
 //   D  a feed, not chosen as the default
@@ -219,7 +220,9 @@ try {
     return null
   }
 
-  // The podcast made by hand: a story saved to the Reading List, then p (stage A6).
+  // The podcast made by hand: a story saved to the Reading List, then p (stage A6). p sends it
+  // to audio and leaves the list on screen (workspace-ifd19); the list says by itself when it has
+  // ended (here: saved, NOT published), and Shift+P opens the audio page with the cause and the fix.
   const podcastByHand = async () => {
     await k('o', 800); env.type(`http://127.0.0.1:${FPORT}/`); await k('Return', 9000)
     // s on a section heading offers a routine; on a story it saves the story. Light a story first.
@@ -236,32 +239,41 @@ try {
     await k('Escape', 1500); await k('Escape', 1500)
     await k('2', 600); await k('Return', 2500)
     console.log('[A6 reading list] ' + (await termText()).slice(0, 200))
-    await k('p', 200)
-    const during = await pollTermText(term, 'Will NOT be published', 30000)
+    await k('p', 1800)
+    // While it is narrated the list's button says to keep reading, and — once audio-engine has
+    // said where the episode goes — that it will NOT be published, and why.
+    let t6 = ''
+    const strip = x => x.replace(/[─╭╮╰╯│]/g, ' ').replace(/\s+/g, ' ')
+    for (const t0 = Date.now(); Date.now() - t0 < 20000; await sleep(500)) { t6 = strip(await termText()); if (/Not published: /.test(t6)) break }
+    console.log('[A6 while it is narrated] ' + t6.slice(0, 420))
+    check('A6 p on the list leaves the list on screen and says it is narrated behind it (no screen of its own)',
+      /Reading List \(1 item\)/.test(t6) && /Keep reading — it is narrated behind the page\. Shift\+P shows it\./.test(t6) && !/Generating Podcast/i.test(t6), t6.slice(0, 300))
+    check('A6 and, while it is narrated, that it will NOT be published and why',
+      /⚠ Not published: audio-engine has no storage bucket set [^…]/.test(t6), t6.slice(0, 420))
     shot('A6-podcast-under-way')
-    let t6 = during.txt.replace(/\s+/g, ' ')
-    console.log('[A6 while generating] ' + (t6.match(/Will save to.{0,400}/) || [t6.slice(0, 600)])[0])
-    check('A6 while the podcast is made the screen warns it will NOT be published, why, and where to set it',
-      /⚠ Will NOT be published: audio-engine has no storage bucket set\. The episode stays on this computer\./.test(t6) && /Set it up: Settings \(c on the launcher\), Podcast feed\./.test(t6), (t6.match(/Will NOT be published.{0,200}/) || [t6.slice(0, 300)])[0])
-    const done = await pollTermText(term, 'saved on this computer, NOT published', 180000)
-    await sleep(1500)
-    t6 = (await termText())
-    console.log('[A6 result] ' + t6.slice(0, 900))
-    check('A6 the result is a warning, not a tick: "saved on this computer, NOT published", with the cause',
-      done.ok && /⚠ Podcast saved on this computer, NOT published/.test(t6) && /Not published: audio-engine has no storage bucket set\./.test(t6) && !/✓ Podcast saved/.test(t6), t6.slice(0, 300))
-    check('A6 and it offers f to set up the podcast feed', /Press f to set up the podcast feed in audio-engine, then r to run this again\./.test(t6) && /f:set up the podcast feed/.test(t6), t6.slice(-300))
-    shot('A6-podcast-result')
+    // Said in passing ("⚠ Audio saved, not published: Reading List · Shift+P says why"), then the line.
+    for (const t0 = Date.now(); Date.now() - t0 < 180000; await sleep(700)) { t6 = strip(await termText()); if (/audio saved, not published/i.test(t6)) break }
+    console.log('[A6 when it ended] ' + t6.slice(-260))
+    check('A6 when it ends the list says, without being asked, that it was saved and NOT published',
+      /⚠ (audio saved, not published · Shift\+P|Audio saved, not published: Reading List · Shift\+P says why)/.test(t6) && !/audio ready/i.test(t6), t6.slice(-300))
+    shot('A6-podcast-ended')
+    await k('shift+p', 2500)
+    let s6 = await pane()
+    console.log('[A6 audio page] ' + says(s6) + ' tiles: ' + tiles(s6))
+    check('A6 Shift+P opens the audio page: "Saved, not published", the cause (no storage bucket), and SET UP PUBLISHING',
+      s6.screen === 'audio' && s6.title === 'Saved, not published' && /not published: audio-engine has no storage bucket set/i.test(s6.tagline || '') && !!slot(s6, 'SET UP PUBLISHING'), says(s6) + ' ' + tiles(s6))
+    shot('A6-audio-page')
     const n = opened().length
-    await k('f', 500)
+    await jumpTo('SET UP PUBLISHING'); await k('Return', 500)
     for (let i = 0; i < 40 && opened().length === n; i++) await sleep(500)
     await sleep(1500)
-    t6 = await termText()
-    console.log('[A6 after f] ' + t6.slice(0, 700))
-    check('A6 f opens audio-engine\'s settings page', opened().length === n + 1 && opened().at(-1) === `${EURL}/#/settings`, JSON.stringify(opened().slice(n)))
-    check('A6 and the screen says, in full, what was opened and what to do there',
-      /Opened audio-engine’s podcast feed settings\. Under Podcast feeds, set the storage bucket and its key, then choose the Default feed\./.test(t6), (t6.match(/Opened audio-engine.{0,200}/) || [t6.slice(-300)])[0])
-    shot('A6-podcast-result-after-f')
-    await k('Return', 2000); await k('Escape', 1500); await k('Escape', 1500)
+    s6 = await pane()
+    console.log('[A6 after SET UP PUBLISHING] ' + says(s6))
+    check('A6 Enter on SET UP PUBLISHING opens audio-engine\'s settings page', opened().length === n + 1 && opened().at(-1) === `${EURL}/#/settings`, JSON.stringify(opened().slice(n)))
+    check('A6 and the page says, in full, what was opened, what to do there, and how to send it again',
+      /Opened audio-engine’s podcast feed settings\. Under Podcast feeds, set the storage bucket and its key, then choose the Default feed\..*Then send it again: r/.test(s6.setupHint || ''), says(s6))
+    shot('A6-audio-page-after-set-up')
+    await k('Escape', 1500); await k('Escape', 1500); await k('Escape', 1500)
   }
 
   check('launcher painted', (await pollTermText(term, 'Go to URL', 90000)).ok)

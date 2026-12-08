@@ -97,6 +97,7 @@ public partial class BrowserOrchestrator
             AudioIndicator = GetAudioIndicator(),
             PodcastArticleCount = isLauncher ? 0 : GetPodcastArticleCount(),
             PodcastFeedUrl = isLauncher ? null : ActiveListSend()?.Targets?.FeedUrl,
+            PodcastNotPublishedWhy = isLauncher ? null : ActiveListSend()?.Targets?.NotPublishedWhy,
             CacheUsagePercent = isLauncher ? 0 : GetCacheUsagePercent(),
             LayoutVariantLabel = isLauncher ? null : GetLayoutVariantLabel(),
             LayoutVariant = _layoutVariantProvider.GetCurrentVariant(navContext.ViewMode),

@@ -19,6 +19,7 @@
 // (the site), and a program that writes down what the app asked the computer to open.
 //
 //   source ~/.local/bin/x-env.sh && node shell/gates/probe-send-to-audio.mjs [--no-build]
+// Stage G turns Setup's "Always confirm cost" on in this run's own settings file (never the user's).
 // Environment: PROBE_DISPLAY, PROBE_CDP, FIXTURE_PORT, ENGINE_PORT, PROBE_DLL.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -123,7 +124,9 @@ try {
       const t = await findTarget(env.cdpPort, x => (x.url || '').includes('linktree.html'), 4000, 'linktree.html')
       const c = await Cdp.connect(t.webSocketDebuggerUrl)
       const v = JSON.parse(await c.eval(`JSON.stringify((() => {
-        const box = e => { if (!e) return null; const b = e.getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom), text: e.textContent, clipped: e.scrollWidth > e.clientWidth + 1 } }
+        // clipped: the text laid out is wider than its box by any amount (an ellipsis shows then);
+        // scrollWidth rounds to whole pixels and misses a fraction of a pixel.
+        const box = e => { if (!e) return null; const b = e.getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(e); const natural = r.getBoundingClientRect().width; return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom), text: e.textContent, natural: Math.round(natural * 10) / 10, width: Math.round(b.width * 10) / 10, clipped: natural > b.width + 0.25 || e.scrollWidth > e.clientWidth } }
         const q = sel => box(document.querySelector(sel))
         const stage = document.getElementById('stage')
         return { sideways: stage.scrollWidth - stage.clientWidth, footer: q('#footer-row'), app: q('#footer-app'), head: q('.f-hint-head'), tail: q('.f-hint-tail'), masthead: q('#masthead-inner'), title: q('#pagetitle'), shown: q('.hr-shown'), audio: q('.hr-audio') }
@@ -422,12 +425,59 @@ try {
     saved && /Reading List \(1 item\)/.test(tt) && /GENERATING\.\.\./.test(tt) && /Keep reading — it is narrated behind the page\. Shift\+P shows it\./.test(tt) && !/Generating Podcast/.test(tt), tt.slice(0, 300))
   check('F1 and the list\'s status bar carries the line about audio', /♫ (sent to audio|Sent to audio|narrating|collecting|getting ready|starting|putting together|publishing)/.test(listBar), listBar)
   shot('F1-list-sent')
-  const done = await pollTermText(term, 'audio ready', 90000)
-  check('F2 and the list view says when it is ready', done.ok, done.txt.replace(/\s+/g, ' ').slice(-200))
+  // "♫ Audio ready: Reading List · Shift+P opens it" in passing, then "♫ audio ready · Shift+P".
+  let doneTxt = ''
+  for (const t0 = Date.now(); Date.now() - t0 < 90000; await sleep(500)) { doneTxt = await termText(); if (/audio ready/i.test(doneTxt)) break }
+  check('F2 and the list view says when it is ready', /audio ready/i.test(doneTxt), doneTxt.slice(-200))
   const readyBar = (await term.eval('window.__termText()').catch(() => '')).split('\n').map(r => r.replace(/\s+$/, '')).filter(Boolean).slice(-1)[0] || ''
   console.log(`[F2 the list's status bar] ${JSON.stringify(readyBar)}`)
   check('F2 its status bar says so once, with the key that opens it', (readyBar.match(/audio ready/gi) || []).length === 1 && /Shift\+P/.test(readyBar), readyBar)
   shot('F2-list-ready')
+
+  // ═════ G. The cost question: Setup → Always confirm cost on, then p on a story asks in one
+  // line on the page; any other key keeps it back, y sends it.
+  console.log('\n===== G. the cost question')
+  for (let i = 0; i < 4 && !/Go to URL/.test(await termText()); i++) await k('Escape', 1500)
+  await k('o', 800); env.type(`http://127.0.0.1:${FPORT}/`); await k('Return', 2000)
+  t = await untilTree('the site again', s => s.title === siteTitle && (s.items || []).length > 3 && !s.loading, 40000)
+  await k('colon', 600); env.type('config'); await k('Return', 2500)
+  const rows = async () => (await term.eval('window.__termText()').catch(() => '')).split('\n')
+  const costRow = async () => (await rows()).find(r => /Always confirm cost/.test(r)) || ''
+  let row = await costRow()
+  for (let i = 0; i < 30 && row && !row.includes('▌'); i++) { await k('Down', 350); row = await costRow() }
+  console.log(`[G0 Setup] the row: ${JSON.stringify(row.trim())}`)
+  const wasOn = /\bon\b/.test(row.replace(/Always confirm cost/, ''))
+  if (row.includes('▌') && !wasOn) { await k('Return', 1500); row = await costRow() }
+  console.log(`[G0 after Enter] the row: ${JSON.stringify(row.trim())}`)
+  check('G0 Setup turns "Always confirm cost" on, and its words fit what now happens', row.includes('▌') && /\bon\b/.test(row.replace(/Always confirm cost/, '')) && /p asks about the cost/.test((await rows()).join(' ')), row.trim())
+  for (let i = 0; i < 4; i++) { const sh0 = await showing(); if (sh0.tree && (await tree()).title === siteTitle) break; await k('Escape', 1500) }
+  const sentBefore = (appLog().match(/Sent to audio: '/g) || []).length
+  const story = await lightAStory()
+  await k('p', 600)
+  t = await untilTree('the cost question', s => /y sends it, any other key doesn't$/.test(s.footerHint || ''), 20000)
+  sh = await showing()
+  console.log(`[G1 p with the setting on] lit ${JSON.stringify(story.title)}; footer ${JSON.stringify(t.footerHint)}; showing ${JSON.stringify(sh)}`)
+  const gl = await paneLook()
+  check('G1 the key to press is in sight: the footer ends "y sends it, any other key doesn\'t", whole',
+    !!(gl.tail && gl.footer) && / · y sends it, any other key doesn't$/.test(gl.tail.text) && !gl.tail.clipped && gl.tail.r <= gl.footer.r + 1 && gl.sideways <= 0, JSON.stringify({ head: gl.head, tail: gl.tail }))
+  check('G1 p asks about the cost in one line on the page itself (no screen of its own)',
+    /^Send 1 article · .+ · y sends it, any other key doesn't$/.test(t.footerHint || '') && sh.tree === true && sh.tiles === false && t.title === siteTitle, JSON.stringify(t.footerHint))
+  shot('G1-cost-question-on-the-page')
+  await k('n', 1500)
+  t = await tree()
+  const sentAfterNo = (appLog().match(/Sent to audio: '/g) || []).length
+  console.log(`[G2 n] footer ${JSON.stringify(t.footerHint)}; sends logged ${sentBefore} -> ${sentAfterNo}`)
+  check('G2 any other key keeps it back, and says so', t.footerHint === 'Not sent to audio' && sentAfterNo === sentBefore, `${JSON.stringify(t.footerHint)}; sends ${sentBefore} -> ${sentAfterNo}`)
+  await k('p', 600)
+  t = await untilTree('the cost question again', s => /y sends it, any other key doesn't$/.test(s.footerHint || ''), 20000)
+  await k('y', 1500)
+  t = await untilTree('the send after y', s => /^♫ Sent to audio: /.test(s.footerHint || ''), 8000)
+  const sentAfterYes = appLog().split('\n').filter(l => /Sent to audio: '/.test(l))
+  console.log(`[G3 y] footer ${JSON.stringify(t.footerHint)}; audio line ${JSON.stringify(t.audio)}; last send logged: ${(sentAfterYes.slice(-1)[0] || '').slice(-120)}`)
+  check('G3 y sends it: the page says so, the send is that story, and the page stays',
+    /^♫ Sent to audio: /.test(t.footerHint || '') && sentAfterYes.length === sentBefore + 1 && sentAfterYes.slice(-1)[0].includes(String(story.title).slice(0, 20)) && t.title === siteTitle,
+    `${JSON.stringify(t.footerHint)} / ${(sentAfterYes.slice(-1)[0] || '').slice(-120)}`)
+  shot('G3-sent-after-yes')
 
   watching = false
   if (watcher) await watcher
