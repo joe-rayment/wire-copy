@@ -13,6 +13,11 @@
 //             a two-line note is listed as too short and never sent; Shift+P shows the send like
 //             any other; p sends a mail again and the engine answers with the same job; quitting
 //             mid-narration and starting again still ends with one episode
+//   --feed    (its own run, not part of --all) the same with the REAL audio-engine, its stand-in
+//             voice and a stand-in bucket: the feed's own RSS file, read as a podcast app reads
+//             it, lists the newsletter once and its audio address answers with audio; p on the
+//             mail again leaves ONE episode in the feed. Needs scripts/sandbox-audio-engine.sh,
+//             'source ~/.local/bin/ae-env.sh' and fake-gcs-server on the PATH.
 //
 // Stand-ins, all on this machine: smtp4dev (real SMTP in, real IMAP out; installed into
 // ~/.local/smtp4dev on first use) behind scripts/mail_fixture.py's TLS front on port 993 with
@@ -20,8 +25,9 @@
 // The messages are sent with real SMTP by scripts/mail_fixture.py.
 //
 //   source ~/.local/bin/x-env.sh && node shell/gates/probe-mail.mjs --arrive [--no-build]
-// Environment: PROBE_DISPLAY, PROBE_CDP, ENGINE_PORT, SMTP_PORT, IMAP_PORT, PROBE_DLL.
+// Environment: PROBE_DISPLAY, PROBE_CDP, ENGINE_PORT, SMTP_PORT, IMAP_PORT, PLAIN_PORT, STORAGE_PORT, GUARD_PORT, PROBE_DLL.
 import fs from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -31,9 +37,19 @@ import { Env, Cdp, attach, findTarget, pollTermText, sleep, buildTui, check, sum
 const argv = process.argv.slice(2)
 const STAGES = ['arrive', 'audio']
 const want = s => argv.includes('--all') || argv.includes('--' + s)
-if (!STAGES.some(want)) {
-  console.log(`usage: node shell/gates/probe-mail.mjs ${STAGES.map(s => '--' + s).join(' | ')} | --all  [--no-build]`)
+const FEED = argv.includes('--feed') // the real engine instead of the stand-in: a run of its own
+if ((!STAGES.some(want) && !FEED) || (FEED && STAGES.some(want))) {
+  console.log(`usage: node shell/gates/probe-mail.mjs ${STAGES.map(s => '--' + s).join(' | ')} | --all  [--no-build]\n       node shell/gates/probe-mail.mjs --feed [--no-build]   (the real audio-engine; a run of its own)`)
   process.exit(2)
+}
+const AE_HOME = process.env.AUDIO_ENGINE_HOME
+if (FEED) {
+  if (!AE_HOME || !fs.existsSync(path.join(AE_HOME, 'src', 'AudioEngine.Server'))) {
+    console.error('no audio-engine checkout: run scripts/sandbox-audio-engine.sh and source ~/.local/bin/ae-env.sh'); process.exit(2)
+  }
+  try { execFileSync('fake-gcs-server', ['-h'], { stdio: 'ignore' }) } catch (e) {
+    if (e.code === 'ENOENT') { console.error('fake-gcs-server is not on the PATH (github.com/fsouza/fake-gcs-server, one binary)'); process.exit(2) }
+  }
 }
 if (!argv.includes('--no-build') && !process.env.PROBE_DLL) buildTui('Release')
 
@@ -107,13 +123,59 @@ i.logout()
 print(json.dumps({'count': n, 'flags': [re.search(rb'FLAGS \\(([^)]*)\\)', r).group(1).decode() for r in rows if r]}))
 `]).toString())
 
-// ── the audio engine stand-in: a job takes twelve seconds, the same job sent twice is one job (as with the
-// real engine), and the log holds what each chapter's text starts with
+// ── the audio engine. Normally a stand-in: a job takes twelve seconds, the same job sent twice is one job
+// (as with the real engine), and the log holds what each chapter's text starts with.
 const ELOG = path.join(base, 'engine.log')
-const engine = spawn('python3', [path.join(ROOT, 'scripts', 'fake_audio_engine.py'), '--port', String(EPORT), '--log', ELOG, '--chunk-seconds', '12', '--idempotent', '--log-text'], { stdio: 'ignore' })
 const engineLog = () => { try { return fs.readFileSync(ELOG, 'utf8') } catch { return '' } }
-started.push(engine)
-await untilPort(EPORT, 'the audio engine stand-in')
+const EURL = `http://127.0.0.1:${EPORT}`
+let engineEnv = { AUDIO_ENGINE_HOME: noEngine }
+let stopRealEngine = () => {}
+const api = async (method, p, body) => {
+  const r = await fetch(EURL + p, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) })
+  const t = await r.text()
+  try { return { status: r.status, json: JSON.parse(t) } } catch { return { status: r.status, text: t.slice(0, 300) } }
+}
+const GPORT = Number(process.env.STORAGE_PORT || 4455)
+const LPORT = Number(process.env.GUARD_PORT || 4456)
+const BUCKET = 'wc-mail-feeds'
+if (!FEED) {
+  const engine = spawn('python3', [path.join(ROOT, 'scripts', 'fake_audio_engine.py'), '--port', String(EPORT), '--log', ELOG, '--chunk-seconds', '12', '--idempotent', '--log-text'], { stdio: 'ignore' })
+  started.push(engine)
+  await untilPort(EPORT, 'the audio engine stand-in')
+} else {
+  // --feed: the REAL audio-engine (read and run from its checkout, never changed), narrating with its own
+  // stand-in voice, publishing to a stand-in for Google Cloud Storage that this probe then reads like a podcast app.
+  const engineData = path.join(base, 'engine-data')
+  const engineVoices = path.join(base, 'engine-voices')
+  for (const d of [engineData, engineVoices]) fs.mkdirSync(d, { recursive: true })
+  engineEnv = {
+    AUDIO_ENGINE_HOME: AE_HOME,
+    AudioEngine__DataDir: engineData,
+    AudioEngine__VoicesDir: engineVoices,
+    Chatterbox__UvPath: 'python3', Chatterbox__UvArgs: ' ', FAKE_CB_SLOW_MS: '300',
+    Chatterbox__WorkerRelativePath: path.join(AE_HOME, 'tests', 'AudioEngine.Tests', 'Fixtures', 'fake_chatterbox_worker.py'),
+    STORAGE_EMULATOR_HOST: `http://127.0.0.1:${GPORT}`,
+    AudioEngine__Feeds__PublicBaseUrl: `http://127.0.0.1:${GPORT}`,
+    AudioEngine__Feeds__ListGuardBaseUrl: `http://127.0.0.1:${LPORT}`
+  }
+  const storage = spawn('fake-gcs-server', ['-scheme', 'http', '-host', '127.0.0.1', '-port', String(GPORT), '-public-host', `127.0.0.1:${GPORT}`, '-backend', 'memory'], { stdio: 'ignore' })
+  started.push(storage)
+  // "Can strangers list this bucket?" 403 = no, which is what the engine wants to hear before it publishes.
+  const guard = http.createServer((req, res) => { res.statusCode = 403; res.setHeader('content-type', 'application/json'); res.end('{}') })
+  await new Promise(resolve => guard.listen(LPORT, '127.0.0.1', resolve))
+  const engineUp = async () => { try { return (await api('GET', '/healthz')).status === 200 } catch { return false } }
+  stopRealEngine = () => { try { return execFileSync(path.join(AE_HOME, 'run'), ['stop', String(EPORT)], { env: process.env }).toString().trim() } catch (e) { return `stop failed: ${String(e.stderr || e.message).split('\n')[0]}` } }
+  if (await engineUp()) console.log(`[mail] something already answers on ${EURL}: ${stopRealEngine()}`)
+  console.log('[mail] starting the real audio-engine (its first start builds it; a few minutes)')
+  spawn(path.join(AE_HOME, 'dotnet'), ['run', '--project', 'src/AudioEngine.Server', '-c', 'Release'],
+    { cwd: AE_HOME, stdio: 'ignore', detached: true, env: { ...process.env, ...engineEnv, ASPNETCORE_URLS: EURL, AUTH_DISABLED: '1' } }).unref()
+  let up = false
+  for (let i = 0; i < 480 && !(up = await engineUp()); i++) await sleep(1000)
+  if (!up) { console.error('[mail] the real audio-engine did not come up'); for (const p of started) { try { p.kill('SIGKILL') } catch {} } process.exit(1) }
+  await untilPort(GPORT, 'the storage stand-in')
+  const commit = (() => { try { return execFileSync('git', ['-C', AE_HOME, 'log', '-1', '--format=%h %ad', '--date=short']).toString().trim() } catch { return '?' } })()
+  console.log(`[mail] real audio-engine ${commit} on ${EURL}; storage stand-in on ${GPORT}; list guard on ${LPORT}`)
+}
 
 // The app starts from the run directory, so its logs never mix with <repo>/logs.
 const wrapper = path.join(base, 'dotnet-here.sh')
@@ -122,8 +184,8 @@ fs.writeFileSync(path.join(binDir, 'xdg-open'), `#!/bin/sh\necho "$@" >> "${path
 Object.assign(env.extraEnv, {
   WIRECOPY_SHELL_DOTNET: wrapper, WC_PROBE_CWD: appCwd, WC_PROBE_REAL_DOTNET: path.join(ROOT, 'dotnet'),
   ...(process.env.PROBE_DLL ? { WIRECOPY_SHELL_TUI_DLL: process.env.PROBE_DLL } : {}),
-  AUDIO_ENGINE_URL: `http://127.0.0.1:${EPORT}`,
-  AUDIO_ENGINE_HOME: noEngine,
+  AUDIO_ENGINE_URL: EURL,
+  ...engineEnv,
   SSL_CERT_FILE: path.join(certDir, 'bundle.pem'), // this run, and only this run, trusts the stand-in's certificate
   WIRECOPY_MAIL_EVERY_SECONDS: '6', // a person waits five minutes; the probe waits six seconds
   PATH: `${binDir}:${process.env.PATH}`
@@ -536,12 +598,99 @@ try {
       madeB === 1 && sameB >= 1 && jobs().length === 2, since().filter(l => /^JOB /.test(l)).join(' ; '))
     await k('Escape', 1200)
   }
+
+  if (FEED) {
+    const T = 'The Long Read: Why Lighthouses Still Matter'
+    const tileBy = async re => slots(await page()).find(x => re.test(x.title)) || {}
+    const said = []
+    const watch = async (re, done, ms) => {
+      const t0 = Date.now()
+      while (Date.now() - t0 < ms) {
+        const t = await tileBy(re)
+        if (t.hint && said[said.length - 1] !== t.hint) said.push(t.hint)
+        if (t.hint && done.test(t.hint)) return t
+        await sleep(400)
+      }
+      return null
+    }
+    const preflight = async () => {
+      const r = await api('GET', '/v1/preflight?feed=%40default')
+      const stop = (r.json?.checks || []).find(c => c.area === 'publishing' && (c.status === 'warn' || c.status === 'fail'))
+      return `willPublish=${r.json?.willPublish} ${stop ? `${stop.id}: ${stop.message}` : '(no publishing check failed)'}`
+    }
+    // The feed as a podcast app sees it: its address from the engine, then plain HTTP to the bucket.
+    const readFeed = async () => {
+      const feeds = await api('GET', '/v1/feeds')
+      const feed = (Array.isArray(feeds.json) ? feeds.json : feeds.json?.items || feeds.json?.feeds || []).find(f => f.name === 'wire-copy') || {}
+      if (!feed.subscribeUrl) return { address: null, items: [], raw: JSON.stringify(feeds.json || feeds.text).slice(0, 200) }
+      const xml = await (await fetch(feed.subscribeUrl)).text()
+      const items = [...xml.matchAll(/<item>[\s\S]*?<\/item>/g)].map(m => ({
+        title: (m[0].match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/) || [])[1] || '',
+        url: ((m[0].match(/<enclosure[^>]*url="([^"]+)"/) || [])[1] || '').replace(/&amp;/g, '&'),
+        length: Number((m[0].match(/<enclosure[^>]*length="(\d+)"/) || [])[1] || -1),
+        type: (m[0].match(/<enclosure[^>]*type="([^"]+)"/) || [])[1] || ''
+      }))
+      return { address: feed.subscribeUrl, items }
+    }
+
+    console.log('\n===== FEED 1. A bucket, a feed and the default feed are set in audio-engine (its own settings, as its page would set them)')
+    await fetch(`http://127.0.0.1:${GPORT}/storage/v1/b?project=probe`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: BUCKET }) })
+    const set1 = (await api('PUT', '/v1/settings', { FeedsBucket: BUCKET })).status
+    const made = (await api('POST', '/v1/feeds', { name: 'wire-copy', title: 'Wire Copy' })).status
+    const set2 = (await api('PUT', '/v1/settings', { DefaultFeed: 'wire-copy' })).status
+    const ready = await preflight()
+    console.log(`      bucket HTTP ${set1}, feed HTTP ${made}, default feed HTTP ${set2}; the engine says: ${ready}`)
+    check('audio-engine says an episode sent to the default feed will be published', /willPublish=true/.test(ready), ready)
+
+    console.log('\n===== FEED 2. The account is typed in, a newsletter is forwarded to it, and nothing is pressed')
+    let s = await openMail()
+    await fillForm({ address: ADDRESS, password: PASSWORD, server: 'localhost', folder: null, onlyFrom: null })
+    s = await untilPage('the mailbox to be read', x => x.screen === 'mail' && /^Reading reader@mail\.test · INBOX/.test(x.tagline || ''), 25000)
+    check('the mailbox is being read', /^Reading reader@mail\.test · INBOX/.test(s.tagline || ''), says(s))
+    sendMail('forwarded')
+    let t = await watch(/Lighthouses/, /in your podcast feed|not published|no episode/, 240000)
+    console.log('      its tile said, in turn:\n' + said.map(x => '        ' + x).join('\n'))
+    s = await show('page')
+    shot('feed-in-feed')
+    check('with no key pressed the forwarded newsletter\'s tile ends at "in your podcast feed"', !!t && /^Harbour Letters · in your podcast feed · /.test(t.hint), `${t && t.hint} ${t && t.alert ? '— ' + t.alert : ''}`)
+
+    console.log('\n===== FEED 3. The feed, read the way a podcast app reads it')
+    let feed = await readFeed()
+    console.log(`      ${feed.address}\n      ${feed.items.length} item(s): ${feed.items.map(i => `${i.title} [${i.type}, ${i.length} bytes] ${i.url}`).join(' | ') || feed.raw || ''}`)
+    check('the feed\'s RSS file lists ONE episode, named for the newsletter and its original sender', feed.items.length === 1 && feed.items[0].title.includes(`${T} · Harbour Letters`), feed.items.map(i => i.title).join(' | '))
+    let audio = { status: 0, bytes: 0, type: '', head: '' }
+    if (feed.items[0]?.url) {
+      const r = await fetch(feed.items[0].url)
+      const buf = Buffer.from(await r.arrayBuffer())
+      audio = { status: r.status, bytes: buf.length, type: r.headers.get('content-type') || '', head: buf.subarray(4, 12).toString('latin1') }
+    }
+    console.log(`      its audio address answered HTTP ${audio.status}, ${audio.bytes} bytes, ${audio.type}, file starts "${audio.head}"`)
+    check('the episode\'s audio address answers 200 with an audio file of the size the feed states',
+      audio.status === 200 && audio.bytes > 1000 && audio.bytes === feed.items[0]?.length && /^ftyp/.test(audio.head), JSON.stringify(audio))
+
+    console.log('\n===== FEED 4. p on the mail sends it again: the real engine answers with the same job, and the feed still has one episode')
+    let lit = (s.slots || [])[s.selectedIndex] || {}
+    await k('p', 900)
+    s = await untilPage('the page to say it was sent', x => /Sent to audio/.test(x.setupHint || ''), 8000)
+    console.log(`      lit: ${lit.title} · the page says: ${s.setupHint}`)
+    await sleep(3000)
+    said.length = 0
+    t = await watch(/Lighthouses/, /in your podcast feed|not published|no episode/, 180000)
+    await sleep(4000)
+    feed = await readFeed()
+    console.log(`      its tile: ${said.join(' | ')}\n      the feed now: ${feed.items.length} item(s): ${feed.items.map(i => i.title).join(' | ')}`)
+    shot('feed-sent-again')
+    check('after p the tile is back at "in your podcast feed" and the feed lists the newsletter ONCE',
+      /Lighthouses/.test(lit.title || '') && !!t && /in your podcast feed/.test(t.hint) && feed.items.length === 1, `${t && t.hint} · ${feed.items.length} item(s)`)
+    await k('Escape', 1200)
+  }
 } catch (e) {
   console.log('PROBE ERROR:', e && e.stack ? e.stack : e)
   check('the probe ran to the end', false, String(e && e.message))
 } finally {
   finishing = true
   env.down()
+  if (FEED) console.log(`[mail] the real audio-engine: ${stopRealEngine()}`)
   for (const p of started) { try { p.kill('SIGKILL') } catch {} }
 }
 process.exit(summary() ? 1 : 0)
