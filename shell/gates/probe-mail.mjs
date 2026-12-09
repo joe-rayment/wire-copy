@@ -1,0 +1,418 @@
+#!/usr/bin/env node
+// workspace-ja1oc — "mail in" as a person does it, in the real desktop shell: type a mail
+// account into Wire Copy, send mail to that address, and find it kept (and, later stages,
+// narrated and readable) with nothing else running by hand.
+//
+//   --arrive  a wrong password is said on the Mail page and on the home footer; with the right
+//             one the mail already in the box is left alone; a forwarded newsletter, a text
+//             note and a stranger's mail are sent over SMTP and show up, the last two with no
+//             key pressed; the kept text has no forwarding header, no footer, no web address;
+//             the mailbox itself is untouched; the password is nowhere on disk or in the log
+//
+// Stand-ins, all on this machine: smtp4dev (real SMTP in, real IMAP out; installed into
+// ~/.local/smtp4dev on first use) behind scripts/mail_fixture.py's TLS front on port 993 with
+// a certificate only this run trusts (SSL_CERT_FILE), and scripts/fake_audio_engine.py.
+// The messages are sent with real SMTP by scripts/mail_fixture.py.
+//
+//   source ~/.local/bin/x-env.sh && node shell/gates/probe-mail.mjs --arrive [--no-build]
+// Environment: PROBE_DISPLAY, PROBE_CDP, ENGINE_PORT, SMTP_PORT, IMAP_PORT, PROBE_DLL.
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn, execFileSync } from 'node:child_process'
+import { Env, Cdp, attach, findTarget, pollTermText, sleep, buildTui, check, summary, ROOT, OUT } from './lib.mjs'
+
+const argv = process.argv.slice(2)
+const STAGES = ['arrive']
+const want = s => argv.includes('--all') || argv.includes('--' + s)
+if (!STAGES.some(want)) {
+  console.log(`usage: node shell/gates/probe-mail.mjs ${STAGES.map(s => '--' + s).join(' | ')} | --all  [--no-build]`)
+  process.exit(2)
+}
+if (!argv.includes('--no-build') && !process.env.PROBE_DLL) buildTui('Release')
+
+const EPORT = Number(process.env.ENGINE_PORT || 8098)
+const SMTP = Number(process.env.SMTP_PORT || 2526)
+const IMAP = Number(process.env.IMAP_PORT || 1144)
+const TLS = 993 // the port Wire Copy treats as "encrypted from the first byte"; fixed on purpose
+const PLAIN = Number(process.env.PLAIN_PORT || 1146) // the same mail server through a door with no encryption, which writes down what it is told
+const ADDRESS = 'reader@mail.test'
+const PASSWORD = 'correct-horse-9Q7'
+const WRONG = 'not-the-password-4X2'
+const FIXTURE = path.join(ROOT, 'scripts', 'mail_fixture.py')
+
+const env = new Env({ display: process.env.PROBE_DISPLAY || ':97', cdpPort: Number(process.env.PROBE_CDP || 9317), screen: '1500x950x24' })
+const xdg = env.extraEnv.XDG_DATA_HOME
+const base = path.dirname(xdg)
+const dataDir = path.join(xdg, 'WireCopy')
+const mailDir = path.join(dataDir, 'mail')
+const appCwd = path.join(base, 'app')
+const binDir = path.join(base, 'bin')
+const noEngine = path.join(base, 'no-audio-engine-here')
+const certDir = path.join(base, 'certs')
+for (const d of [dataDir, appCwd, binDir, noEngine]) fs.mkdirSync(d, { recursive: true })
+console.log(`[mail] run directory ${base}`)
+
+const started = []
+const portOpen = port => new Promise(resolve => {
+  const s = net.connect({ host: '127.0.0.1', port }, () => { s.destroy(); resolve(true) })
+  s.on('error', () => resolve(false))
+  s.setTimeout(800, () => { s.destroy(); resolve(false) })
+})
+const untilPort = async (port, what) => {
+  for (let i = 0; i < 80; i++) { if (await portOpen(port)) return; await sleep(250) }
+  throw new Error(`${what} did not start on port ${port}`)
+}
+
+// ── the mail server: real SMTP in, real IMAP out
+const smtp4dev = path.join(os.homedir(), '.local', 'smtp4dev', 'smtp4dev')
+if (!fs.existsSync(smtp4dev)) {
+  console.log('[mail] installing smtp4dev into ~/.local/smtp4dev (first use)')
+  execFileSync(path.join(ROOT, 'dotnet'), ['tool', 'install', 'Rnwood.Smtp4dev', '--version', '3.15.0', '--tool-path', path.dirname(smtp4dev)], { stdio: 'inherit' })
+}
+if (await portOpen(TLS)) { console.log(`PROBE ERROR: port ${TLS} is already in use (a stand-in left over from another run? end it by PID)`); process.exit(1) }
+const dotnetRoot = path.join(ROOT, '.dotnet', `${process.platform === 'darwin' ? 'osx' : 'linux'}-${process.arch}`)
+const mailServer = spawn(smtp4dev, [
+  '--urls=http://127.0.0.1:0', `--smtpport=${SMTP}`, `--imapport=${IMAP}`, '--pop3port=', '--db=', '--nousersettings',
+  '--authenticationrequired', `--user=${ADDRESS}=${PASSWORD}`, '--smtpallowanycredentials'
+], { stdio: 'ignore', env: { ...process.env, DOTNET_ROOT: dotnetRoot, DOTNET_ROLL_FORWARD: 'Major', XDG_CONFIG_HOME: path.join(base, 'smtp4dev') } })
+started.push(mailServer)
+execFileSync('python3', [FIXTURE, 'certs', '--dir', certDir])
+const front = spawn('python3', [FIXTURE, 'tls-front', '--listen', String(TLS), '--to', String(IMAP), '--cert', path.join(certDir, 'cert.pem'), '--key', path.join(certDir, 'key.pem')], { stdio: 'ignore' })
+started.push(front)
+const plainLog = path.join(base, 'said-in-the-clear.log')
+const plainFront = spawn('python3', [FIXTURE, 'tls-front', '--plain', '--listen', String(PLAIN), '--to', String(IMAP), '--log', plainLog], { stdio: 'ignore' })
+started.push(plainFront)
+const plainSeen = () => { try { return fs.readFileSync(plainLog, 'utf8') } catch { return '' } }
+await untilPort(SMTP, 'the mail server (SMTP)')
+await untilPort(IMAP, 'the mail server (IMAP)')
+await untilPort(TLS, 'the TLS front')
+await untilPort(PLAIN, 'the door with no encryption')
+
+const sendMail = kind => execFileSync('python3', [FIXTURE, 'send', '--port', String(SMTP), '--user', ADDRESS, '--password', 'x', '--to', ADDRESS, '--kind', kind]).toString().trim()
+// What the mailbox itself looks like, asked over the same encrypted door the app uses.
+const mailboxFlags = () => JSON.parse(execFileSync('python3', ['-c', `
+import imaplib, ssl, json, re
+i = imaplib.IMAP4_SSL('localhost', ${TLS}, ssl_context=ssl.create_default_context(cafile=${JSON.stringify(path.join(certDir, 'bundle.pem'))}))
+i.login(${JSON.stringify(ADDRESS)}, ${JSON.stringify(PASSWORD)})
+n = int(i.select('INBOX', readonly=True)[1][0])
+rows = i.uid('fetch', '1:*', '(UID FLAGS)')[1] if n else []
+i.logout()
+print(json.dumps({'count': n, 'flags': [re.search(rb'FLAGS \\(([^)]*)\\)', r).group(1).decode() for r in rows if r]}))
+`]).toString())
+
+// ── the audio engine stand-in (nothing is sent to it in --arrive; it is here so the app's own checks find one)
+const ELOG = path.join(base, 'engine.log')
+const engine = spawn('python3', [path.join(ROOT, 'scripts', 'fake_audio_engine.py'), '--port', String(EPORT), '--log', ELOG, '--chunk-seconds', '2'], { stdio: 'ignore' })
+started.push(engine)
+await untilPort(EPORT, 'the audio engine stand-in')
+
+// The app starts from the run directory, so its logs never mix with <repo>/logs.
+const wrapper = path.join(base, 'dotnet-here.sh')
+fs.writeFileSync(wrapper, '#!/bin/sh\ncd "$WC_PROBE_CWD" || exit 1\nexec "$WC_PROBE_REAL_DOTNET" "$@"\n', { mode: 0o755 })
+fs.writeFileSync(path.join(binDir, 'xdg-open'), `#!/bin/sh\necho "$@" >> "${path.join(base, 'opened.log')}"\n`, { mode: 0o755 })
+Object.assign(env.extraEnv, {
+  WIRECOPY_SHELL_DOTNET: wrapper, WC_PROBE_CWD: appCwd, WC_PROBE_REAL_DOTNET: path.join(ROOT, 'dotnet'),
+  ...(process.env.PROBE_DLL ? { WIRECOPY_SHELL_TUI_DLL: process.env.PROBE_DLL } : {}),
+  AUDIO_ENGINE_URL: `http://127.0.0.1:${EPORT}`,
+  AUDIO_ENGINE_HOME: noEngine,
+  SSL_CERT_FILE: path.join(certDir, 'bundle.pem'), // this run, and only this run, trusts the stand-in's certificate
+  WIRECOPY_MAIL_EVERY_SECONDS: '6', // a person waits five minutes; the probe waits six seconds
+  PATH: `${binDir}:${process.env.PATH}`
+})
+fs.writeFileSync(path.join(dataDir, 'bookmarks.json'), JSON.stringify({ version: 1, bookmarks: [{ name: 'Example', url: 'http://127.0.0.1:9/' }] }, null, 2))
+
+const appLog = () => {
+  const dir = path.join(appCwd, 'logs')
+  if (!fs.existsSync(dir)) return ''
+  return fs.readdirSync(dir).filter(f => /^wirecopy-\d+\.log$/.test(f)).sort().map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('')
+}
+const kept = () => { try { return JSON.parse(fs.readFileSync(path.join(mailDir, 'index.json'), 'utf8')) } catch { return { Items: [] } } }
+const textOf = id => { try { return fs.readFileSync(path.join(mailDir, `${id}.txt`), 'utf8') } catch { return null } }
+
+if (process.env.XVFB_PRELOAD) {
+  env.up = async function () {
+    this.xvfb = spawn('Xvfb', [this.display, '-screen', '0', this.screen, '-xkbdir', process.env.XVFB_XKBDIR],
+      { stdio: 'ignore', env: { ...process.env, LD_PRELOAD: process.env.XVFB_PRELOAD } })
+    this.procs.push(this.xvfb)
+    await sleep(1200)
+    this.wm = spawn('openbox', [], { stdio: 'ignore', env: { ...process.env, DISPLAY: this.display } })
+    this.procs.push(this.wm)
+    await sleep(700)
+  }
+}
+
+// This run's pictures only: an earlier run numbered its own differently.
+for (const f of fs.existsSync(OUT) ? fs.readdirSync(OUT) : []) if (/^mail-\d+-.*\.png$/.test(f)) fs.rmSync(path.join(OUT, f), { force: true })
+let wid = null
+let shots = 0
+const shot = name => { try { env.shotWindow(`mail-${String(++shots).padStart(2, '0')}-${name}`, wid) } catch (e) { console.log('      shot failed:', String(e.message).split('\n')[0]) } }
+await env.up()
+const shell = env.launchShell()
+let finishing = false
+shell.on('exit', code => {
+  if (finishing) return
+  console.log(`PROBE ERROR: the shell exited (code ${code}) before the probe was over`)
+  console.log((shell.stderrText || '').slice(-1500))
+  for (const p of started) { try { p.kill('SIGKILL') } catch {} }
+  process.exit(1)
+})
+
+try {
+  const term = await attach(env.cdpPort, 'term.html', 'terminal')
+  const termText = async () => (await term.eval('window.__termText()').catch(() => '')).replace(/\s+/g, ' ')
+  const page = async () => {
+    try {
+      const t = await findTarget(env.cdpPort, x => (x.url || '').includes('launcher.html'), 4000, 'launcher.html')
+      const c = await Cdp.connect(t.webSocketDebuggerUrl)
+      const v = JSON.parse(await c.eval('JSON.stringify(window.__launcherState())')); c.close(); return (v && v.state) || {}
+    } catch (e) { return { err: e.message } }
+  }
+  // Where things sit in the page pane, measured off the live page: is anything pushed below the window?
+  const geom = async () => {
+    try {
+      const t = await findTarget(env.cdpPort, x => (x.url || '').includes('launcher.html'), 4000, 'launcher.html')
+      const c = await Cdp.connect(t.webSocketDebuggerUrl)
+      const v = JSON.parse(await c.eval(`(() => {
+        const r = id => { const e = document.getElementById(id); return e ? e.getBoundingClientRect() : { top: 0, bottom: 0, height: 0 } }
+        const cards = [...document.querySelectorAll('#grid .card')].map(e => e.getBoundingClientRect()).filter(b => b.height > 0)
+        const stage = document.getElementById('stage')
+        // What each card needs for its own lines, measured on a copy that nothing stretches or squeezes.
+        const needs = [...document.querySelectorAll('#grid .card')].map(e => {
+          const c = e.cloneNode(true); c.style.cssText = 'height:auto;max-height:none;min-height:0;position:absolute;visibility:hidden;width:' + e.offsetWidth + 'px'
+          e.parentNode.appendChild(c); const h = c.offsetHeight; c.remove(); return h })
+        return JSON.stringify({ window: innerHeight, gridTop: Math.round(r('grid').top), barHeight: Math.round(r('urlbar-wrap').height), cardNeeds: needs,
+          pagingTop: Math.round(r('paging-top').height), pagingBottom: Math.round(r('paging-bottom').height), footerTop: Math.round(r('footer').top),
+          cards: cards.length, cardHeight: cards.length ? Math.round(cards[0].height) : 0, lastCardBottom: cards.length ? Math.round(Math.max(...cards.map(b => b.bottom))) : 0,
+          footerRowBottom: Math.round(r('footer-row').bottom), scrolls: stage ? stage.scrollHeight - stage.clientHeight : -1 })
+      })()`)); c.close(); return v
+    } catch (e) { return { err: e.message } }
+  }
+  const k = async (key, wait = 500) => { env.key(key); await sleep(wait) }
+  const slots = s => (s.slots || []).filter(x => x.title)
+  const tiles = s => slots(s).map(x => [x.title, x.hint, x.detail, x.alert].filter(Boolean).join(' — ')).join(' | ')
+  const hints = s => (s.hints || []).map(h => `${h.key} ${h.label}`).join(' · ')
+  const badge = s => (s.footer && s.footer.badge) || null
+  const says = s => JSON.stringify({ screen: s.screen, title: s.title, tagline: s.tagline, badge: badge(s), count: s.countLabel, note: s.setupHint, err: s.err })
+  const show = async label => { const s = await page(); console.log(`      ${label}: ${says(s)}\n      tiles: ${tiles(s)}\n      footer: ${hints(s)}`); return s }
+  const untilPage = async (what, pred, ms = 30000) => {
+    const t0 = Date.now()
+    let s = {}
+    while (Date.now() - t0 < ms) { s = await page(); if (pred(s)) return s; await sleep(400) }
+    console.log(`      (waited ${ms / 1000}s for: ${what}) page: ${says(s)} tiles: ${tiles(s)} footer: ${hints(s)}`)
+    return s
+  }
+  const openMail = async () => { await k('g', 250); await k('m', 1200); return untilPage('the Mail page', s => s.screen === 'mail', 10000) }
+  // The account form, typed as a person types it. A null answer means "press Enter on what is there";
+  // CLEAR + text empties the box with Backspace first.
+  const CLEAR = '\u0000clear:'
+  const fillForm = async ({ address, password, server, folder, onlyFrom, shots = false }) => {
+    await k('s', 800)
+    const field = async (label, value, name) => {
+      const up = await pollTermText(term, label, 10000)
+      if (!up.ok) console.log(`      (the form never asked for "${label}") terminal: ${(await termText()).slice(0, 300)}`)
+      if (value && value.startsWith(CLEAR)) { env.x('key', '--delay', '20', '--repeat', '60', 'BackSpace'); await sleep(300); value = value.slice(CLEAR.length) }
+      if (value) { env.type(value); await sleep(300) }
+      if (name) shot(name)
+      const before = await termText()
+      await k('Return', 700)
+      return before
+    }
+    await field('Mail address', address)
+    const typed = await field('Password', password, password ? 'form-password-typed' : null)
+    await field('Mail server', server, shots && 'form-server')
+    await field('Folder', folder)
+    await field('Only from', onlyFrom, shots && 'form-what-to-take')
+    return typed
+  }
+
+  check('launcher painted', (await pollTermText(term, 'Go to URL', 90000)).ok)
+  wid = env.activate()
+  await sleep(2500)
+
+  if (want('arrive')) {
+    console.log('\n===== ARRIVE 1. One message is in the mailbox before Wire Copy knows the account')
+    sendMail('note')
+    await sleep(800)
+    console.log(`      mailbox before: ${JSON.stringify(mailboxFlags())}`)
+
+    console.log('\n===== ARRIVE 2. g m with no account')
+    let s = await openMail()
+    await show('page')
+    shot('no-account')
+    check('g m opens the Mail page, which says there is no account and how to add one',
+      s.screen === 'mail' && /No mail account yet/.test(s.tagline || '') && /press s/.test(s.tagline || ''), says(s))
+
+    console.log('\n===== ARRIVE 3. The account, with the WRONG password')
+    const typed = await fillForm({ address: ADDRESS, password: WRONG, server: 'localhost', folder: null, onlyFrom: 'joe@example.test', shots: true })
+    check('the password field shows nothing of what is typed', !typed.includes(WRONG) && typed.includes('Password'), typed.slice(0, 160))
+    s = await untilPage('the sign-in to be refused', x => x.screen === 'mail' && /refused the sign-in/.test(x.tagline || ''), 20000)
+    await show('page')
+    shot('wrong-password')
+    check('the Mail page says the sign-in was refused, naming the account',
+      /refused the sign-in for reader@mail\.test/.test(s.tagline || '') && badge(s) === 'Mail is not being read' && !s.setupHint, says(s))
+    await k('Escape', 1500)
+    s = await untilPage('the home screen', x => x.screen !== 'mail' && (x.hints || []).some(h => h.key === 'g m'), 10000)
+    await show('home')
+    console.log(`      home geometry: ${JSON.stringify(await geom())}`)
+    shot('home-not-read')
+    check('the home footer says mail is not being read, beside g m',
+      (s.hints || []).some(h => h.key === 'g m' && /not being read/.test(h.label)), hints(s))
+
+    console.log('\n===== ARRIVE 3b. A refused sign-in is not sent again by the clock')
+    await openMail()
+    const refusals = () => appLog().split('\n').filter(l => /Mail could not be read \(AuthenticationException\)/.test(l)).length
+    const before = refusals()
+    await sleep(15000) // two of the probe's six-second marks
+    check('fifteen seconds (two marks of the clock) later the wrong password has been tried once, not three times', before === 1 && refusals() === 1, `${before} then ${refusals()} refusals in the app log`)
+    await k('c', 300)
+    s = await untilPage('a second refusal after c', () => refusals() === 2, 15000)
+    check('c tries again at once (and is refused again)', refusals() === 2 && /refused the sign-in/.test(s.tagline || ''), `${refusals()} refusals · ${s.tagline}`)
+
+    console.log('\n===== ARRIVE 3c. Other things that stop mail being read: each is one plain line, and no password leaves without encryption')
+    const problem = async (label, form, re, name) => {
+      await fillForm(form)
+      const p = await untilPage(label, x => x.screen === 'mail' && re.test(x.tagline || ''), 45000)
+      console.log(`      ${label}: ${p.tagline}`)
+      if (name) shot(name)
+      check(label, re.test(p.tagline || '') && badge(p) === 'Mail is not being read', says(p))
+    }
+    await problem('a certificate that is not the server\'s own (it is for "localhost", the account says 127.0.0.1): refused before any sign-in',
+      { address: null, password: null, server: CLEAR + '127.0.0.1', folder: null, onlyFrom: null },
+      /^The encrypted connection to 127\.0\.0\.1 could not be trusted, so the password was not sent\.$/, 'not-trusted')
+    await problem('a port that offers no encryption (the mail server\'s plain one): no sign-in is attempted',
+      { address: null, password: null, server: CLEAR + `localhost:${PLAIN}`, folder: null, onlyFrom: null },
+      new RegExp(`^localhost offers no encrypted connection on port ${PLAIN}, so the password was not sent\\. The usual port is 993\\.$`))
+    await problem('nothing listening on the port',
+      { address: null, password: null, server: CLEAR + 'localhost:9', folder: null, onlyFrom: null },
+      /^Could not reach localhost on port 9\. Wire Copy will try again\.$/)
+    await problem('a server name that does not exist',
+      { address: null, password: null, server: CLEAR + 'no-such-mail-server.invalid', folder: null, onlyFrom: null },
+      /^There is no mail server called no-such-mail-server\.invalid\. Check its name\.$/)
+    await problem('a folder the mailbox does not have: the page lists the ones it has',
+      { address: null, password: PASSWORD, server: CLEAR + 'localhost', folder: CLEAR + 'Newsletters', onlyFrom: null },
+      /^There is no folder called "Newsletters" in this mailbox\. It has: .*INBOX/, 'no-such-folder')
+    const clear = plainSeen()
+    console.log(`      everything Wire Copy said through the door with no encryption: ${JSON.stringify(clear)}`)
+    check('through the door with no encryption Wire Copy connected, and sent no sign-in and no password',
+      /# connection/.test(clear) && !/LOGIN|AUTHENTICATE/i.test(clear) && !clear.includes(WRONG) && !clear.includes(PASSWORD), JSON.stringify(clear).slice(0, 200))
+
+    console.log('\n===== ARRIVE 4. The right password: what was already there is left alone')
+    await fillForm({ address: null, password: null, server: null, folder: CLEAR + 'INBOX', onlyFrom: null })
+    s = await untilPage('the mailbox to be read', x => x.screen === 'mail' && /^Reading reader@mail\.test · INBOX/.test(x.tagline || ''), 20000)
+    await show('page')
+    shot('reading-nothing-yet')
+    check('the page says which mailbox is read and that the message already there was left alone',
+      /Reading reader@mail\.test · INBOX · looked/.test(s.tagline || '') && !badge(s) && /1 message was already in the folder; none was taken/.test(tiles(s)) && kept().Items.length === 0,
+      `${says(s)} tiles: ${tiles(s)}`)
+
+    console.log('\n===== ARRIVE 5. A newsletter is forwarded to the address; c looks now')
+    sendMail('forwarded')
+    await sleep(500)
+    await k('c', 300)
+    s = await untilPage('the newsletter on the page', x => slots(x).some(t => /Lighthouses/.test(t.title)), 20000)
+    await show('page')
+    shot('newsletter-kept')
+    const first = slots(s).find(t => /Lighthouses/.test(t.title)) || {}
+    check('it is listed under the ORIGINAL subject (no "Fwd:") and the ORIGINAL sender (not the forwarder)',
+      first.title === 'The Long Read: Why Lighthouses Still Matter' && /^Harbour Letters · /.test(first.hint || '') && / words$/.test(first.hint || ''),
+      `${first.title} — ${first.hint}`)
+    const item = kept().Items.find(i => /Lighthouses/.test(i.Title)) || {}
+    const text = textOf(item.Id) || ''
+    const paragraphs = text.split('\n\n')
+    console.log(`      kept text: ${paragraphs.length} paragraphs, ${item.Words} words\n      first: ${paragraphs[0]}\n      second: ${paragraphs[1]}\n      last: ${paragraphs[paragraphs.length - 1]}`)
+    check('the kept text starts with the headline and the first sentence, and ends with the last paragraph of the piece',
+      paragraphs[0] === 'The Long Read: Why Lighthouses Still Matter' && /^The lamp at Skerry Point was lit/.test(paragraphs[1] || '') && /^The board's papers are public/.test(paragraphs[paragraphs.length - 1] || ''),
+      `${paragraphs[0]} / ${(paragraphs[1] || '').slice(0, 40)} / ${paragraphs[paragraphs.length - 1]}`)
+    const unwanted = ['Forwarded message', 'joe@example.test', 'Unsubscribe', 'preferences', 'View this email', 'http', 'A town votes to keep', 'All rights reserved', 'You are receiving'].filter(w => text.includes(w))
+    check('nothing of the forwarding header, the hidden preview line, the footer or any web address is in it', text.length > 500 && unwanted.length === 0, unwanted.join(', ') || 'clean')
+
+    console.log('\n===== ARRIVE 6. Two more arrive; nothing is pressed')
+    sendMail('deep') // HTML nested thirty thousand deep, from a sender on the list: it must not end the app
+    sendMail('note')
+    sendMail('stranger')
+    s = await untilPage('both to show by themselves', x => slots(x).some(t => /harbour meeting/.test(t.title)) && slots(x).some(t => /selected/.test(t.title)), 30000)
+    await show('page')
+    console.log(`      page geometry: ${JSON.stringify(await geom())}`)
+    shot('two-more-unprompted')
+    const note = slots(s).find(t => /harbour meeting/.test(t.title)) || {}
+    const stranger = slots(s).find(t => /selected/.test(t.title)) || {}
+    check('the text-only note showed up with no key pressed', note.title === 'Notes from the harbour meeting' && /^Joe Reader · /.test(note.hint || ''), `${note.title} — ${note.hint}`)
+    const noteText = textOf((kept().Items.find(i => /harbour meeting/.test(i.Title)) || {}).Id) || ''
+    console.log(`      note, first paragraph: ${noteText.split('\n\n')[0]}`)
+    check('its hard-wrapped lines were joined into whole paragraphs', noteText.split('\n\n').length === 4 && /nobody else had to, and these are the things worth remembering from it\.$/.test(noteText.split('\n\n')[0]), `${noteText.split('\n\n').length} paragraphs`)
+    const deep = (kept().Items.find(i => /Nested/.test(i.Title)) || {})
+    check('the message nested thirty thousand tags deep did not end the app: it is listed as one Wire Copy could not read, and the two after it were taken',
+      deep.Audio === 'NotTaken' && deep.AudioDetail === 'Wire Copy could not read it' && textOf(deep.Id) === null, `${deep.Title} [${deep.Audio}] ${deep.AudioDetail}`)
+    check('the stranger\'s mail is listed as left alone, and none of its text was kept',
+      /^Deals Daily · left alone: its sender is not on your list · /.test(stranger.hint || '') && stranger.disabled === true && textOf((kept().Items.find(i => /selected/.test(i.Title)) || {}).Id) === null,
+      `${stranger.title} — ${stranger.hint}`)
+
+    console.log('\n===== ARRIVE 7. Back home; another arrives while the home screen sits idle')
+    await k('Escape', 1500)
+    s = await untilPage('the home screen', x => x.screen !== 'mail' && (x.hints || []).some(h => h.key === 'g m'), 10000)
+    console.log(`      home footer: ${hints(s)}`)
+    check('home footer: g m mail (nothing new: the page was just looked at)', (s.hints || []).some(h => h.key === 'g m' && h.label === 'mail'), hints(s))
+    // The direct newsletter's sender is not on the "only from" list yet: add it, as a person would.
+    await openMail()
+    await fillForm({ address: null, password: null, server: null, folder: null, onlyFrom: ', notes@tidenotes.example' })
+    await untilPage('the Mail page again', x => x.screen === 'mail' && /^Reading /.test(x.tagline || ''), 15000)
+    await k('Escape', 1500)
+    await untilPage('the home screen', x => x.screen !== 'mail', 10000)
+    sendMail('direct')
+    s = await untilPage('the home footer to say there is new mail', x => (x.hints || []).some(h => h.key === 'g m' && /1 new mail/.test(h.label)), 30000)
+    console.log(`      home footer: ${hints(s)}`)
+    shot('home-new-mail')
+    check('with no key pressed the home footer says "1 new mail"', (s.hints || []).some(h => h.key === 'g m' && h.label === '1 new mail'), hints(s))
+    s = await openMail()
+    s = await untilPage('the second newsletter', x => slots(x).some(t => t.title === 'The Sandbar Moved'), 10000)
+    await show('page')
+    shot('newest-first')
+    const direct = slots(s).find(t => t.title === 'The Sandbar Moved') || {}
+    check('the newsletter sent straight from its publisher is listed newest first, under the publisher\'s name',
+      (slots(s)[0] || {}).title === 'The Sandbar Moved' && /^Tide Notes · /.test(direct.hint || ''), `${slots(s).map(t => t.title).join(' | ')} — ${direct.hint}`)
+    check('the page keeps the same account after the edit (password field left empty kept the saved one)', /^Reading reader@mail\.test · INBOX/.test(s.tagline || '') && !badge(s), says(s))
+    let g = await geom()
+    console.log(`      page geometry: ${JSON.stringify(g)} paging: ${JSON.stringify(s.paging)}`)
+    check('the list fits the window: no row and no footer key is pushed below it, and nothing scrolls',
+      g.cards >= 2 && g.lastCardBottom <= g.footerTop && g.footerRowBottom <= g.window && g.scrolls <= 1, JSON.stringify(g))
+    // Five mails, fewer rows than that: walk down to the last one, which is on the next page.
+    for (let i = 0; i < 4; i++) await k('Down', 350)
+    s = await untilPage('the oldest mail, lit', x => slots(x).some(t => /Lighthouses/.test(t.title)), 8000)
+    await show('page after four Downs')
+    shot('oldest-mail-lit')
+    const lit = (s.slots || [])[s.selectedIndex] || {}
+    g = await geom()
+    check('four Downs from the top reach the fifth (oldest) mail: it is shown and it is the lit one',
+      /Lighthouses/.test(lit.title || '') && g.footerRowBottom <= g.window && g.scrolls <= 1, `lit: ${lit.title} · ${JSON.stringify(s.paging)} · ${JSON.stringify(g)}`)
+    await k('Escape', 1200)
+
+    console.log('\n===== ARRIVE 8. What is on disk, and what the mailbox looks like afterwards')
+    const settingsFile = path.join(dataDir, 'settings.json')
+    const settings = fs.existsSync(settingsFile) ? fs.readFileSync(settingsFile, 'utf8') : ''
+    const saved = (JSON.parse(settings || '{}').Settings || {}).MailPassword || {}
+    console.log(`      settings.json MailPassword: Encrypted=${saved.Encrypted} value starts ${(saved.Value || '').slice(0, 12)}… (${(saved.Value || '').length} chars)`)
+    check('the saved password is encrypted, and neither password is readable in the settings file',
+      saved.Encrypted === true && !settings.includes(PASSWORD) && !settings.includes(WRONG) && (saved.Value || '').length > 40, `Encrypted=${saved.Encrypted}`)
+    const everything = fs.readdirSync(mailDir).map(f => fs.readFileSync(path.join(mailDir, f), 'utf8')).join('\n') + appLog()
+    check('the password is in neither the kept mail nor the app log', !everything.includes(PASSWORD) && !everything.includes(WRONG), `${everything.length} characters searched`)
+    const log = appLog()
+    check('the app log has no sentence of any message', !/Skerry Point|sandbar that pilots|dredging contract|claim|bottom of the pit/.test(log), `${log.length} characters of log`)
+    console.log('      log lines about mail:\n' + log.split('\n').filter(l => /Mail/.test(l)).map(l => '        ' + l.replace(/^\S+ \S+ \S+ /, '').slice(0, 170)).join('\n'))
+    const box = mailboxFlags()
+    console.log(`      mailbox after: ${JSON.stringify(box)}`)
+    check('the mailbox is untouched: all six messages still there, none marked read or deleted',
+      box.count === 6 && box.flags.every(f => !/Seen|Deleted/.test(f)), JSON.stringify(box))
+    check('five are listed on disk and the one that was there before the account is not among them',
+      kept().Items.length === 5 && kept().Items.filter(i => /harbour meeting/.test(i.Title)).length === 1, kept().Items.map(i => `${i.Title} [${i.Audio}]`).join(' | '))
+  }
+} catch (e) {
+  console.log('PROBE ERROR:', e && e.stack ? e.stack : e)
+  check('the probe ran to the end', false, String(e && e.message))
+} finally {
+  finishing = true
+  env.down()
+  for (const p of started) { try { p.kill('SIGKILL') } catch {} }
+}
+process.exit(summary() ? 1 : 0)

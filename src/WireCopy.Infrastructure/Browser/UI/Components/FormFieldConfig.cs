@@ -24,6 +24,13 @@ internal sealed class FormFieldConfig
 
     public bool IsSecret { get; init; }
 
+    /// <summary>
+    /// workspace-ja1oc: when true, Enter on an empty box is an answer (an empty value) instead
+    /// of a step back. For a field that may be left empty: "leave empty for Gmail", "Enter
+    /// keeps the saved password". Esc still steps back.
+    /// </summary>
+    public bool AllowEmpty { get; init; }
+
     public Func<string, string?>? Validate { get; init; }
 
     public int MaxLength { get; init; } = 256;

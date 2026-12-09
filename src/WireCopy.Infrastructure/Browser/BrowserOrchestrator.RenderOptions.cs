@@ -82,6 +82,13 @@ public partial class BrowserOrchestrator
 
         var routinePick = BuildRoutinePickView();
 
+        // workspace-ja1oc: the home footer's words about mail; remembered so an idle tick only repaints when they change.
+        var mailHint = isLauncher ? GetMailHint() : null;
+        if (isLauncher)
+        {
+            _mailShown = mailHint;
+        }
+
         return new RenderOptions
         {
             RoutinePick = routinePick,
@@ -111,6 +118,7 @@ public partial class BrowserOrchestrator
             ReadingListItemCount = isLauncher ? GetReadingListItemCount() : null,
             RoutinesHint = isLauncher ? GetRoutinesHint() : null,
             OpenDocuments = isLauncher ? _documentShelf.Count : 0,
+            MailHint = mailHint,
             RequiredAction = requiredAction,
             ShowPreloadDetail = _commandContext.IsPreloadDetailVisible,
             BrowserDocked = browserDocked,

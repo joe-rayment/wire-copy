@@ -111,6 +111,9 @@ public enum CommandType
     /// <summary>The Collect screen: the code a phone is pointed at to hand over what it saved (workspace-20vcl).</summary>
     OpenPhoneTill,
 
+    /// <summary>The Mail page: the mail Wire Copy has taken from the mailbox it reads (workspace-ja1oc).</summary>
+    OpenMail,
+
     // Width control
     IncreaseWidth,
     DecreaseWidth,

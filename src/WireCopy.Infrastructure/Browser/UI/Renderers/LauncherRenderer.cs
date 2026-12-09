@@ -100,6 +100,17 @@ internal class LauncherRenderer
     // a URL reads as a layout bug. 170px keeps the stretch under +40%, and anything past
     // it stays as a band of at most 13px rather than being poured into the card.
     private const double PaneMinRowPx = PaneCardStridePx;
+
+    /// <summary>
+    /// workspace-ja1oc: what a one-column tile list with no address bar (the Mail page) has
+    /// that the launcher's own budget does not. All three were read off the live pane with
+    /// shell/gates/probe-mail.mjs (its "page geometry" lines), not summed from the stylesheet:
+    /// the bar and the gap under it; one "more" marker with its margin (the launcher's budget
+    /// already holds one); and what a card needs once it carries a third line of text.
+    /// </summary>
+    private const double PaneBarPx = 83;
+    private const double PanePagingMarkPx = 32;
+    private const double PaneThreeLineCardPx = 159;
     private const double PaneMaxRowPx = 170;
 
     // Tile grids are ALWAYS exactly 2 columns — the user's standing contract
@@ -207,7 +218,7 @@ internal class LauncherRenderer
     /// Version is not shown here — it lives under the tagline in the header
     /// card (workspace-m8x2).
     /// </summary>
-    public void RenderFooter(int width, int bookmarkCount, string? scheduledRunBadge = null, string? statusMessage = null, bool extensionHint = false, int openDocuments = 0)
+    public void RenderFooter(int width, int bookmarkCount, string? scheduledRunBadge = null, string? statusMessage = null, bool extensionHint = false, int openDocuments = 0, string? mailHint = null)
     {
         var p = BuiltInThemes.Get(_themeProvider.CurrentTheme);
         var contentWidth = ContentWidthFor(width);
@@ -251,7 +262,7 @@ internal class LauncherRenderer
         // rather than sitting on the footer of the very first screen forever.
         // workspace-ej1i.3: "?" is labelled "all keys" so it reads as the gateway
         // to the full binding list.
-        var hintPairs = FooterHints(openDocuments);
+        var hintPairs = FooterHints(openDocuments, mailHint);
         var hints = string.Join("  ", hintPairs.Select(h => FormatKbdHint(h.Key, h.Action, p)));
         var hintsVisibleLength = hintPairs.Sum(h => h.Key.Length + h.Action.Length + 3) +
                                  ((hintPairs.Length - 1) * 2);
@@ -600,6 +611,28 @@ internal class LauncherRenderer
     }
 
     /// <summary>
+    /// workspace-ja1oc: how many rows a one-column tile LIST with no address bar shows on a
+    /// page (the Mail page): as many as fit, so the last row and the footer keys are never
+    /// pushed below the window. The launcher's own count is too low here (it pays for a bar
+    /// this page does not have) and a fixed count is too high in a short window.
+    /// </summary>
+    /// <param name="options">The render options (terminal size, whether a hint row is up).</param>
+    /// <param name="items">How many items the list has.</param>
+    /// <param name="threeLines">Whether any card carries a third line; the rows share one height, so one such card makes every row taller.</param>
+    /// <returns>The number of rows, at least one.</returns>
+    internal static int PaneListRowsPerPage(RenderOptions options, int items, bool threeLines)
+    {
+        var w = options.TerminalWidth * PaneCellPx;
+        var paneHeightPx = (options.TerminalHeight + 0.5) * PaneLinePx;
+        var gridPx = paneHeightPx - ShellPaneChromePx(w, options.ShowSetupHint) + PaneBarPx;
+        var rowPx = threeLines ? PaneThreeLineCardPx : PaneCardStridePx;
+        var rows = PanePxModel.RowsForGridPx(gridPx, rowPx, rowPx, PaneMaxRowPx);
+
+        // Three pages or more: the middle ones carry a "more" marker above the list as well as below it.
+        return items > rows * 2 ? PanePxModel.RowsForGridPx(gridPx - PanePagingMarkPx, rowPx, rowPx, PaneMaxRowPx) : rows;
+    }
+
+    /// <summary>
     /// Projects the launcher's current bookmarks/selection/options into the
     /// shell-channel view-model (workspace-0jxo). Reuses <see cref="ComposeSlot"/>
     /// for tile facts, so the exported slots are exactly what the Grid render
@@ -699,8 +732,9 @@ internal class LauncherRenderer
 
             // workspace-80vp3: null keeps the pane's own default hints; with documents open
             // the same hints plus the key that lists them.
-            Hints = options.OpenDocuments > 0
-                ? FooterHints(options.OpenDocuments).Select(h => new LauncherHint { Key = h.Key, Label = h.Action }).ToList()
+            // workspace-ja1oc: likewise once a mail account is read, the key that lists the mail.
+            Hints = options.OpenDocuments > 0 || options.MailHint is not null
+                ? FooterHints(options.OpenDocuments, options.MailHint).Select(h => new LauncherHint { Key = h.Key, Label = h.Action }).ToList()
                 : null,
             Slots = slots,
             SelectedIndex = selectedIndex >= 0 ? selectedIndex - offset : -1,
@@ -720,19 +754,22 @@ internal class LauncherRenderer
     /// The launcher's footer hints. While private documents are open (workspace-80vp3) the
     /// key that lists them is among them; otherwise the footer is the usual five.
     /// </summary>
-    private static (string Key, string Action)[] FooterHints(int openDocuments)
+    private static (string Key, string Action)[] FooterHints(int openDocuments, string? mailHint = null)
     {
-        if (openDocuments <= 0)
+        var hints = new List<(string Key, string Action)> { ("Enter", "open"), ("1-9", "jump"), ("o", "go to url"), ("a", "add") };
+        if (openDocuments > 0)
         {
-            return [("Enter", "open"), ("1-9", "jump"), ("o", "go to url"), ("a", "add"), ("?", "all keys")];
+            hints.Add((KeyRegistry.KeyFor(CommandType.OpenDocuments), openDocuments == 1 ? "1 document" : $"{openDocuments} documents"));
         }
 
-        var documents = openDocuments == 1 ? "1 document" : $"{openDocuments} documents";
-        return
-        [
-            ("Enter", "open"), ("1-9", "jump"), ("o", "go to url"), ("a", "add"),
-            (KeyRegistry.KeyFor(CommandType.OpenDocuments), documents), ("?", "all keys"),
-        ];
+        // workspace-ja1oc: once a mail account is read, the key that lists the mail and how it stands.
+        if (!string.IsNullOrEmpty(mailHint))
+        {
+            hints.Add((KeyRegistry.KeyFor(CommandType.OpenMail), mailHint));
+        }
+
+        hints.Add(("?", "all keys"));
+        return [.. hints];
     }
 
     /// <summary>

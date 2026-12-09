@@ -158,7 +158,8 @@ internal static class FormField
                     col: inputCol,
                     initialInput: seed,
                     interceptKey: interceptKey,
-                    clearWidth: innerWidth).ConfigureAwait(false);
+                    clearWidth: innerWidth,
+                    emptyIsAnswer: field.AllowEmpty).ConfigureAwait(false);
             }
             else
             {

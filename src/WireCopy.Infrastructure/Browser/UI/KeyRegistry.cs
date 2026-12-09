@@ -115,6 +115,9 @@ internal static class KeyRegistry
             // Collect from the phone (workspace-20vcl)
             [CommandType.OpenPhoneTill] = "g p",
 
+            // Mail Wire Copy reads by itself (workspace-ja1oc)
+            [CommandType.OpenMail] = "g m",
+
             // Job control
             [CommandType.CancelRun] = "x",
             [CommandType.Undo] = "z",

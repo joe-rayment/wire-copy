@@ -338,6 +338,10 @@ public static class BrowserDependencyInjection
         // workspace-ifd19: everything sent to audio with p, narrated one at a time behind the screens.
         services.AddSingleton<CommandHandlers.AudioSends>();
 
+        // workspace-ja1oc: the mail Wire Copy reads by itself and keeps. Started by the
+        // interactive session only (BrowserOrchestrator.StartMail), never by a recipe run.
+        Mail.MailDependencyInjection.AddMail(services);
+
         // Register the main orchestrator
         services.AddSingleton<IBrowserService, BrowserOrchestrator>();
 

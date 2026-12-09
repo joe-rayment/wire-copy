@@ -26,6 +26,13 @@ public record RenderOptions
     public int OpenDocuments { get; init; }
 
     /// <summary>
+    /// What the launcher footer says beside the key that opens the Mail page (workspace-ja1oc):
+    /// "mail", "2 new mail", or that mail is not being read. Null while mail was never set up,
+    /// and the footer is then as it always was.
+    /// </summary>
+    public string? MailHint { get; init; }
+
+    /// <summary>
     /// Routine pick-mode overlay for the link tree (workspace-wyvga.6); null unless a
     /// pick session is active.
     /// </summary>

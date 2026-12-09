@@ -163,6 +163,23 @@ Opened from the routine page, or from `g s` on a link list. The list looks like 
 
 ---
 
+## Mail (`g m` from any screen, or `:mail`)
+
+Wire Copy reads one mail account by itself while it is open (every five minutes, and at once
+with `c`) and keeps the text of each new message here. It never changes or deletes mail. The
+home footer shows `g m` with "mail", "2 new mail" or "mail is not being read".
+
+| Key | Action |
+|-----|--------|
+| `s` | Set up or change the mail account (address, password, server, folder, senders to take) |
+| `c` | Look at the mailbox now |
+| `1`-`9`, `↑` / `↓` | Jump to a mail / move |
+| `?` | The page's keys |
+| `Esc` | Back |
+
+In the account form, `Enter` on an empty Password keeps the saved one; an empty Mail server
+picks the provider's own (Gmail, iCloud, Fastmail, Yahoo, AOL); `Esc` steps back a field.
+
 ## Setup wizard (after `g l`)
 
 | Key | Action |
@@ -198,6 +215,7 @@ Open with `:`. Available everywhere.
 | `:new <name>` | Create a reading list |
 | `:clear`, `:export`, `:cache` | Clear / export a list · cache controls |
 | `:podcast` | Podcast generation |
+| `:mail` | Mail Wire Copy took in — same as `g m` |
 | `:routines` (alias `:schedules`) | Routines home — recurring episodes |
 | `:layout` | Set up site layout (AI) — same as `g l` |
 | `:layout clear` | Forget the saved link-list layout for this site |

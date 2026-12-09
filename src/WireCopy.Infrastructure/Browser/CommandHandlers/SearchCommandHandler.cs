@@ -335,6 +335,12 @@ internal static class SearchCommandHandler
                 await ctx.RenderCurrentPageAsync(ctx.GetCurrentRenderOptions(), ct).ConfigureAwait(false);
                 return true;
 
+            case "mail":
+                // workspace-ja1oc: the Mail page (what Wire Copy took from the mailbox it reads).
+                await MailCommandHandler.OpenPageAsync(ctx, ct).ConfigureAwait(false);
+                await ctx.RenderCurrentPageAsync(ctx.GetCurrentRenderOptions(), ct).ConfigureAwait(false);
+                return true;
+
             case "settings":
                 await PodcastCommandHandler.HandlePodcastSettings(ctx, options, ct).ConfigureAwait(false);
                 return true;

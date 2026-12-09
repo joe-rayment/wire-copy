@@ -89,9 +89,11 @@ internal static class WizardRunner
                     preFilledField = new FormFieldConfig
                     {
                         Label = field.Label,
+                        Subtitle = field.Subtitle,
                         Placeholder = field.Placeholder,
                         HelpText = field.HelpText,
                         IsSecret = field.IsSecret,
+                        AllowEmpty = field.AllowEmpty,
                         Validate = field.Validate,
                         MaxLength = field.MaxLength,
                         InitialValue = existingValue,

@@ -120,11 +120,13 @@ public class TerminalInputHandler : IInputHandler
     /// Narrows the row-clear to <paramref name="clearWidth"/> cells so the
     /// surrounding box border characters survive typing. Lives on the
     /// concrete class (not <see cref="IInputHandler"/>) so existing
-    /// NSubstitute mocks of the interface remain unaffected.
+    /// NSubstitute mocks of the interface remain unaffected. With
+    /// <paramref name="emptyIsAnswer"/> (workspace-ja1oc) Enter on an empty box returns an
+    /// empty string, so a field that may be left empty can tell it from Esc (null).
     /// </summary>
-    public Task<string?> PromptForFieldInputAsync(string prompt, CancellationToken cancellationToken, bool isSecret, int row, int col, string? initialInput, Func<char, bool>? interceptKey, int clearWidth)
+    public Task<string?> PromptForFieldInputAsync(string prompt, CancellationToken cancellationToken, bool isSecret, int row, int col, string? initialInput, Func<char, bool>? interceptKey, int clearWidth, bool emptyIsAnswer = false)
     {
-        return PromptForInputCoreAsync(prompt, cancellationToken, isSecret, row, col, initialInput, interceptKey, clearWidth);
+        return PromptForInputCoreAsync(prompt, cancellationToken, isSecret, row, col, initialInput, interceptKey, clearWidth, emptyIsAnswer: emptyIsAnswer);
     }
 
     /// <summary>
@@ -182,7 +184,7 @@ public class TerminalInputHandler : IInputHandler
     }
 
 #pragma warning disable SA1202 // private core kept adjacent to the two public wrappers that delegate to it
-    private async Task<string?> PromptForInputCoreAsync(string prompt, CancellationToken cancellationToken, bool isSecret, int? row, int? col, string? initialInput, Func<char, bool>? interceptKey, int? clearWidth, string? ghostHint = null, Action<string, int>? onChange = null)
+    private async Task<string?> PromptForInputCoreAsync(string prompt, CancellationToken cancellationToken, bool isSecret, int? row, int? col, string? initialInput, Func<char, bool>? interceptKey, int? clearWidth, string? ghostHint = null, Action<string, int>? onChange = null, bool emptyIsAnswer = false)
     {
         EnsureKeyReaderStarted();
 
@@ -334,7 +336,13 @@ public class TerminalInputHandler : IInputHandler
                 if (keyInfo.Key == ConsoleKey.Enter)
                 {
                     var result = input.ToString();
-                    return string.IsNullOrWhiteSpace(result) ? null : result;
+                    if (string.IsNullOrWhiteSpace(result))
+                    {
+                        // workspace-ja1oc: a field that may be left empty answers with nothing; everywhere else an empty Enter is a step back.
+                        return emptyIsAnswer ? string.Empty : null;
+                    }
+
+                    return result;
                 }
 
                 if (keyInfo.Key == ConsoleKey.Backspace)
@@ -831,6 +839,13 @@ public class TerminalInputHandler : IInputHandler
             && (secondKey.Modifiers & (ConsoleModifiers.Control | ConsoleModifiers.Alt | ConsoleModifiers.Shift)) == 0)
         {
             return new NavigationCommand { Type = CommandType.OpenPhoneTill };
+        }
+
+        // workspace-ja1oc: g m = go to the mail Wire Copy has taken.
+        if (secondKey.Key == ConsoleKey.M
+            && (secondKey.Modifiers & (ConsoleModifiers.Control | ConsoleModifiers.Alt | ConsoleModifiers.Shift)) == 0)
+        {
+            return new NavigationCommand { Type = CommandType.OpenMail };
         }
 
         return new NavigationCommand { Type = CommandType.NoOp };

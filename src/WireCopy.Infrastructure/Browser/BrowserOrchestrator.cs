@@ -515,6 +515,9 @@ public partial class BrowserOrchestrator : IBrowserService
             // workspace-20vcl.5: pages the phone handed over while the app was closed.
             StartPhoneCollection();
 
+            // workspace-ja1oc: the mail account Wire Copy reads by itself while it is open.
+            StartMail();
+
             // Start resize detection and pre-loading in the background
             _ = _resizeDetector.StartAsync(cancellationToken)
                 .ContinueWith(
@@ -801,6 +804,12 @@ public partial class BrowserOrchestrator : IBrowserService
                         continue;
                     }
 
+                    // workspace-ja1oc: mail taken, or a problem reading it, while this screen sat idle.
+                    if (await ShowMailChangesAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+
                     // workspace-ifd19: narration moves on behind the page; the view's one line about it follows.
                     if (await ShowAudioChangesAsync(cancellationToken).ConfigureAwait(false))
                     {
@@ -867,6 +876,7 @@ public partial class BrowserOrchestrator : IBrowserService
                 StopReadAloud();
                 UnwatchRoutineRuns();
                 UnwatchAudioSends();
+                UnwatchMail();
                 _preloadService.Dispose();
                 _idleDetector.Dispose();
                 _browserSession.Dispose();
@@ -1254,6 +1264,13 @@ public partial class BrowserOrchestrator : IBrowserService
         if (command.Type == CommandType.OpenPhoneTill)
         {
             await OpenPhoneTillAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+
+        // workspace-ja1oc: g m opens the mail Wire Copy has taken, from any screen.
+        if (command.Type == CommandType.OpenMail)
+        {
+            await OpenMailAsync(cancellationToken).ConfigureAwait(false);
             return true;
         }
 
