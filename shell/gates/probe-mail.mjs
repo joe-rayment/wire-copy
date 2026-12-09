@@ -318,11 +318,22 @@ try {
     console.log(`      mailbox before: ${JSON.stringify(mailboxFlags())}`)
 
     console.log('\n===== ARRIVE 2. g m with no account')
+    const home0 = await page()
+    check('before anything is set up, the home footer already offers g m mail', (home0.hints || []).some(h => h.key === 'g m' && h.label === 'mail'), hints(home0))
     let s = await openMail()
     await show('page')
     shot('no-account')
-    check('g m opens the Mail page, which says there is no account and how to add one',
-      s.screen === 'mail' && /No mail account yet/.test(s.tagline || '') && /press s/.test(s.tagline || ''), says(s))
+    check('g m opens the Mail page, which says what it is for and the first key to press',
+      s.screen === 'mail' && /^Forward newsletters to a mail address and hear them in your podcast app · press s to start$/.test(s.tagline || ''), says(s))
+    check('below it, the three steps of the whole flow: a mailbox (press s), forward a newsletter, listen in the podcast app (Shift+P then Copy feed URL)',
+      /^1 · PRESS S: THE MAILBOX YOU FORWARD TO — its address and password · /.test(tiles(s).split(' | ')[0] || '')
+        && /^2 · FORWARD A NEWSLETTER TO IT — Wire Copy looks every \d+ (seconds|minutes) while it is open, and at once when you press c$/.test(tiles(s).split(' | ')[1] || '')
+        && /^3 · LISTEN IN YOUR PODCAST APP — each mail becomes an episode by itself · the first time, Shift\+P then Copy feed URL to subscribe$/.test(tiles(s).split(' | ')[2] || ''),
+      tiles(s))
+    const g0 = await geom()
+    console.log(`      geometry: ${JSON.stringify(g0)}`)
+    check('the three steps fit the window: nothing scrolls, the key row is inside it, and each card has room for its lines',
+      !g0.err && g0.scrolls === 0 && g0.footerRowBottom <= g0.window && g0.cardNeeds.length === 3 && g0.cardNeeds.every(n => n <= g0.cardHeight + 1), JSON.stringify(g0))
 
     console.log('\n===== ARRIVE 3. The account, with the WRONG password')
     const typed = await fillForm({ address: ADDRESS, password: WRONG, server: 'localhost', folder: null, onlyFrom: 'joe@example.test', shots: true })
@@ -330,6 +341,7 @@ try {
     s = await untilPage('the sign-in to be refused', x => x.screen === 'mail' && /refused the sign-in/.test(x.tagline || ''), 20000)
     await show('page')
     shot('wrong-password')
+    check('while sign-in fails, the page says what to press', /^WHAT TO DO — press s to correct the account, then c to try again — the line above says what went wrong$/.test(tiles(s)), tiles(s))
     check('the Mail page says the sign-in was refused, naming the account',
       /refused the sign-in for reader@mail\.test/.test(s.tagline || '') && badge(s) === 'Mail is not being read' && !s.setupHint, says(s))
     await k('Escape', 1500)
@@ -384,8 +396,10 @@ try {
     await show('page')
     shot('reading-nothing-yet')
     check('the page says which mailbox is read and that the message already there was left alone',
-      /Reading reader@mail\.test · INBOX · looked/.test(s.tagline || '') && !badge(s) && /1 message was already in the folder; none was taken/.test(tiles(s)) && kept().Items.length === 0,
+      /Reading reader@mail\.test · INBOX · looked/.test(s.tagline || '') && !badge(s) && /LEFT ALONE — 1 message was already in INBOX when you set this up; only mail that arrives after that is taken/.test(tiles(s)) && kept().Items.length === 0,
       `${says(s)} tiles: ${tiles(s)}`)
+    check('it says where to send the first newsletter and how soon it will show (this run looks every 6 seconds)',
+      /^WAITING FOR YOUR FIRST MAIL — forward a newsletter to reader@mail\.test — it shows here within 6 seconds \(c looks now\), then goes to your podcast feed by itself/.test(tiles(s)), tiles(s))
 
     console.log('\n===== ARRIVE 5. A newsletter is forwarded to the address; c looks now')
     sendMail('forwarded')
@@ -508,7 +522,7 @@ try {
 
     console.log('\n===== AUDIO 1. A newsletter and a two-line note arrive; nothing is pressed')
     let s = await openMail()
-    if (/No mail account yet/.test(s.tagline || '')) {
+    if (/press s to start/.test(s.tagline || '')) {
       // "Only from" is left empty: mail from anyone who writes to the address is taken.
       await fillForm({ address: ADDRESS, password: PASSWORD, server: 'localhost', folder: null, onlyFrom: null })
       s = await untilPage('the mailbox to be read', x => x.screen === 'mail' && /^Reading reader@mail\.test · INBOX/.test(x.tagline || ''), 25000)
@@ -626,7 +640,7 @@ try {
 
     console.log('\n===== READ 1. Three mails arrive: one Wire Copy cannot read, then two newsletters')
     let s = await openMail()
-    if (/No mail account yet/.test(s.tagline || '')) {
+    if (/press s to start/.test(s.tagline || '')) {
       await fillForm({ address: ADDRESS, password: PASSWORD, server: 'localhost', folder: null, onlyFrom: null })
       s = await untilPage('the mailbox to be read', x => x.screen === 'mail' && /^Reading reader@mail\.test · INBOX/.test(x.tagline || ''), 25000)
     }
@@ -645,7 +659,15 @@ try {
     console.log(`      on disk: ${C} = ${idC} [${itemBy(/Bar That Walked/).Audio}], ${D} = ${idD} [${itemBy(/What a Town/).Audio}]`)
     check('newest first: the forwarded newsletter is lit at the top, the other newsletter is second, the unreadable one third',
       /What a Town/.test(lit(s).title || '') && s.selectedIndex === 0 && /Bar That Walked/.test((slots(s)[1] || {}).title || '') && /Nested/.test((slots(s)[2] || {}).title || ''), names(s))
-    check('the page\'s key row offers Enter to read and x to remove', /Enter read/.test(hints(s)) && /x remove/.test(hints(s)), hints(s))
+    check('the page\'s key row offers Enter to read, p to send to audio and x to remove', /Enter read/.test(hints(s)) && /p send to audio/.test(hints(s)) && /x remove/.test(hints(s)), hints(s))
+    await k('question', 1200)
+    let help = await untilPage('the Mail page\'s keys', x => x.screen === 'help', 6000)
+    console.log(`      ? on the Mail page: ${help.title} · ${tiles(help)}`)
+    shot('read-help-mail-page')
+    check('? on the Mail page lists its keys in words: Enter reads, p sends to audio, Shift+P has the feed address, x removes (it stays in the mailbox), c looks now',
+      help.screen === 'help' && /ENTER — Read the lit mail/.test(tiles(help)) && /P — Send it to audio \(no second episode\)/.test(tiles(help)) && /SHIFT\+P — Audio page, with the feed's address/.test(tiles(help)) && /X — Remove it; your mailbox keeps it/.test(tiles(help)) && /C — Look now \(also every 6 seconds\)/.test(tiles(help)), tiles(help))
+    await k('Escape', 1200)
+    s = await untilPage('the Mail page again', x => x.screen === 'mail', 6000)
 
     console.log('\n===== READ 2. Down once, then Enter: the SECOND mail opens in the reader')
     await k('Down', 600)
@@ -664,6 +686,13 @@ try {
     check('under the title bar: what the mail is, then the headline, who and when, and straight into the first paragraph (the headline is not repeated)',
       /mail kept by Wire Copy · Esc returns to your mail/.test(t) && t.split(C).length === 3 && afterByline.startsWith(C1), `title shown ${t.split(C).length - 1} times; after the byline: "${afterByline}"`)
 
+    await k('question', 1200)
+    t = await untilTerm(/send this mail to audio/, 5000)
+    console.log(`      ? in the reader: ${line(t, /Mail /).slice(0, 150)}`)
+    shot('read-help-in-reader')
+    check('? in the reader on a mail lists the keys that work on a mail (p, Shift+P, Esc back to the Mail page) and not save or reload',
+      /send this mail to audio/.test(t) && /back to the Mail page/.test(t) && /A kept mail has no web address/.test(t) && !/save to reading list|refresh/i.test(t), line(t, /send this mail/))
+    await k('Escape', 1000)
     console.log('\n===== READ 3. What needs a web address says, in one line, why it does not apply; the page stays')
     const refusals = [
       ['F5', 'F5 (load again)', /This is a kept mail — there is no page to load again; it is shown from what Wire Copy kept/],
@@ -752,7 +781,7 @@ try {
     s = await page()
     console.log(`      after n: ${names(s)} · the page says: ${s.setupHint} · its words on disk: ${textOf(idC) ? 'still there' : 'GONE'}`)
     check('n keeps it: still listed, still lit, its words still on disk',
-      /Bar That Walked/.test(lit(s).title || '') && s.setupHint === 'Kept' && !!textOf(idC) && !!itemBy(/Bar That Walked/).Id, `${names(s)} — ${s.setupHint}`)
+      /Bar That Walked/.test(lit(s).title || '') && s.setupHint === 'Not removed' && !!textOf(idC) && !!itemBy(/Bar That Walked/).Id, `${names(s)} — ${s.setupHint}`)
     await k('x', 900)
     await k('y', 1200)
     s = await untilPage('the mail to leave the page', x => x.screen === 'mail' && !slots(x).some(t2 => /Bar That Walked/.test(t2.title)), 8000)

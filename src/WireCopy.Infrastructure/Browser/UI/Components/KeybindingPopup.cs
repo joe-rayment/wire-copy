@@ -232,6 +232,38 @@ internal static class KeybindingPopup
         (string.Empty, "Save, podcast, live browser and AI layout are off here."),
     ];
 
+    /// <summary>
+    /// workspace-ja1oc: the keys that work on a kept mail in the reader. It has no web address,
+    /// so reload, save, bookmark, the live browser and the link list are not listed.
+    /// </summary>
+    /// <returns>Key and what it does.</returns>
+    public static (string Key, string Description)[] GetMailBindings() =>
+    [
+        ($"{KeyFor(CommandType.MoveDown)} / {KeyFor(CommandType.MoveUp)}", "scroll down / up"),
+        ($"{KeyFor(CommandType.PageDown)} / {KeyFor(CommandType.PageUp)}", "page down / up"),
+        ($"{KeyFor(CommandType.GoToTop)} / {KeyFor(CommandType.GoToBottom)}", "top / bottom"),
+        (KeyFor(CommandType.GeneratePodcast), "send this mail to audio (the same episode, not a second one)"),
+        (KeyFor(CommandType.RestorePodcastModal), "the audio page: narrating, ready, and the feed's address"),
+        (KeyFor(CommandType.ToggleReadAloud), "read aloud now (the computer's voice)"),
+        (KeyFor(CommandType.ToggleSpeedRead), "speed read on/off"),
+        ($"{KeyFor(CommandType.SpeedReadSlower)} / {KeyFor(CommandType.SpeedReadFaster)}", "slower / faster WPM"),
+        ($"{KeyFor(CommandType.DecreaseWidth)} / {KeyFor(CommandType.IncreaseWidth)}", "narrow / widen width"),
+        (KeyFor(CommandType.Search), "search"),
+        ($"{KeyFor(CommandType.SearchNext)} / {KeyFor(CommandType.SearchPrevious)}", "next / prev match"),
+        ("Esc", "back to the Mail page (x there removes a mail)"),
+        (KeyFor(CommandType.CycleTheme), "cycle theme"),
+        (string.Empty, "A kept mail has no web address: reload, save,"),
+        (string.Empty, "bookmarks and the live browser are off here."),
+    ];
+
+    /// <summary>Renders the help for a kept mail in the reader (workspace-ja1oc).</summary>
+    /// <param name="palette">The theme.</param>
+    /// <param name="terminalWidth">The terminal's width.</param>
+    /// <param name="terminalHeight">The terminal's height.</param>
+    /// <returns>The number of terminal lines the popup occupies.</returns>
+    public static int RenderMail(ThemePalette palette, int terminalWidth, int terminalHeight)
+        => RenderCore(GetMailBindings(), "Mail", palette, terminalWidth, terminalHeight);
+
     /// <summary>Renders the help for a private document (workspace-80vp3).</summary>
     /// <returns>The number of terminal lines the popup occupies.</returns>
     public static int RenderDocument(ThemePalette palette, int terminalWidth, int terminalHeight)

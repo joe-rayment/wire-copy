@@ -174,6 +174,9 @@ internal static class ViewCommandHandler
 
         // workspace-80vp3: a private document lists only the keys that work on it.
         var document = mode == ViewMode.Readable && ctx.NavigationService.CurrentPage?.IsPrivateDocument == true;
+
+        // workspace-ja1oc: a kept mail lists only the keys that work on it, too.
+        var mail = mode == ViewMode.Readable && Mail.MailItem.IdOf(ctx.NavigationService.CurrentPage?.Url) is not null;
         return ShowHelpPopupAsync(
             ctx,
             options,
@@ -182,6 +185,10 @@ internal static class ViewCommandHandler
                 if (document)
                 {
                     UI.Components.KeybindingPopup.RenderDocument(palette, opts.TerminalWidth, opts.TerminalHeight);
+                }
+                else if (mail)
+                {
+                    UI.Components.KeybindingPopup.RenderMail(palette, opts.TerminalWidth, opts.TerminalHeight);
                 }
                 else
                 {

@@ -16,20 +16,24 @@ internal static class MailPage
 {
     private const string App = "Mail";
 
+    /// <summary>How often the mailbox is looked at when nothing says otherwise.</summary>
+    private static readonly TimeSpan UsualEvery = TimeSpan.FromMinutes(5);
+
     /// <summary>Builds the page.</summary>
     /// <param name="items">The kept mail, newest first.</param>
     /// <param name="status">What reading mail last came to.</param>
     /// <param name="note">A line about what the user just did; null shows none.</param>
     /// <param name="now">The time, for "3 min ago".</param>
     /// <param name="options">The render options: the window's size decides how many rows a page holds.</param>
+    /// <param name="every">How often the mailbox is looked at; null for the usual five minutes.</param>
     /// <returns>The screen.</returns>
-    public static TileScreen For(IReadOnlyList<MailItem> items, MailStatus status, string? note, DateTimeOffset now, RenderOptions options)
+    public static TileScreen For(IReadOnlyList<MailItem> items, MailStatus status, string? note, DateTimeOffset now, RenderOptions options, TimeSpan? every = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         var count = items.Count == 1 ? "1 kept" : $"{items.Count} kept";
         var cells = items.Count > 0
             ? items.Select(i => new TileCell { Tile = TileFor(i, now) }).ToList()
-            : EmptyCells(status);
+            : EmptyCells(status, every ?? UsualEvery);
         var rows = LauncherRenderer.PaneListRowsPerPage(
             note is null ? options : options with { ShowSetupHint = true },
             items.Count,
@@ -46,7 +50,7 @@ internal static class MailPage
         {
             Screen = "mail",
             Eyebrow = App,
-            Title = status.SetUp || items.Count > 0 ? App : "Mail in",
+            Title = App,
             Tagline = StatusLine(status, now),
             CountLabel = items.Count > 0 ? count : string.Empty,
             FooterCount = items.Count > 0 ? count : string.Empty,
@@ -75,7 +79,7 @@ internal static class MailPage
     {
         if (!status.SetUp)
         {
-            return "No mail account yet — press s and Wire Copy will read one by itself while it is open";
+            return "Forward newsletters to a mail address and hear them in your podcast app · press s to start";
         }
 
         if (status.Problem is { Length: > 0 } problem)
@@ -109,21 +113,22 @@ internal static class MailPage
             return fresh == 1 ? "1 new mail" : $"{fresh} new mail";
         }
 
-        return status.SetUp || items.Count > 0 ? "mail" : null;
+        // Shown before anything is set up too: it is how the Mail page, which explains itself, is found.
+        return "mail";
     }
 
     /// <summary>The keys of the page, for its ? screen.</summary>
+    /// <param name="every">How often the mailbox is looked at.</param>
     /// <returns>Key and what it does.</returns>
-    public static (string Key, string Action)[] HelpKeys() =>
+    public static (string Key, string Action)[] HelpKeys(TimeSpan every) =>
     [
         ("ENTER", "Read the lit mail"),
-        ("P", "Send the lit mail to audio again"),
-        ("X", "Remove the lit mail from Wire Copy (it stays in your mailbox)"),
-        (AudioText.PageKey.ToUpperInvariant(), "The audio page: narrating, in line, ready"),
-        ("S", "Set up or change the mail account Wire Copy reads"),
-        ("C", "Look at the mailbox now"),
-        ("1-9", "Jump to a mail"),
-        ("↑ ↓", "Move"),
+        ("P", "Send it to audio (no second episode)"),
+        (AudioText.PageKey.ToUpperInvariant(), "Audio page, with the feed's address"),
+        ("X", "Remove it; your mailbox keeps it"),
+        ("S", "Set up or change the mailbox"),
+        ("C", $"Look now (also every {Span(every)})"),
+        ("1-9 ↑ ↓", "Jump to a mail, or move"),
         ("ESC", "Back"),
     ];
 
@@ -171,29 +176,66 @@ internal static class MailPage
         _ => null,
     };
 
-    private static List<TileCell> EmptyCells(MailStatus status)
+    /// <summary>
+    /// The page before any mail is kept: what to do next. Before set-up, the three steps of the
+    /// whole flow; while sign-in fails, what to press; once mail is being read, where to send
+    /// the first newsletter and when it will show.
+    /// </summary>
+    private static List<TileCell> EmptyCells(MailStatus status, TimeSpan every)
     {
         if (!status.SetUp)
         {
+            // Two lines each, so the three always fit the window; what to do comes first in each line.
             return
             [
-                new() { Tile = new Tile { Id = "how:setup", Title = "1 · AN ADDRESS", Hint = "press s and type a mail account for Wire Copy to read", Disabled = true } },
-                new() { Tile = new Tile { Id = "how:forward", Title = "2 · FORWARD", Hint = "send or forward a newsletter to that address", Disabled = true } },
-                new() { Tile = new Tile { Id = "how:listen", Title = "3 · LISTEN", Hint = "it is kept here and becomes an episode in your podcast feed", Disabled = true } },
+                new() { Tile = new Tile { Id = "how:setup", Title = "1 · PRESS S: THE MAILBOX YOU FORWARD TO", Hint = "its address and password · a spare address, or a Gmail label, keeps your everyday mail out", Disabled = true } },
+                new() { Tile = new Tile { Id = "how:forward", Title = "2 · FORWARD A NEWSLETTER TO IT", Hint = $"Wire Copy looks every {Span(every)} while it is open, and at once when you press c", Disabled = true } },
+                new() { Tile = new Tile { Id = "how:listen", Title = "3 · LISTEN IN YOUR PODCAST APP", Hint = $"each mail becomes an episode by itself · the first time, {AudioText.PageKey} then Copy feed URL to subscribe", Disabled = true } },
             ];
         }
 
-        var cells = new List<TileCell>
+        var (address, folder) = Mailbox(status.Watching);
+        var cells = new List<TileCell>();
+        if (status.Problem is not null)
         {
-            new() { Tile = new Tile { Id = "none", Title = "NOTHING YET", Hint = "mail that arrives from now on is kept here", Disabled = true } },
-        };
+            cells.Add(new() { Tile = new Tile { Id = "fix", Title = "WHAT TO DO", Hint = "press s to correct the account, then c to try again", Detail = "the line above says what went wrong", Disabled = true } });
+        }
+        else
+        {
+            var where = string.Equals(folder, MailAccount.DefaultFolder, StringComparison.OrdinalIgnoreCase) || folder.Length == 0
+                ? $"forward a newsletter to {address}"
+                : $"forward a newsletter to {address}; it is read from {folder}";
+            cells.Add(new() { Tile = new Tile { Id = "none", Title = "WAITING FOR YOUR FIRST MAIL", Hint = where, Detail = $"it shows here within {Span(every)} (c looks now), then goes to your podcast feed by itself", Disabled = true } });
+        }
+
         if (status.LeftAlone > 0)
         {
             var were = status.LeftAlone == 1 ? "1 message was" : $"{status.LeftAlone} messages were";
-            cells.Add(new() { Tile = new Tile { Id = "left", Title = "LEFT ALONE", Hint = $"{were} already in the folder; none was taken", Disabled = true } });
+            var there = folder.Length == 0 ? "the folder" : folder;
+            cells.Add(new() { Tile = new Tile { Id = "left", Title = "LEFT ALONE", Hint = $"{were} already in {there} when you set this up; only mail that arrives after that is taken", Disabled = true } });
         }
 
         return cells;
+    }
+
+    /// <summary>The address and the folder out of "address · folder".</summary>
+    private static (string Address, string Folder) Mailbox(string? watching)
+    {
+        var parts = (watching ?? string.Empty).Split(" · ", 2);
+        return (parts[0].Trim().Length == 0 ? "the address you typed" : parts[0].Trim(), parts.Length > 1 ? parts[1].Trim() : string.Empty);
+    }
+
+    /// <summary>"5 minutes", "1 minute", "6 seconds".</summary>
+    private static string Span(TimeSpan every)
+    {
+        if (every >= TimeSpan.FromMinutes(1))
+        {
+            var minutes = (int)Math.Round(every.TotalMinutes);
+            return minutes == 1 ? "1 minute" : $"{minutes} minutes";
+        }
+
+        var seconds = Math.Max(1, (int)Math.Round(every.TotalSeconds));
+        return seconds == 1 ? "1 second" : $"{seconds} seconds";
     }
 
     private static List<LauncherHint> Hints(MailStatus status, bool any)
@@ -202,7 +244,7 @@ internal static class MailPage
         if (any)
         {
             hints.Add(new LauncherHint { Key = "Enter", Label = "read" });
-            hints.Add(new LauncherHint { Key = "p", Label = "audio" });
+            hints.Add(new LauncherHint { Key = "p", Label = "send to audio" });
             hints.Add(new LauncherHint { Key = "x", Label = "remove" });
         }
 

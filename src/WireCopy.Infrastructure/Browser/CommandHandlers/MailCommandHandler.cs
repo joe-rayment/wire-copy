@@ -106,7 +106,7 @@ internal static class MailCommandHandler
         {
             var status = StatusOf(collector, settings);
             var options = ctx.GetCurrentRenderOptions();
-            var screen = MailPage.For(store.Items(), status, note, DateTimeOffset.Now, options);
+            var screen = MailPage.For(store.Items(), status, note, DateTimeOffset.Now, options, collector.Every);
             screen = screen with { Selected = TileGrid.IndexOfId(screen, selId, Math.Clamp(screen.Selected, 0, Math.Max(0, screen.Cells.Count - 1))) };
 
             // At the top of the list the cursor stays at the top, so mail that arrives is lit and
@@ -180,7 +180,7 @@ internal static class MailCommandHandler
 
             if (command.Type == CommandType.ShowHelp)
             {
-                await TileHelp.ShowAsync(ctx, "Mail", MailPage.HelpKeys(), ct).ConfigureAwait(false);
+                await TileHelp.ShowAsync(ctx, "Mail", MailPage.HelpKeys(collector.Every), ct).ConfigureAwait(false);
                 continue;
             }
 
@@ -224,7 +224,7 @@ internal static class MailCommandHandler
                 }
                 else
                 {
-                    note = "Kept";
+                    note = "Not removed";
                 }
 
                 continue;
@@ -443,7 +443,7 @@ internal static class MailCommandHandler
                         Label = OnlyFromField,
                         Subtitle = "Take mail from these senders only; empty takes anyone's",
                         Placeholder = "you@gmail.com",
-                        HelpText = "Commas between addresses. Left empty in an everyday inbox, every new message is taken: name a label above, or your own address here.",
+                        HelpText = "Forwarding from your own mail? Type your own address and only what you forward is taken. Commas between addresses. Empty takes every new message.",
                         AllowEmpty = true,
                         InitialValue = current is { OnlyFrom.Count: > 0 } ? string.Join(", ", current.OnlyFrom) : null,
                         MaxLength = 400,
