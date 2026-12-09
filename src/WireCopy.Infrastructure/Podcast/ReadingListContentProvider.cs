@@ -29,6 +29,7 @@ internal sealed class ReadingListContentProvider
     private readonly IPageAccessQueue _pageAccessQueue;
     private readonly IArticleContentCache _articleCache;
     private readonly ILogger<ReadingListContentProvider> _logger;
+    private readonly IReadOnlyList<IStoredArticleSource> _storedSources;
     private List<ArticleFailure> _lastFailures = [];
     private bool _browserDriverCrashed;
 
@@ -40,7 +41,8 @@ internal sealed class ReadingListContentProvider
         IBrowserSession browserSession,
         IPageAccessQueue pageAccessQueue,
         IArticleContentCache articleCache,
-        ILogger<ReadingListContentProvider> logger)
+        ILogger<ReadingListContentProvider> logger,
+        IEnumerable<IStoredArticleSource>? storedSources = null)
     {
         _pageLoader = pageLoader;
         _contentExtractor = contentExtractor;
@@ -50,6 +52,7 @@ internal sealed class ReadingListContentProvider
         _pageAccessQueue = pageAccessQueue;
         _articleCache = articleCache;
         _logger = logger;
+        _storedSources = storedSources?.ToList() ?? [];
     }
 
     /// <summary>
@@ -244,6 +247,14 @@ internal sealed class ReadingListContentProvider
         Action<string>? reportMethod,
         CancellationToken cancellationToken)
     {
+        // workspace-ja1oc: an address a stored source owns (kept mail) is answered from what is
+        // kept, or not at all. It never reaches a cache, the page loader or the browser.
+        if (_storedSources.FirstOrDefault(s => s.Owns(item.Url)) is { } keeper)
+        {
+            reportMethod?.Invoke("kept");
+            return (keeper.Find(item.Url), FetchMethod.Cached);
+        }
+
         // Check persistent article content cache before any network calls
         try
         {

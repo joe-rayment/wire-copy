@@ -26,6 +26,9 @@ internal static class MailCommandHandler
     /// <summary>How often an idle page redraws, so "looked 3 min ago" stays true.</summary>
     private static readonly TimeSpan IdleRedraw = TimeSpan.FromSeconds(30);
 
+    /// <summary>How long a line about what the user just did stays up when nothing else is pressed.</summary>
+    private static readonly TimeSpan NoteStays = TimeSpan.FromSeconds(8);
+
     /// <summary>Opens the Mail page. Returns when the user leaves it; the caller repaints its own view.</summary>
     /// <param name="ctx">The command context.</param>
     /// <param name="ct">Cancellation.</param>
@@ -42,7 +45,7 @@ internal static class MailCommandHandler
         collector.Changed += OnChanged;
         try
         {
-            await PageLoopAsync(ctx, store, collector, settings, signal, ct).ConfigureAwait(false);
+            await PageLoopAsync(ctx, scope.ServiceProvider, store, collector, settings, signal, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -55,6 +58,7 @@ internal static class MailCommandHandler
 
     private static async Task PageLoopAsync(
         CommandContext ctx,
+        IServiceProvider services,
         MailStore store,
         MailCollector collector,
         IUserSettingsStore settings,
@@ -64,13 +68,28 @@ internal static class MailCommandHandler
         Task<NavigationCommand>? inputTask = null;
         string? note = null;
         MailStatus? lookNoteFrom = null; // the status when a note about a look was put up; the note goes when that look is over
+        string? noteShown = null;
+        var noteSince = DateTimeOffset.MinValue;
         string? selId = null;
+
+        // Draws the page as it stands now and returns what was drawn.
+        (TileScreen Screen, MailStatus Status) Paint()
+        {
+            var status = StatusOf(collector, settings);
+            var options = ctx.GetCurrentRenderOptions();
+            var screen = MailPage.For(store.Items(), status, note, DateTimeOffset.Now, options);
+            screen = screen with { Selected = TileGrid.IndexOfId(screen, selId, Math.Clamp(screen.Selected, 0, Math.Max(0, screen.Cells.Count - 1))) };
+
+            // At the top of the list the cursor stays at the top, so mail that arrives is lit and
+            // in view. Anywhere else it stays on the mail the user chose, wherever that moves to.
+            selId = screen.Selected == 0 ? null : TileGrid.ItemAt(screen, screen.Selected)?.Id;
+            ctx.Renderer.RenderTileScreen(screen, options);
+            return (screen, status);
+        }
 
         while (!ct.IsCancellationRequested)
         {
             var wakeUp = signal.Reset();
-            var items = store.Items();
-            var status = StatusOf(collector, settings);
             if (lookNoteFrom is not null && !ReferenceEquals(collector.Status, lookNoteFrom) && !collector.Status.Checking)
             {
                 // The look the note announced is over: the line under the title now says how it went.
@@ -78,14 +97,19 @@ internal static class MailCommandHandler
                 lookNoteFrom = null;
             }
 
-            var options = ctx.GetCurrentRenderOptions();
-            var screen = MailPage.For(items, status, note, DateTimeOffset.Now, options);
-            screen = screen with { Selected = TileGrid.IndexOfId(screen, selId, Math.Clamp(screen.Selected, 0, Math.Max(0, screen.Cells.Count - 1))) };
+            // A line about what was just done is not left standing for the rest of the session.
+            if (!ReferenceEquals(note, noteShown))
+            {
+                noteShown = note;
+                noteSince = DateTimeOffset.Now;
+            }
+            else if (note is not null && lookNoteFrom is null && DateTimeOffset.Now - noteSince >= NoteStays)
+            {
+                note = null;
+                noteShown = null;
+            }
 
-            // At the top of the list the cursor stays at the top, so mail that arrives is lit and
-            // in view. Anywhere else it stays on the mail the user chose, wherever that moves to.
-            selId = screen.Selected == 0 ? null : TileGrid.ItemAt(screen, screen.Selected)?.Id;
-            ctx.Renderer.RenderTileScreen(screen, options);
+            var (screen, status) = Paint();
 
             // The page may be up over a site or the reader, where a digit starts a count: here it jumps to a tile.
             ctx.NavigationService.TilePageUp = true;
@@ -95,7 +119,13 @@ internal static class MailCommandHandler
             {
                 try
                 {
-                    await Task.WhenAny(inputTask, wakeUp, Task.Delay(status.Checking ? TimeSpan.FromSeconds(1) : IdleRedraw, tick.Token)).ConfigureAwait(false);
+                    var redrawIn = note is not null ? NoteStays : IdleRedraw;
+                    if (status.Checking)
+                    {
+                        redrawIn = TimeSpan.FromSeconds(1);
+                    }
+
+                    await Task.WhenAny(inputTask, wakeUp, Task.Delay(redrawIn, tick.Token)).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -128,6 +158,29 @@ internal static class MailCommandHandler
             if (command.Type is CommandType.GoBack or CommandType.Quit or CommandType.OpenMail)
             {
                 return;
+            }
+
+            if (command.Type == CommandType.RestorePodcastModal)
+            {
+                // Shift+P: mail sent to audio is in the same line as everything else, and that page shows the line.
+                await AudioCommandHandler.OpenPageAsync(ctx, ctx.GetCurrentRenderOptions(), ct).ConfigureAwait(false);
+                continue;
+            }
+
+            if (command.Type == CommandType.GeneratePodcast || key is 'p')
+            {
+                var lit = TileGrid.ItemAt(screen, screen.Selected)?.Id is { } litId ? store.Find(litId) : null;
+                note = await SendToAudioAsync(
+                    ctx,
+                    services,
+                    lit,
+                    say =>
+                    {
+                        note = say;
+                        Paint();
+                    },
+                    ct).ConfigureAwait(false);
+                continue;
             }
 
             if (command.Type == CommandType.TerminalResized)
@@ -199,6 +252,54 @@ internal static class MailCommandHandler
         }
 
         return status.SetUp ? status : status with { SetUp = true, Watching = $"{account.Address} · {account.Folder}" };
+    }
+
+    /// <summary>
+    /// <c>p</c> on a mail: sends it to audio again, through the same cost question as every other
+    /// <c>p</c>. Returns the line the page says about it.
+    /// </summary>
+    private static async Task<string> SendToAudioAsync(CommandContext ctx, IServiceProvider services, MailItem? item, Action<string> say, CancellationToken ct)
+    {
+        if (item is null)
+        {
+            return "There is no mail here to send to audio yet";
+        }
+
+        if (item.Audio == MailAudioState.NotTaken)
+        {
+            return "This mail was left alone: none of its words were kept, so there is nothing to narrate";
+        }
+
+        var audio = services.GetRequiredService<MailAudio>();
+        var words = audio.WordsToRead(item);
+        if (words < audio.MinimumWords)
+        {
+            return $"Too short to read aloud: {words} words, and the least is {audio.MinimumWords}";
+        }
+
+        var list = MailAudio.ListFor(item);
+        if (services.GetRequiredService<AudioSends>().Pending(list) is { } pending)
+        {
+            return pending.IsLive ? $"Already being narrated · {AudioText.PageKey} shows it" : $"Already in line to be narrated · {AudioText.PageKey} shows it";
+        }
+
+        if (AudioCommandHandler.CostMayMatter(services, list))
+        {
+            say("Working out what it will cost…");
+            var question = await AudioCommandHandler.CostQuestionAsync(services, list, ctx.Logger, ct).ConfigureAwait(false);
+            if (question is not null)
+            {
+                say(question);
+                if (!await AudioCommandHandler.AnsweredYesAsync(ctx, ct).ConfigureAwait(false))
+                {
+                    return "Not sent to audio";
+                }
+            }
+        }
+
+        return audio.Send(item) is null
+            ? "Not sent to audio"
+            : $"♫ Sent to audio · {AudioText.PageKey} shows it";
     }
 
     /// <summary>The account form. Returns true when an account was saved.</summary>

@@ -2,13 +2,17 @@
 """Fake audio-engine for the Routines harness (workspace-wyvga.9). stdlib only.
 
   fake_audio_engine.py --port 8090 [--log FILE] [--no-default-feed]
-                       [--chunk-seconds S] [--stall-after N]
+                       [--chunk-seconds S] [--stall-after N] [--idempotent] [--log-text]
 
 Any bearer key is accepted. Jobs succeed instantly; audio is ~1 s of silent MP3.
 --log: "METHOD path" per request, and per POST /v1/jobs one line per chapter:
 "CHAPTER <title> | <source url or ->".
 By default one fake feed is the Default feed: jobs sent with feed "@default" get a
 "publication" that is pending, then published ~2 s after the job succeeds.
+--idempotent: as the real engine does, a job sent with an idempotencyKey seen before is not a
+new job: the original is returned with 200 and the log gets "JOB same <id> | <title>" (a new
+one gets "JOB new <id> | <title>"). Off by default: the older probes count every POST as a job.
+--log-text: per chapter of a new job, "TEXT <title> | <the first 300 characters of its text>".
 --no-default-feed: no feed exists and publication is null (episode not published). The client's ChapterInput carries only
 Title+Text, so the source url is the first http(s) URL found in the chapter
 text/title, else in request metadata, else "-".
@@ -31,6 +35,9 @@ NO_DEFAULT_FEED = False
 PUBLISH_DELAY = 2.0
 CHUNK_SECONDS = 0.0  # --chunk-seconds: >0 makes a job take chunks*S seconds, one chunk per S
 STALL_AFTER = 0      # --stall-after N (with --chunk-seconds): a job never gets past N chunks
+IDEMPOTENT = False   # --idempotent: the same idempotencyKey returns the original job
+LOG_TEXT = False     # --log-text: the start of each chapter's text goes in the log
+KEYS = {}
 FEED = dict(name="wire-copy", title="Wire Copy", description=None, author=None, language="en", category=None,
             explicit=False, subscribeUrl="https://example.invalid/feeds/fake-token/feed.xml", episodeCount=0,
             pendingCount=0, createdAt="2026-01-01T00:00:00Z", updatedAt="2026-01-01T00:00:00Z", isDefault=True)
@@ -135,7 +142,14 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         p = self.path.split("?")[0]; log(f"POST {p}"); b = self.body()
         if p == "/v1/jobs":
+            key = b.get("idempotencyKey")
+            if IDEMPOTENT and key and key in KEYS:
+                j = JOBS[KEYS[key]]; log(f"JOB same {j['id']} | {j['title']}")
+                return self.send(200, dict(id=j["id"], status=state(j)[0], createdAt=j["createdAt"], publication=publication(j)))
             jid = uuid.uuid4().hex[:12]; chs = b.get("chapters") or []
+            if IDEMPOTENT:
+                log(f"JOB new {jid} | {b.get('title')}")
+                if key: KEYS[key] = jid
             md = b.get("metadata") or {}
             mdurl = next((v for v in md.values() if isinstance(v, str) and URL_RE.match(v)), None)
             for c in chs:
@@ -144,6 +158,7 @@ class H(BaseHTTPRequestHandler):
                     m = URL_RE.search((c.get("text") or "") + " " + (c.get("title") or ""))
                     src = m.group(0) if m else mdurl
                 log(f"CHAPTER {c.get('title', '')} | {src or '-'}")
+                if LOG_TEXT: log("TEXT " + str(c.get("title", "")) + " | " + " ".join((c.get("text") or "").split())[:300])
             feed = b.get("feed")
             if feed == "@default": feed = None if NO_DEFAULT_FEED else FEED["name"]
             JOBS[jid] = dict(id=jid, feed=feed, created=time.time(), title=b.get("title"), chunks=max(1, len(chs)), createdAt=now(), metadata=md or None)
@@ -161,6 +176,9 @@ class H(BaseHTTPRequestHandler):
         if m and m.group(1) in JOBS:
             j = JOBS[m.group(1)]
             if m.group(2) == "cancel" and CHUNK_SECONDS > 0 and state(j)[0] == "running": j["cancelled"] = time.time()
+            # --idempotent: a retry of a cancelled job narrates it again from the start, as the real engine re-queues it.
+            if m.group(2) == "retry" and IDEMPOTENT and j.get("cancelled"):
+                j.pop("cancelled"); j["created"] = time.time(); log(f"JOB again {j['id']} | {j['title']}")
             return self.send(200, job_json(JOBS[m.group(1)]))
         self.send(404, {"error": "not found"})
 
@@ -168,5 +186,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=8090)
     ap.add_argument("--log"); ap.add_argument("--chunk-seconds", type=float, default=0.0); ap.add_argument("--no-default-feed", action="store_true")
     ap.add_argument("--stall-after", type=int, default=0)
+    ap.add_argument("--idempotent", action="store_true"); ap.add_argument("--log-text", action="store_true")
     a = ap.parse_args(); LOGF = a.log; NO_DEFAULT_FEED = a.no_default_feed; CHUNK_SECONDS = a.chunk_seconds; STALL_AFTER = a.stall_after
+    IDEMPOTENT = a.idempotent; LOG_TEXT = a.log_text
     ThreadingHTTPServer(("127.0.0.1", a.port), H).serve_forever()

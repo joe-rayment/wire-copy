@@ -102,6 +102,86 @@ internal static class AudioCommandHandler
         }
     }
 
+    /// <summary>
+    /// Whether the cost of a send could be worth a question at all (a long list, or the "always
+    /// ask" setting). When it is, <see cref="CostQuestionAsync"/> works out whether to ask.
+    /// </summary>
+    /// <param name="services">The services of the open scope.</param>
+    /// <param name="collection">What is about to be sent.</param>
+    /// <returns>True when the cost should be worked out before sending.</returns>
+    internal static bool CostMayMatter(IServiceProvider services, Collection collection)
+    {
+        var gate = PodcastCommandHandler.LoadCostGateConfig(services.GetRequiredService<IUserSettingsStore>());
+        return gate.AlwaysShow || collection.Items.Count > gate.ArticleThreshold;
+    }
+
+    /// <summary>
+    /// Works out what a send will cost and words the question about it. The same question for
+    /// every <c>p</c>: on a page it is said in the status line, the Mail page (workspace-ja1oc)
+    /// says it on its own line.
+    /// </summary>
+    /// <param name="services">The services of the open scope.</param>
+    /// <param name="collection">What is about to be sent.</param>
+    /// <param name="logger">Where a failure to work out the cost is logged.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The question, ending in what y does; null when there is nothing to ask.</returns>
+    internal static async Task<string?> CostQuestionAsync(IServiceProvider services, Collection collection, ILogger logger, CancellationToken ct)
+    {
+        var gate = PodcastCommandHandler.LoadCostGateConfig(services.GetRequiredService<IUserSettingsStore>());
+        CacheAnalysis analysis;
+        try
+        {
+            analysis = await services.GetRequiredService<IPodcastOrchestrator>()
+                .AnalyzeCacheStatusAsync(collection, null, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The price could not be worked out; the send itself will say what is wrong.
+            logger.LogWarning(ex, "Could not work out the cost before sending to audio");
+            return null;
+        }
+
+        if (!gate.ShouldShowGate(analysis))
+        {
+            return null;
+        }
+
+        var summary = PodcastCostGateModal.BuildSummaryLine(analysis, analysis.EngineIsLocal);
+        if (summary.StartsWith("Generate ", StringComparison.Ordinal))
+        {
+            summary = "Send " + summary["Generate ".Length..];
+        }
+
+        return $"{summary} · y sends it, any other key doesn't";
+    }
+
+    /// <summary>Waits for the answer to the cost question: y sends, any other key (or no key for a while) does not.</summary>
+    /// <param name="ctx">The command context.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>True for y.</returns>
+    internal static async Task<bool> AnsweredYesAsync(CommandContext ctx, CancellationToken ct)
+    {
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        patience.CancelAfter(QuestionPatience);
+        try
+        {
+            while (true)
+            {
+                var command = await ctx.InputHandler.WaitForInputAsync(patience.Token).ConfigureAwait(false);
+                if (command.Type is CommandType.AnimationTick or CommandType.TerminalResized or CommandType.NoOp)
+                {
+                    continue;
+                }
+
+                return command.RawKeyChar is 'y' or 'Y';
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Works out what <c>p</c> means on the view the user is on; says why when it means nothing.</summary>
     private static (Collection? Collection, Action? ClearMarks) WhatToSend(CommandContext ctx)
     {
@@ -196,8 +276,7 @@ internal static class AudioCommandHandler
     private static async Task<bool> CostIsAcceptedAsync(
         CommandContext ctx, RenderOptions options, IServiceProvider services, Collection collection, CancellationToken ct)
     {
-        var gate = PodcastCommandHandler.LoadCostGateConfig(services.GetRequiredService<IUserSettingsStore>());
-        if (!gate.AlwaysShow && collection.Items.Count <= gate.ArticleThreshold)
+        if (!CostMayMatter(services, collection))
         {
             return true;
         }
@@ -205,51 +284,15 @@ internal static class AudioCommandHandler
         var nav = ctx.NavigationService;
         nav.Announce(null, $"Working out what {AudioText.Stories(collection.Items.Count)} will cost…", ttl: QuestionPatience, shortText: "working out the cost…");
         await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
-        CacheAnalysis analysis;
-        try
-        {
-            analysis = await services.GetRequiredService<IPodcastOrchestrator>()
-                .AnalyzeCacheStatusAsync(collection, null, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // The price could not be worked out; the send itself will say what is wrong.
-            ctx.Logger.LogWarning(ex, "Could not work out the cost before sending to audio");
-            return true;
-        }
-
-        if (!gate.ShouldShowGate(analysis))
+        var question = await CostQuestionAsync(services, collection, ctx.Logger, ct).ConfigureAwait(false);
+        if (question is null)
         {
             return true;
         }
 
-        var summary = PodcastCostGateModal.BuildSummaryLine(analysis, analysis.EngineIsLocal);
-        if (summary.StartsWith("Generate ", StringComparison.Ordinal))
-        {
-            summary = "Send " + summary["Generate ".Length..];
-        }
-
-        nav.Announce(null, $"{summary} · y sends it, any other key doesn't", ttl: QuestionPatience, shortText: "send to audio? y sends it");
+        nav.Announce(null, question, ttl: QuestionPatience, shortText: "send to audio? y sends it");
         await ctx.RenderCurrentPageAsync(ctx.GetCurrentRenderOptions(), ct).ConfigureAwait(false);
-        using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        patience.CancelAfter(QuestionPatience);
-        try
-        {
-            while (true)
-            {
-                var command = await ctx.InputHandler.WaitForInputAsync(patience.Token).ConfigureAwait(false);
-                if (command.Type is CommandType.AnimationTick or CommandType.TerminalResized or CommandType.NoOp)
-                {
-                    continue;
-                }
-
-                return command.RawKeyChar is 'y' or 'Y';
-            }
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            return false;
-        }
+        return await AnsweredYesAsync(ctx, ct).ConfigureAwait(false);
     }
 
     private static async Task PageLoopAsync(CommandContext ctx, RenderOptions options, AudioSends sends, Signal signal, CancellationToken ct)

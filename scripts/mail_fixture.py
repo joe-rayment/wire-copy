@@ -16,8 +16,9 @@ the local mail server used for checks (smtp4dev) speaks IMAP in the clear. So:
       the same without TLS, writing to FILE every byte a client sent: a door with no
       encryption, to see what a client is willing to say through it.
 
-  mail_fixture.py send --port 2525 --user NAME --password PW --to ADDR --kind KIND
-      sends one message through real SMTP. Kinds:
+  mail_fixture.py send --port 2525 --user NAME --password PW --to ADDR --kind KIND [--title T]
+      sends one message through real SMTP (--title gives a newsletter another headline, so
+      two of the same kind can be told apart). Kinds:
         forwarded  a newsletter forwarded from Gmail (HTML + text), with everything a real one
                    carries: a hidden preview line, a tracking pixel, "view in browser", the
                    forwarding header, a table layout, a bare link, an unsubscribe footer
@@ -100,12 +101,12 @@ def newsletter_html(title, paragraphs, preview):
 <img src="https://track.harbourletters.example/o/8841.gif" width="1" height="1" alt="">"""
 
 
-def message(kind):
+def message(kind, title=None):
     m = EmailMessage()
     m["Date"] = formatdate(localtime=True)
     m["Message-ID"] = f"<{kind}-{uuid.uuid4().hex[:12]}@example.test>"
     if kind == "forwarded":
-        title = "The Long Read: Why Lighthouses Still Matter"
+        title = title or "The Long Read: Why Lighthouses Still Matter"
         m["From"] = READER
         m["Subject"] = "Fwd: " + title
         inner = newsletter_html(title, LIGHTHOUSE, "A town votes to keep a light no ship needs.")
@@ -130,7 +131,7 @@ def message(kind):
             subtype="html",
         )
     elif kind == "direct":
-        title = "The Sandbar Moved"
+        title = title or "The Sandbar Moved"
         m["From"] = "Tide Notes <notes@tidenotes.example>"
         m["Subject"] = title
         m.set_content(newsletter_html(title, TIDES, "Sixty metres east of where the chart says."), subtype="html")
@@ -168,7 +169,7 @@ def message(kind):
 
 
 def send(args):
-    m = message(args.kind)
+    m = message(args.kind, args.title)
     m["To"] = args.to
     with smtplib.SMTP("127.0.0.1", args.port, timeout=15) as s:
         s.ehlo()
@@ -253,6 +254,7 @@ def main():
     s.add_argument("--password", required=True)
     s.add_argument("--to", required=True)
     s.add_argument("--kind", required=True)
+    s.add_argument("--title")
     args = parser.parse_args()
     if args.command == "certs":
         certs(args)

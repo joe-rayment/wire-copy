@@ -166,11 +166,15 @@ Opened from the routine page, or from `g s` on a link list. The list looks like 
 ## Mail (`g m` from any screen, or `:mail`)
 
 Wire Copy reads one mail account by itself while it is open (every five minutes, and at once
-with `c`) and keeps the text of each new message here. It never changes or deletes mail. The
+with `c`) and keeps the text of each new message here. It never changes or deletes mail. Each
+mail that arrives is sent to audio by itself, one episode per mail, and its line says where it
+stands: waiting, being narrated, in your podcast feed, too short to read aloud, left alone. The
 home footer shows `g m` with "mail", "2 new mail" or "mail is not being read".
 
 | Key | Action |
 |-----|--------|
+| `p` | Send the lit mail to audio again (the same episode, not a second one) |
+| `Shift+P` | The audio page: narrating, in line, ready |
 | `s` | Set up or change the mail account (address, password, server, folder, senders to take) |
 | `c` | Look at the mailbox now |
 | `1`-`9`, `↑` / `↓` | Jump to a mail / move |

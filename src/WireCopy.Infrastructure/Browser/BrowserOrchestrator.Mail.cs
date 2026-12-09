@@ -15,6 +15,7 @@ public partial class BrowserOrchestrator
 {
     private MailCollector? _mail;
     private MailStore? _mailStore;
+    private MailAudio? _mailAudio;
     private volatile bool _mailChanged;
     private string? _mailShown;
 
@@ -33,6 +34,11 @@ public partial class BrowserOrchestrator
 
             _mail.Changed += OnMailChanged;
             _mailStore.Changed += OnMailChanged;
+
+            // Before the first look: a mail that arrives is sent to audio at once, and one that
+            // was still waiting when the app last closed is sent again now.
+            _mailAudio = scope.ServiceProvider.GetService<MailAudio>();
+            _mailAudio?.Start();
             _mail.Start();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
@@ -53,6 +59,8 @@ public partial class BrowserOrchestrator
         {
             _mailStore.Changed -= OnMailChanged;
         }
+
+        _mailAudio?.Dispose();
     }
 
     private void OnMailChanged(object? sender, EventArgs e) => _mailChanged = true;

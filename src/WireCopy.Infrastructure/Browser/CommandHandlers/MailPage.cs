@@ -34,6 +34,14 @@ internal static class MailPage
             note is null ? options : options with { ShowSetupHint = true },
             items.Count,
             threeLines: cells.Exists(c => c.Tile is { Detail: not null } or { Alert: not null }));
+
+        // Every page has the same number of rows, blank ones included: the rows share the page's
+        // height, so two mails alone would otherwise be drawn far apart.
+        while (items.Count > 0 && cells.Count % rows != 0)
+        {
+            cells.Add(new TileCell());
+        }
+
         return new TileScreen
         {
             Screen = "mail",
@@ -108,6 +116,8 @@ internal static class MailPage
     /// <returns>Key and what it does.</returns>
     public static (string Key, string Action)[] HelpKeys() =>
     [
+        ("P", "Send the lit mail to audio again"),
+        (AudioText.PageKey.ToUpperInvariant(), "The audio page: narrating, in line, ready"),
         ("S", "Set up or change the mail account Wire Copy reads"),
         ("C", "Look at the mailbox now"),
         ("1-9", "Jump to a mail"),
@@ -133,15 +143,30 @@ internal static class MailPage
             Id = item.Id,
             Title = item.Title,
             Hint = string.Join(" · ", facts.Where(f => f.Length > 0)),
+            Alert = Trouble(item),
             Disabled = left,
         };
     }
 
-    /// <summary>Where a mail stands, in a few words for its line of facts; empty when there is nothing to say.</summary>
+    /// <summary>Where a mail stands on its way to the podcast feed, in a few words for its line of facts.</summary>
     private static string StateWords(MailItem item) => item.Audio switch
     {
         MailAudioState.NotTaken => "left alone: " + (item.AudioDetail ?? "not taken"),
-        _ => string.Empty,
+        MailAudioState.Waiting => item.AudioDetail is { Length: > 0 } what ? $"waiting for {what}" : "waiting to be narrated",
+        MailAudioState.Narrating => $"being narrated, {item.Percent}%",
+        MailAudioState.InFeed => "in your podcast feed",
+        MailAudioState.Saved => "narrated, not published",
+        MailAudioState.Failed => "no episode",
+        MailAudioState.TooShort => "too short to read aloud",
+        _ => item.AudioDetail == "stopped" ? "narration stopped" : "not sent to audio",
+    };
+
+    /// <summary>The line under a mail's facts when its episode did not reach the feed: why, and what to press.</summary>
+    private static string? Trouble(MailItem item) => item.Audio switch
+    {
+        MailAudioState.Saved => $"Saved on this computer, not published: {item.AudioDetail ?? "audio-engine did not say why"} · {AudioText.PageKey} shows the way",
+        MailAudioState.Failed => $"{AudioText.Short(item.AudioDetail ?? "audio-engine gave no reason", 150)} · p tries again",
+        _ => null,
     };
 
     private static List<TileCell> EmptyCells(MailStatus status)
@@ -175,6 +200,7 @@ internal static class MailPage
         if (any)
         {
             hints.Add(new LauncherHint { Key = "1-9", Label = "jump" });
+            hints.Add(new LauncherHint { Key = "p", Label = "audio" });
         }
 
         hints.Add(new LauncherHint { Key = "s", Label = status.SetUp ? "account" : "set up" });

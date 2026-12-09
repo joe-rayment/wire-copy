@@ -8,6 +8,11 @@
 //             note and a stranger's mail are sent over SMTP and show up, the last two with no
 //             key pressed; the kept text has no forwarding header, no footer, no web address;
 //             the mailbox itself is untouched; the password is nowhere on disk or in the log
+//   --audio   a newsletter that arrives becomes ONE job at the audio engine with no key pressed,
+//             and its tile goes from waiting through "being narrated" to "in your podcast feed";
+//             a two-line note is listed as too short and never sent; Shift+P shows the send like
+//             any other; p sends a mail again and the engine answers with the same job; quitting
+//             mid-narration and starting again still ends with one episode
 //
 // Stand-ins, all on this machine: smtp4dev (real SMTP in, real IMAP out; installed into
 // ~/.local/smtp4dev on first use) behind scripts/mail_fixture.py's TLS front on port 993 with
@@ -24,7 +29,7 @@ import { spawn, execFileSync } from 'node:child_process'
 import { Env, Cdp, attach, findTarget, pollTermText, sleep, buildTui, check, summary, ROOT, OUT } from './lib.mjs'
 
 const argv = process.argv.slice(2)
-const STAGES = ['arrive']
+const STAGES = ['arrive', 'audio']
 const want = s => argv.includes('--all') || argv.includes('--' + s)
 if (!STAGES.some(want)) {
   console.log(`usage: node shell/gates/probe-mail.mjs ${STAGES.map(s => '--' + s).join(' | ')} | --all  [--no-build]`)
@@ -90,7 +95,7 @@ await untilPort(IMAP, 'the mail server (IMAP)')
 await untilPort(TLS, 'the TLS front')
 await untilPort(PLAIN, 'the door with no encryption')
 
-const sendMail = kind => execFileSync('python3', [FIXTURE, 'send', '--port', String(SMTP), '--user', ADDRESS, '--password', 'x', '--to', ADDRESS, '--kind', kind]).toString().trim()
+const sendMail = (kind, title) => execFileSync('python3', [FIXTURE, 'send', '--port', String(SMTP), '--user', ADDRESS, '--password', 'x', '--to', ADDRESS, '--kind', kind, ...(title ? ['--title', title] : [])]).toString().trim()
 // What the mailbox itself looks like, asked over the same encrypted door the app uses.
 const mailboxFlags = () => JSON.parse(execFileSync('python3', ['-c', `
 import imaplib, ssl, json, re
@@ -102,9 +107,11 @@ i.logout()
 print(json.dumps({'count': n, 'flags': [re.search(rb'FLAGS \\(([^)]*)\\)', r).group(1).decode() for r in rows if r]}))
 `]).toString())
 
-// ── the audio engine stand-in (nothing is sent to it in --arrive; it is here so the app's own checks find one)
+// ── the audio engine stand-in: a job takes twelve seconds, the same job sent twice is one job (as with the
+// real engine), and the log holds what each chapter's text starts with
 const ELOG = path.join(base, 'engine.log')
-const engine = spawn('python3', [path.join(ROOT, 'scripts', 'fake_audio_engine.py'), '--port', String(EPORT), '--log', ELOG, '--chunk-seconds', '2'], { stdio: 'ignore' })
+const engine = spawn('python3', [path.join(ROOT, 'scripts', 'fake_audio_engine.py'), '--port', String(EPORT), '--log', ELOG, '--chunk-seconds', '12', '--idempotent', '--log-text'], { stdio: 'ignore' })
+const engineLog = () => { try { return fs.readFileSync(ELOG, 'utf8') } catch { return '' } }
 started.push(engine)
 await untilPort(EPORT, 'the audio engine stand-in')
 
@@ -149,18 +156,23 @@ let wid = null
 let shots = 0
 const shot = name => { try { env.shotWindow(`mail-${String(++shots).padStart(2, '0')}-${name}`, wid) } catch (e) { console.log('      shot failed:', String(e.message).split('\n')[0]) } }
 await env.up()
-const shell = env.launchShell()
 let finishing = false
-shell.on('exit', code => {
-  if (finishing) return
-  console.log(`PROBE ERROR: the shell exited (code ${code}) before the probe was over`)
-  console.log((shell.stderrText || '').slice(-1500))
-  for (const p of started) { try { p.kill('SIGKILL') } catch {} }
-  process.exit(1)
-})
+let quitting = false // true while the probe itself quits the app, as a person does with q
+const launch = () => {
+  const p = env.launchShell()
+  p.on('exit', code => {
+    if (finishing || quitting) return
+    console.log(`PROBE ERROR: the shell exited (code ${code}) before the probe was over`)
+    console.log((p.stderrText || '').slice(-1500))
+    for (const s of started) { try { s.kill('SIGKILL') } catch {} }
+    process.exit(1)
+  })
+  return p
+}
+let shell = launch()
 
 try {
-  const term = await attach(env.cdpPort, 'term.html', 'terminal')
+  let term = await attach(env.cdpPort, 'term.html', 'terminal')
   const termText = async () => (await term.eval('window.__termText()').catch(() => '')).replace(/\s+/g, ' ')
   const page = async () => {
     try {
@@ -406,6 +418,123 @@ try {
       box.count === 6 && box.flags.every(f => !/Seen|Deleted/.test(f)), JSON.stringify(box))
     check('five are listed on disk and the one that was there before the account is not among them',
       kept().Items.length === 5 && kept().Items.filter(i => /harbour meeting/.test(i.Title)).length === 1, kept().Items.map(i => `${i.Title} [${i.Audio}]`).join(' | '))
+  }
+
+  if (want('audio')) {
+    const itemBy = re => kept().Items.find(i => re.test(i.Title)) || {}
+    const tileBy = async re => slots(await page()).find(x => re.test(x.title)) || {}
+    // Watches one tile's line of facts change, pressing nothing; returns the tile once the line matches.
+    const said = []
+    const watch = async (re, done, ms) => {
+      const t0 = Date.now()
+      while (Date.now() - t0 < ms) {
+        const t = await tileBy(re)
+        if (t.hint && said[said.length - 1] !== t.hint) said.push(t.hint)
+        if (t.hint && done.test(t.hint)) return t
+        await sleep(400)
+      }
+      return null
+    }
+    const A = 'Low Water at the Harbour Mouth'
+    const B = "The Keeper's Last Winter"
+
+    console.log('\n===== AUDIO 1. A newsletter and a two-line note arrive; nothing is pressed')
+    let s = await openMail()
+    if (/No mail account yet/.test(s.tagline || '')) {
+      // "Only from" is left empty: mail from anyone who writes to the address is taken.
+      await fillForm({ address: ADDRESS, password: PASSWORD, server: 'localhost', folder: null, onlyFrom: null })
+      s = await untilPage('the mailbox to be read', x => x.screen === 'mail' && /^Reading reader@mail\.test · INBOX/.test(x.tagline || ''), 25000)
+    }
+    check('the mailbox is being read', /^Reading reader@mail\.test · INBOX/.test(s.tagline || ''), says(s))
+    for (let i = 0; i < 150 && kept().Items.some(x => ['Waiting', 'Narrating'].includes(x.Audio)); i++) await sleep(1000)
+    check('nothing from before is still on its way to audio', !kept().Items.some(x => ['Waiting', 'Narrating'].includes(x.Audio)), kept().Items.map(x => `${x.Title} [${x.Audio}]`).join(' | '))
+    const mark = engineLog().length
+    const since = () => engineLog().slice(mark).split('\n').filter(Boolean)
+    sendMail('direct', A)
+    sendMail('short')
+    let a = await watch(/Low Water/, /in your podcast feed/, 120000)
+    console.log('      its tile said, in turn:\n' + said.map(x => '        ' + x).join('\n'))
+    await show('page')
+    shot('audio-in-feed')
+    check('with no key pressed the newsletter\'s tile went through "being narrated" to "in your podcast feed"',
+      !!a && said.some(x => /being narrated, \d+%/.test(x)) && /^Tide Notes · in your podcast feed · \S+ · \d+ words$/.test(a.hint), said.join(' | '))
+    console.log('      the engine was sent:\n' + since().filter(l => /^(JOB|CHAPTER|TEXT) /.test(l)).map(l => '        ' + l.slice(0, 210)).join('\n'))
+    const jobs = () => since().filter(l => /^JOB new /.test(l))
+    check('the engine got ONE job, named for the newsletter and who sent it, with one chapter titled as the newsletter',
+      jobs().length === 1 && jobs()[0].endsWith(`${A} · Tide Notes`) && since().filter(l => /^CHAPTER /.test(l)).length === 1 && since().some(l => l.startsWith(`CHAPTER ${A} | `)), jobs().join(' | '))
+    const text = since().find(l => l.startsWith('TEXT ')) || ''
+    check('what is read aloud is the mail itself: its title, "By Tide Notes", then its first sentence (the headline is said once)',
+      text.startsWith(`TEXT ${A} | ${A}. By Tide Notes. This week the tide tables did something`), text.slice(0, 170))
+    const lunch = await tileBy(/Lunch/)
+    check('the two-line note is kept, listed as too short to read aloud, and no job was made for it',
+      /^Joe Reader · too short to read aloud · /.test(lunch.hint || '') && itemBy(/Lunch/).Audio === 'TooShort' && !since().some(l => /Lunch/.test(l)), lunch.hint)
+
+    console.log('\n===== AUDIO 2. Shift+P from the Mail page: the audio page lists it like any other send')
+    await k('P', 1500)
+    s = await untilPage('the audio page with the newsletter\'s episode on it', x => x.screen === 'audio' && slots(x).some(t => /Low Water/.test(t.hint || '')), 10000)
+    await show('audio page')
+    shot('audio-page')
+    const play = slots(s).find(t => /PLAY EPISODE/.test(t.title)) || {}
+    check('the audio page shows the mail\'s episode as published, with the episode to play and the feed address to copy',
+      s.screen === 'audio' && s.title === 'Published' && play.hint === `${A} · Tide Notes` && slots(s).some(t => /COPY FEED URL/.test(t.title)), `${s.title}: ${tiles(s)}`)
+    await k('Escape', 1200)
+    s = await untilPage('the Mail page again', x => x.screen === 'mail', 8000)
+    check('Esc on the audio page returns to the Mail page', s.screen === 'mail', says(s))
+
+    console.log('\n===== AUDIO 3. p sends a mail again: the too-short one says why, the newsletter is the same job and not a second episode')
+    let lit = (s.slots || [])[s.selectedIndex] || {}
+    await k('p', 900)
+    s = await page()
+    console.log(`      lit: ${lit.title} · the page says: ${s.setupHint}`)
+    check('p on the two-line note (the newest, lit): the page says it is too short, with the numbers',
+      /Lunch/.test(lit.title || '') && /^Too short to read aloud: \d+ words, and the least is 100$/.test(s.setupHint || ''), `${lit.title} — ${s.setupHint}`)
+    await k('Down', 600)
+    s = await page()
+    lit = (s.slots || [])[s.selectedIndex] || {}
+    await k('p', 900)
+    s = await untilPage('the page to say it was sent', x => /Sent to audio/.test(x.setupHint || ''), 8000)
+    console.log(`      lit: ${lit.title} · the page says: ${s.setupHint}`)
+    shot('audio-sent-again')
+    check('one Down lights the newsletter, and p says it was sent to audio', /Low Water/.test(lit.title || '') && /^♫ Sent to audio · Shift\+P shows it$/.test(s.setupHint || ''), `${lit.title} — ${s.setupHint}`)
+    for (let i = 0; i < 60 && !since().some(l => /^JOB same /.test(l)); i++) await sleep(500)
+    a = await watch(/Low Water/, /in your podcast feed/, 60000)
+    console.log('      the engine: ' + since().filter(l => /^JOB /.test(l)).join(' ; '))
+    check('the engine was asked again and answered with the SAME job: still one job for it, and the tile is back at "in your podcast feed"',
+      jobs().length === 1 && since().filter(l => /^JOB same /.test(l)).length === 1 && !!a, since().filter(l => /^JOB /.test(l)).join(' ; '))
+
+    console.log('\n===== AUDIO 4. A newsletter is being narrated when Wire Copy is quit; Wire Copy is started again and nothing is pressed')
+    sendMail('forwarded', B)
+    said.length = 0
+    const b = await watch(/Keeper/, /being narrated/, 90000)
+    const atQuit = itemBy(/Keeper/).Audio
+    console.log(`      its tile: ${b && b.hint} · on disk: ${atQuit}`)
+    shot('audio-narrating-before-quit')
+    await k('Escape', 1200)
+    quitting = true
+    term.close()
+    env.activate(); env.type('q')
+    let gone = false
+    for (let i = 0; i < 40; i++) { await sleep(500); if (shell.exitCode !== null) { gone = true; break } }
+    check('q quit Wire Copy while that narration was under way', !!b && gone && ['Narrating', 'Waiting'].includes(atQuit), `tile: ${b && b.hint} · on disk: ${atQuit} · exited: ${gone}`)
+    const before = since().filter(l => /^JOB /.test(l)).length
+    shell = launch()
+    quitting = false
+    term = await attach(env.cdpPort, 'term.html', 'terminal')
+    check('Wire Copy started again', (await pollTermText(term, 'Go to URL', 90000)).ok)
+    wid = env.activate()
+    for (let i = 0; i < 240 && itemBy(/Keeper/).Audio !== 'InFeed'; i++) await sleep(500)
+    console.log(`      on disk, with no key pressed since the start: ${itemBy(/Keeper/).Audio} · the engine after the restart: ${since().filter(l => /^JOB /.test(l)).slice(before).join(' ; ')}`)
+    s = await openMail()
+    const after = await tileBy(/Keeper/)
+    await show('page')
+    shot('audio-after-restart')
+    check('with no key pressed after the restart it reached the feed, and the Mail page says so',
+      itemBy(/Keeper/).Audio === 'InFeed' && /^Harbour Letters · in your podcast feed · /.test(after.hint || ''), `${after.title} — ${after.hint}`)
+    const madeB = since().filter(l => /^JOB new .*Keeper/.test(l)).length
+    const sameB = since().filter(l => /^JOB (same|again) .*Keeper/.test(l)).length
+    check('ONE episode, not two: the engine made one job for it, and the restart was answered with that same job',
+      madeB === 1 && sameB >= 1 && jobs().length === 2, since().filter(l => /^JOB /.test(l)).join(' ; '))
+    await k('Escape', 1200)
   }
 } catch (e) {
   console.log('PROBE ERROR:', e && e.stack ? e.stack : e)

@@ -67,6 +67,22 @@ public class Collection
     }
 
     /// <summary>
+    /// Creates a collection that is never saved, under an id the caller chose
+    /// (workspace-ja1oc). A kept mail is sent to audio under the same id every time: the id is
+    /// part of what tells one audio job from another, so sending the same mail again is the
+    /// same job and not a second episode.
+    /// </summary>
+    public static Collection CreateWithId(Guid id, string name)
+    {
+        if (id == Guid.Empty)
+            throw new ArgumentException("Collection id cannot be empty", nameof(id));
+
+        var collection = Create(name);
+        collection.Id = id;
+        return collection;
+    }
+
+    /// <summary>
     /// Renames this collection.
     /// </summary>
     public void Rename(string newName)
