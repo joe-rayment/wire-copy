@@ -144,7 +144,7 @@ internal sealed class DiskCacheStore
     /// </summary>
     public void Write(string normalizedUrl, PageLoadResult result, CacheEntryMetadata metadata)
     {
-        if (PrivateDocuments.IsDocumentUrl(normalizedUrl))
+        if (InAppAddress.Is(normalizedUrl))
         {
             return; // workspace-80vp3: a private document never reaches the disk
         }
@@ -303,7 +303,7 @@ internal sealed class DiskCacheStore
     /// </summary>
     public void WriteBuildCache(string normalizedUrl, PageBuildCache buildCache)
     {
-        if (PrivateDocuments.IsDocumentUrl(normalizedUrl))
+        if (InAppAddress.Is(normalizedUrl))
         {
             return; // workspace-80vp3: a private document never reaches the disk
         }

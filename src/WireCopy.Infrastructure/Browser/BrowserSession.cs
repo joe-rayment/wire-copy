@@ -581,7 +581,7 @@ public sealed class BrowserSession : IBrowserSession, IAsyncDisposable
     public async Task<PaneOpenResult> OpenInPaneAsync(string url)
     {
         // workspace-80vp3: a private document has no live page and is never handed to the browser.
-        if (_disposed || !_shell.IsConnected || string.IsNullOrWhiteSpace(url) || PrivateDocuments.IsDocumentUrl(url))
+        if (_disposed || !_shell.IsConnected || string.IsNullOrWhiteSpace(url) || InAppAddress.Is(url))
         {
             return PaneOpenResult.NotAttached;
         }

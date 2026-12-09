@@ -175,7 +175,7 @@ public class CollectionService : ICollectionService
     public async Task<int> SaveAllToReadingListAsync(IEnumerable<(string Url, string Title)> items, CancellationToken cancellationToken = default)
     {
         var collection = await GetOrCreateReadingListAsync(cancellationToken).ConfigureAwait(false);
-        var added = collection.AddItemsAtEnd(items.Where(i => !PrivateDocuments.IsDocumentUrl(i.Url)));
+        var added = collection.AddItemsAtEnd(items.Where(i => !Browser.InAppAddress.Is(i.Url)));
         await _repository.UpdateAsync(collection, cancellationToken).ConfigureAwait(false);
         await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         _logger.LogInformation("Saved {Count} new item(s) to Reading List", added);

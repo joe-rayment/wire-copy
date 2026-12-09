@@ -92,7 +92,7 @@ public sealed class InMemoryPageCache : IPageCache, IDisposable
     public void Put(string requestUrl, PageLoadResult result)
     {
         // workspace-80vp3: a private document is never cached, whoever asks.
-        if (!result.Success || PrivateDocuments.IsDocumentUrl(requestUrl))
+        if (!result.Success || InAppAddress.Is(requestUrl))
         {
             return;
         }
@@ -266,7 +266,7 @@ public sealed class InMemoryPageCache : IPageCache, IDisposable
 
     public void PutBuildCache(string url, PageBuildCache buildCache)
     {
-        if (PrivateDocuments.IsDocumentUrl(url))
+        if (InAppAddress.Is(url))
         {
             return; // workspace-80vp3: a private document is never cached
         }

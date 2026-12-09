@@ -132,7 +132,7 @@ internal sealed class ArticleContentCache : IArticleContentCache
 
     public async Task PutAsync(string url, ExtractedArticle article, CancellationToken cancellationToken = default)
     {
-        if (PrivateDocuments.IsDocumentUrl(url))
+        if (Browser.InAppAddress.Is(url))
         {
             return; // workspace-80vp3: a private document's text never reaches the disk
         }

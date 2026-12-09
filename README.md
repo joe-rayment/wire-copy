@@ -19,6 +19,7 @@ A quiet, keyboard-driven reader for the web — one screen, no ads, no popovers,
 - **Send what you are reading to audio** — press `p` on a story, a marked handful, the article you are in, or a whole reading list, and carry on reading: it is narrated behind the page into an M4B with chapter markers and (when set up) published to your podcast feed. The page you are on says how far it is and when it is ready.
 - **Schedule recurring episodes** — recipes pull named sections from your sites on a schedule (unattended), assemble an episode, and publish it, with a quality floor so you never get a near-empty one.
 - **Save from your iPhone and hand over by AirDrop** — share a page in Safari and it is sealed and kept on the phone; near a computer, AirDrop what you saved and it lands in the Reading List and is deleted from the phone. No pages go through iCloud or over the internet. See [Save from your iPhone](#save-from-your-iphone).
+- **Forward a newsletter and find it in your podcast app** — give Wire Copy a mail address you forward newsletters to, and while it is open it reads that mailbox by itself, keeps the words of each new mail, and narrates each one into your podcast feed. Nothing else needs to be running. See [Mail in](#mail-in-g-m).
 - **Read a private document on a comfortable screen** — drop a PDF, Word or PowerPoint file on the app and read it in the reader as one uninterrupted flow, with page numbers and running headers stripped. It is held in memory only and is gone when you quit; nothing about it is saved, logged or sent anywhere, and it works with no network. See [Private documents](#private-documents-pdf-word-powerpoint).
 - *(advanced)* **Anti-detection browsing** via patched Playwright for sites that block bots, and **paste-once login cookies** (encrypted at rest) for paywalled sources you already pay for.
 
@@ -88,6 +89,22 @@ Several documents can be open at once: `g d` lists them (Enter reads one, `x` fo
 **What it cannot read.** Scans (pictures of pages with no text), password-protected files and the old `.doc` / `.ppt` formats are refused with the reason. Magazine-style pages (three columns with boxed tables) can come out in the wrong order.
 
 The claims above are checked by `shell/gates/probe-documents.mjs` (`--open`, `--leaks`, `--arrive`, `--icon`, `--shelf`; add `--offline` to pull the network cable): it drives the real app, then searches every file the session wrote for strings planted in the documents.
+
+## Mail in (`g m`)
+
+Forward a newsletter to an address Wire Copy reads, and it is in your podcast feed by the time you open your podcast app.
+
+**Set-up, once.** `g m`, then `s`: the mail address, its password (for Gmail and iCloud an *app password*, made in the account's security settings), and, for providers other than Gmail, iCloud, Fastmail, Yahoo and AOL, the name of the IMAP server. On the second step, a folder (a Gmail label is a folder) and, if you like, the senders to take mail from. An everyday inbox with neither set means every new message is taken: name a label, or your own address, so only what you forward is.
+
+**What happens.** While Wire Copy is open it looks at the mailbox 20 seconds after it starts and every five minutes after that (`c` looks now). Mail that was already there when the account was set up is left alone. Each new message's words are kept (for a forwarded newsletter, the original sender and subject, without the forwarding header, the footer, the tracking pixel or the web addresses) and sent to audio by itself, one episode per mail. The Mail page lists what was kept, newest first, and says where each one stands: waiting, being narrated, in your podcast feed, too short to read aloud, or left alone and why. The home screen's footer says when new mail has arrived and when mail is not being read.
+
+**On the Mail page.** `Enter` reads a mail in the reader, `p` sends it to audio again (the same episode, not a second one), `x` removes it from Wire Copy after a `y`. `Esc` in the reader comes back to the Mail page.
+
+**What Wire Copy does with your mailbox.** It opens it read-only: it never marks, moves or deletes mail, and removing a mail in Wire Copy leaves it in the mailbox. The password is kept encrypted with the app's own key, never written to a log, and only sent over an encrypted connection whose certificate checks out (port 993, or STARTTLS on any other port); a server that offers no encryption is refused and told nothing. A mail's HTML is read for its words only: no picture, link or tracking pixel in it is fetched. Kept mail is never handed to the live browser, the page cache, a bookmark or a reading list; the keys that would do that answer with one line instead.
+
+**Limits.** Wire Copy reads mail only while it is open: mail that arrives while it is closed is taken the next time it starts. One account, one folder. A message nested deeper than 256 tags, or one larger than 10 MB, is listed as left alone. It has been checked against a local mail server (smtp4dev behind a TLS front), not against Gmail or iCloud themselves.
+
+Checked by `shell/gates/probe-mail.mjs` (`--arrive`, `--audio`, `--read`, or `--all`; `--feed` on its own with the real audio-engine): it types the account into the real app, sends mail over SMTP, and reads the Mail page, the reader, the files on disk, the mailbox and the podcast feed.
 
 ## Save from your iPhone
 

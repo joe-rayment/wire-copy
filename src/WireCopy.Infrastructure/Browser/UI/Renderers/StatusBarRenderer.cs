@@ -1123,6 +1123,21 @@ internal class StatusBarRenderer
             ];
         }
 
+        // workspace-ja1oc: a kept mail offers what works on it: reading it, sending it to
+        // audio, and Esc back to the Mail page. Save, the live browser and the link list do not apply.
+        if (mode == ViewMode.Readable && Mail.MailItem.IdOf(context?.CurrentPage?.Url) is not null)
+        {
+            var mailWidth = $"{KeyFor(CommandType.DecreaseWidth)}{KeyFor(CommandType.IncreaseWidth)}";
+            const string toMail = "Esc"; // Esc and b both go back; Esc is the one the header names
+            var audio = KeyFor(CommandType.GeneratePodcast);
+            return
+            [
+                [(KeyFor(CommandType.ToggleSpeedRead), "speed-read"), (KeyFor(CommandType.Search), "find"), (audio, "audio"), (mailWidth, "width"), (toMail, "mail")],
+                [(KeyFor(CommandType.ToggleSpeedRead), "speed-read"), (audio, "audio"), (toMail, "mail")],
+                [(audio, "audio"), (toMail, "mail")],
+            ];
+        }
+
         if (mode == ViewMode.Hierarchical && (context?.CurrentPage?.LinkTree?.SelectionCount ?? 0) > 0)
         {
             return

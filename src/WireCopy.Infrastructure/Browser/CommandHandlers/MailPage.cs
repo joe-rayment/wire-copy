@@ -116,7 +116,9 @@ internal static class MailPage
     /// <returns>Key and what it does.</returns>
     public static (string Key, string Action)[] HelpKeys() =>
     [
+        ("ENTER", "Read the lit mail"),
         ("P", "Send the lit mail to audio again"),
+        ("X", "Remove the lit mail from Wire Copy (it stays in your mailbox)"),
         (AudioText.PageKey.ToUpperInvariant(), "The audio page: narrating, in line, ready"),
         ("S", "Set up or change the mail account Wire Copy reads"),
         ("C", "Look at the mailbox now"),
@@ -199,8 +201,9 @@ internal static class MailPage
         var hints = new List<LauncherHint>();
         if (any)
         {
-            hints.Add(new LauncherHint { Key = "1-9", Label = "jump" });
+            hints.Add(new LauncherHint { Key = "Enter", Label = "read" });
             hints.Add(new LauncherHint { Key = "p", Label = "audio" });
+            hints.Add(new LauncherHint { Key = "x", Label = "remove" });
         }
 
         hints.Add(new LauncherHint { Key = "s", Label = status.SetUp ? "account" : "set up" });

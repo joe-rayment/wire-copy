@@ -270,7 +270,7 @@ internal sealed partial class BackgroundPreloadService : IPreloadService
 
     public void NotifySelectionChanged(int selectedIndex, IReadOnlyList<LinkNode> visibleNodes, string currentPageUrl)
     {
-        if (_disposed || PrivateDocuments.IsDocumentUrl(currentPageUrl))
+        if (_disposed || InAppAddress.Is(currentPageUrl))
         {
             return;
         }

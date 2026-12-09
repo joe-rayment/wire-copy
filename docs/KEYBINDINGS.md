@@ -173,7 +173,9 @@ home footer shows `g m` with "mail", "2 new mail" or "mail is not being read".
 
 | Key | Action |
 |-----|--------|
+| `Enter` | Read the lit mail in the reader (`Esc` there comes back here, with that mail lit) |
 | `p` | Send the lit mail to audio again (the same episode, not a second one) |
+| `x` | Remove the lit mail from Wire Copy, after a `y` (it stays in your mailbox; an episode already made stays in the feed) |
 | `Shift+P` | The audio page: narrating, in line, ready |
 | `s` | Set up or change the mail account (address, password, server, folder, senders to take) |
 | `c` | Look at the mailbox now |
@@ -183,6 +185,11 @@ home footer shows `g m` with "mail", "2 new mail" or "mail is not being read".
 
 In the account form, `Enter` on an empty Password keeps the saved one; an empty Mail server
 picks the provider's own (Gmail, iCloud, Fastmail, Yahoo, AOL); `Esc` steps back a field.
+
+A mail open in the reader reads like any article (`/` find, `f` speed-read, `[` `]` width,
+`Shift+F` read aloud) and `p` sends it to audio, the same episode as `p` on its tile. A kept mail
+has no web address, so the keys that need one (`F5`, `Shift+R`, `o`, `|`, `a`, `s`, `v`, and `:`
+commands such as `:add` or `:dump`) answer with one line saying why instead.
 
 ## Setup wizard (after `g l`)
 

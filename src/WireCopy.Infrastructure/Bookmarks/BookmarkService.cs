@@ -42,6 +42,12 @@ public class BookmarkService : IBookmarkService
     public async Task<Bookmark> AddBookmarkAsync(string name, string url, CancellationToken cancellationToken = default)
     {
         PrivateDocuments.Guard(url); // workspace-80vp3: a private document is never bookmarked
+        if (Browser.InAppAddress.Is(url))
+        {
+            // workspace-ja1oc: a kept mail has no web address; a bookmark to it would open nothing.
+            throw new ArgumentException("This address names something kept inside Wire Copy, not a web page.", nameof(url));
+        }
+
         var nextOrder = await _repository.GetNextSortOrderAsync(cancellationToken).ConfigureAwait(false);
         var bookmark = Bookmark.Create(name, url, nextOrder);
         await _repository.AddAsync(bookmark, cancellationToken).ConfigureAwait(false);

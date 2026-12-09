@@ -153,8 +153,9 @@ public sealed class DockSpotlight : IDisposable, IAsyncDisposable
 
         // workspace-80vp3: a dropped document is private. The live browser must never be
         // sent its address, and the paragraph under the reader's cursor must never be
-        // handed to a web page to scroll to. No target: the pane parks.
-        if (page.IsPrivateDocument)
+        // handed to a web page to scroll to. No target: the pane parks. workspace-ja1oc: the
+        // same for a kept mail, which has no web page.
+        if (page.IsPrivateDocument || InAppAddress.Is(page.Url))
         {
             return null;
         }

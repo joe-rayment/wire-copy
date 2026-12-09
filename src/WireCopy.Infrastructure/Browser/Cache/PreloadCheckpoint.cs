@@ -34,8 +34,8 @@ public sealed class PreloadCheckpoint
             // workspace-80vp3: a private document's address is never checkpointed.
             var checkpoint = new PreloadCheckpoint
             {
-                PageUrl = PrivateDocuments.IsDocumentUrl(pageUrl) ? null : pageUrl,
-                RemainingUrls = remaining.Where(u => !PrivateDocuments.IsDocumentUrl(u)).ToList(),
+                PageUrl = InAppAddress.Is(pageUrl) ? null : pageUrl,
+                RemainingUrls = remaining.Where(u => !InAppAddress.Is(u)).ToList(),
                 SavedAt = DateTimeOffset.UtcNow,
             };
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);

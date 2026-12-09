@@ -245,12 +245,23 @@ public class TerminalPageRenderer : IPageRenderer
         var titleText = page.ReadableContent?.Title ?? page.Metadata?.Title ?? "Untitled";
 
         // workspace-80vp3: where a web page shows its site, a dropped document shows the
-        // file it came from and that it is not being kept.
+        // file it came from and that it is not being kept. workspace-ja1oc: a kept mail has
+        // no site either; it says what it is and where Esc goes.
+        string? subtitle = null;
+        if (page.Document is { } document)
+        {
+            subtitle = $"{document.FileName} \u00b7 private document, not saved";
+        }
+        else if (Mail.MailItem.IdOf(page.Url) is not null)
+        {
+            subtitle = "mail kept by Wire Copy \u00b7 Esc returns to your mail";
+        }
+
         _linkTreeRenderer.RenderHeader(
             page.Metadata ?? new Domain.ValueObjects.Browser.PageMetadata { Title = titleText },
             page.Url,
             options,
-            subtitleOverride: page.Document is { } document ? $"{document.FileName} \u00b7 private document, not saved" : null);
+            subtitleOverride: subtitle);
 
         if (page.ReadableContent == null)
         {

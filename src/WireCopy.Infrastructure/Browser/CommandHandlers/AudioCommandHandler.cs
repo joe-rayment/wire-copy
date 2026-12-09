@@ -35,6 +35,13 @@ internal static class AudioCommandHandler
         try
         {
             var nav = ctx.NavigationService;
+            if (nav.CurrentContext.ViewMode == ViewMode.Readable && Mail.MailItem.IdOf(nav.CurrentPage?.Url) is { } mailId)
+            {
+                // workspace-ja1oc: a kept mail has one episode. p here is p on its tile, not a second job.
+                await MailCommandHandler.SendFromReaderAsync(ctx, mailId, ct).ConfigureAwait(false);
+                return;
+            }
+
             var (collection, clearMarks) = WhatToSend(ctx);
             if (collection is null)
             {

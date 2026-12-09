@@ -232,6 +232,7 @@ public partial class BrowserOrchestrator : IBrowserService
             DisableAnimations = _browserConfig.DisableAnimations,
             NavigateToAsync = NavigateToAsync,
             OpenDocumentsAsync = OpenDocumentsAsync,
+            OpenMailAsync = ct => OpenMailAsync(ct),
             PumpBackgroundLoadAsync = async (opts, ct) =>
             {
                 if (_backgroundPageLoad is { IsCompleted: true })
@@ -1255,6 +1256,13 @@ public partial class BrowserOrchestrator : IBrowserService
         // workspace-80vp3: with a private document on screen only reading and leaving are
         // allowed; anything that would store or send it answers with one line instead.
         if (await TryHandleDocumentCommandAsync(command, options, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        // workspace-ja1oc: with a kept mail on screen, Back is back to the Mail page, and what
+        // would need a web address (reload, the live page, a bookmark) answers with one line.
+        if (await TryHandleMailCommandAsync(command, options, cancellationToken).ConfigureAwait(false))
         {
             return true;
         }

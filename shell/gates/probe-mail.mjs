@@ -13,6 +13,12 @@
 //             a two-line note is listed as too short and never sent; Shift+P shows the send like
 //             any other; p sends a mail again and the engine answers with the same job; quitting
 //             mid-narration and starting again still ends with one episode
+//   --read    Enter on the SECOND mail shows that mail's own words in the reader; F5, Shift+R, o,
+//             a, s and :add there say in one line why they do not apply, and nothing of the
+//             mail lands in the bookmarks or a list; p there is the same job as p on its tile;
+//             Esc returns to the Mail page with that mail lit; Enter on a mail that was left
+//             alone says why; x asks, n keeps, y removes it from the page and from disk while
+//             the mailbox keeps it
 //   --feed    (its own run, not part of --all) the same with the REAL audio-engine, its stand-in
 //             voice and a stand-in bucket: the feed's own RSS file, read as a podcast app reads
 //             it, lists the newsletter once and its audio address answers with audio; p on the
@@ -35,7 +41,7 @@ import { spawn, execFileSync } from 'node:child_process'
 import { Env, Cdp, attach, findTarget, pollTermText, sleep, buildTui, check, summary, ROOT, OUT } from './lib.mjs'
 
 const argv = process.argv.slice(2)
-const STAGES = ['arrive', 'audio']
+const STAGES = ['arrive', 'audio', 'read']
 const want = s => argv.includes('--all') || argv.includes('--' + s)
 const FEED = argv.includes('--feed') // the real engine instead of the stand-in: a run of its own
 if ((!STAGES.some(want) && !FEED) || (FEED && STAGES.some(want))) {
@@ -599,6 +605,181 @@ try {
     await k('Escape', 1200)
   }
 
+  if (want('read')) {
+    const itemBy = re => kept().Items.find(i => re.test(i.Title)) || {}
+    const C = 'The Bar That Walked East' // from Tide Notes; its words begin "This week the tide tables…"
+    const D = 'What a Town Looks At' // forwarded from Harbour Letters; its words begin "The lamp at Skerry Point…"
+    const C1 = 'This week the tide tables did something'
+    const D1 = 'The lamp at Skerry Point was lit'
+    const lit = s => (s.slots || [])[s.selectedIndex] || {}
+    const names = s => slots(s).map((x, i) => `${i === s.selectedIndex ? '>' : ' '}${x.title}`).join(' | ')
+    // The line the reader says something on, cut out of the terminal's text.
+    const line = (t, re) => { const m = t.match(re); return m ? t.slice(m.index, m.index + 150) : '(not on screen)' }
+    const untilTerm = async (re, ms = 10000) => { const t0 = Date.now(); let t = ''; while (Date.now() - t0 < ms) { t = await termText(); if (re.test(t)) return t; await sleep(300) } return t }
+    // Every file under Wire Copy's data folder that holds the mail's address or a sentence of its words.
+    const holds = (id, sentence) => {
+      const out = []
+      const walk = d => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const q = path.join(d, f.name); if (f.isDirectory()) walk(q); else { const b = fs.readFileSync(q); if (b.includes(`mail:${id}`) || b.includes(sentence)) out.push(path.relative(dataDir, q)) } } }
+      walk(dataDir)
+      return out.sort()
+    }
+
+    console.log('\n===== READ 1. Three mails arrive: one Wire Copy cannot read, then two newsletters')
+    let s = await openMail()
+    if (/No mail account yet/.test(s.tagline || '')) {
+      await fillForm({ address: ADDRESS, password: PASSWORD, server: 'localhost', folder: null, onlyFrom: null })
+      s = await untilPage('the mailbox to be read', x => x.screen === 'mail' && /^Reading reader@mail\.test · INBOX/.test(x.tagline || ''), 25000)
+    }
+    check('the mailbox is being read', /^Reading reader@mail\.test · INBOX/.test(s.tagline || ''), says(s))
+    const mark = engineLog().length
+    const since = () => engineLog().slice(mark).split('\n').filter(Boolean)
+    sendMail('deep'); await sleep(1500)
+    sendMail('direct', C); await sleep(1500)
+    sendMail('forwarded', D)
+    s = await untilPage('all three to be listed', x => [/What a Town/, /Bar That Walked/, /Nested/].every(re => slots(x).some(t => re.test(t.title))), 60000)
+    for (let i = 0; i < 180 && !(itemBy(/Bar That Walked/).Audio === 'InFeed' && itemBy(/What a Town/).Audio === 'InFeed'); i++) await sleep(500)
+    s = await show('page')
+    shot('read-list')
+    const idC = itemBy(/Bar That Walked/).Id
+    const idD = itemBy(/What a Town/).Id
+    console.log(`      on disk: ${C} = ${idC} [${itemBy(/Bar That Walked/).Audio}], ${D} = ${idD} [${itemBy(/What a Town/).Audio}]`)
+    check('newest first: the forwarded newsletter is lit at the top, the other newsletter is second, the unreadable one third',
+      /What a Town/.test(lit(s).title || '') && s.selectedIndex === 0 && /Bar That Walked/.test((slots(s)[1] || {}).title || '') && /Nested/.test((slots(s)[2] || {}).title || ''), names(s))
+    check('the page\'s key row offers Enter to read and x to remove', /Enter read/.test(hints(s)) && /x remove/.test(hints(s)), hints(s))
+
+    console.log('\n===== READ 2. Down once, then Enter: the SECOND mail opens in the reader')
+    await k('Down', 600)
+    s = await page()
+    console.log(`      lit before Enter: ${names(s)}`)
+    const litBefore = lit(s).title || ''
+    await k('Return', 800)
+    let t = await untilTerm(/This week the tide tables did something|The lamp at Skerry Point/, 12000)
+    console.log(`      the reader shows:\n        ${t.slice(0, 620)}`)
+    shot('read-second-in-reader')
+    check('the mail that was lit was the second one', /Bar That Walked/.test(litBefore), litBefore)
+    check('the reader shows that mail: its title, who wrote it, and its own first paragraph, not the first mail\'s',
+      t.includes(C) && t.includes('Tide Notes') && t.includes(C1) && !t.includes(D1), t.slice(0, 300))
+    // The title stands in the bar at the top and as the headline; the newsletter's own headline line is not a third.
+    const afterByline = (t.match(/Tide Notes · [A-Z][a-z]{2} \d{2}, \d{4}\s+(.{0,40})/) || [])[1] || ''
+    check('under the title bar: what the mail is, then the headline, who and when, and straight into the first paragraph (the headline is not repeated)',
+      /mail kept by Wire Copy · Esc returns to your mail/.test(t) && t.split(C).length === 3 && afterByline.startsWith(C1), `title shown ${t.split(C).length - 1} times; after the byline: "${afterByline}"`)
+
+    console.log('\n===== READ 3. What needs a web address says, in one line, why it does not apply; the page stays')
+    const refusals = [
+      ['F5', 'F5 (load again)', /This is a kept mail — there is no page to load again; it is shown from what Wire Copy kept/],
+      ['R', 'Shift+R (load afresh)', /This is a kept mail — there is no page to load again; it is shown from what Wire Copy kept/],
+      ['o', 'o (open in the browser)', /This is a kept mail — it has no web page to show beside it/],
+      ['a', 'a (bookmark)', /This is a kept mail — it stays on the Mail page \(g m\) and is not saved as a bookmark or in a list/],
+      ['s', 's (save to a list)', /This is a kept mail — it stays on the Mail page \(g m\) and is not saved as a bookmark or in a list/]
+    ]
+    for (const [key, what, re] of refusals) {
+      await k(key, 900)
+      t = await untilTerm(re, 5000)
+      console.log(`      ${what}: ${line(t, /This is a kept mail/)}`)
+      check(`${what}: one line says why, and the mail is still on screen`, re.test(t) && t.includes(C1), line(t, /This is a kept mail/))
+      await sleep(6500) // the line goes after six seconds; the next key's line is then its own
+    }
+    await k('colon', 500); env.type('add'); await sleep(300); await k('Return', 900)
+    t = await untilTerm(/This is a kept mail — it has no web address, so that does not apply here/, 5000)
+    console.log(`      :add — ${line(t, /This is a kept mail/)}`)
+    check(':add on the command line: one line says it does not apply, and the mail is still on screen',
+      /This is a kept mail — it has no web address, so that does not apply here/.test(t) && t.includes(C1), line(t, /This is a kept mail/))
+    shot('read-refused')
+    // "Audio ready" holds the bottom line until the audio page is opened; a one-line refusal shares it with the keys.
+    const keyRow = line(t, /\d+% · ~\d+ min left/)
+    check('the reader\'s key row offers what works on a mail (p audio, Esc back to mail) and not save or the link list',
+      /p:audio/.test(keyRow) && /Esc:mail/.test(keyRow) && !/s:save|v:links/.test(keyRow), keyRow)
+    let where = holds(idC, C1)
+    console.log(`      files under Wire Copy's data folder that hold this mail's address or words: ${where.join(', ')}`)
+    check('the mail is in the Mail folder and in the record of what was sent to audio, and nowhere else: no bookmark, no list, no page cache',
+      where.length > 0 && where.every(f => /^mail\//.test(f) || /audio/i.test(f)), where.join(', '))
+
+    console.log('\n===== READ 4. p in the reader: the same job as p on its tile, not a second episode')
+    const newC = () => since().filter(l => /^JOB new .*Bar That Walked/.test(l)).length
+    const sameC = () => since().filter(l => /^JOB (same|again) .*Bar That Walked/.test(l)).length
+    const before = { made: newC(), same: sameC() }
+    env.key('p')
+    // The stand-in engine answers a job it already has at once, so "sent" may give way to "ready" within a moment: both are written down.
+    const saidAfterP = []
+    for (let i = 0; i < 60; i++) {
+      t = await termText()
+      const m = t.match(/♫ (Sent to audio[^?]*|Audio ready: The Bar That Walked East[^?]*)/)
+      if (m && saidAfterP[saidAfterP.length - 1] !== m[0].trim()) saidAfterP.push(m[0].trim())
+      if (saidAfterP.some(x => /Audio ready/.test(x))) break
+      await sleep(100)
+    }
+    console.log(`      the reader's bottom line said, in turn: ${saidAfterP.join('  →  ') || '(nothing about audio)'}`)
+    for (let i = 0; i < 40 && sameC() === before.same; i++) await sleep(500)
+    console.log('      the engine: ' + since().filter(l => /^JOB .*Bar That Walked/.test(l)).join(' ; '))
+    shot('read-p-in-reader')
+    check('p in the reader says the mail was sent to audio or, once the engine has answered, that its audio is ready; the mail is still on screen',
+      saidAfterP.length > 0 && t.includes(C1), saidAfterP.join('  →  '))
+    check('the engine was asked again and answered with the SAME job: one job made for this mail, before and after',
+      before.made === 1 && newC() === 1 && sameC() === before.same + 1, `made ${before.made} → ${newC()}, same ${before.same} → ${sameC()}`)
+    for (let i = 0; i < 80 && itemBy(/Bar That Walked/).Audio !== 'InFeed'; i++) await sleep(500)
+
+    console.log('\n===== READ 5. Esc: back on the Mail page, with the second mail lit')
+    await k('Escape', 1200)
+    s = await untilPage('the Mail page again', x => x.screen === 'mail', 8000)
+    await show('page')
+    shot('read-back-on-mail-page')
+    check('Esc returns to the Mail page and the mail that was being read is the one lit (the second)',
+      s.screen === 'mail' && s.selectedIndex === 1 && /Bar That Walked/.test(lit(s).title || ''), names(s))
+
+    console.log('\n===== READ 6. Enter on the mail Wire Copy could not read: it says why, and stays on the Mail page')
+    await k('Down', 600)
+    s = await page()
+    const leftAlone = lit(s)
+    await k('Return', 900)
+    s = await page()
+    console.log(`      lit: ${leftAlone.title} — ${leftAlone.hint} · the page says: ${s.setupHint}`)
+    check('Enter on a mail that was left alone says none of its words were kept, and the Mail page stays up',
+      /Nested/.test(leftAlone.title || '') && s.screen === 'mail' && /^This mail was left alone: none of its words were kept, so there is nothing to read$/.test(s.setupHint || ''), `${leftAlone.title} — ${s.setupHint}`)
+    await k('Up', 600)
+
+    console.log('\n===== READ 7. x on the second mail: it asks; n keeps it; x then y removes it from the page and from disk')
+    const boxBefore = mailboxFlags()
+    s = await page()
+    console.log(`      lit: ${names(s)}`)
+    await k('x', 900)
+    s = await page()
+    const asked = (s.promptLine && s.promptLine.prefix) || ''
+    console.log(`      the page asks: ${asked}`)
+    shot('read-remove-asked')
+    check('x asks before removing, naming the mail and saying it stays in the mailbox',
+      /^Remove “The Bar That Walked East” from Wire Copy\? It stays in your mailbox\.\s+\[y\] yes · \[n\] no/.test(asked), asked)
+    await k('n', 900)
+    s = await page()
+    console.log(`      after n: ${names(s)} · the page says: ${s.setupHint} · its words on disk: ${textOf(idC) ? 'still there' : 'GONE'}`)
+    check('n keeps it: still listed, still lit, its words still on disk',
+      /Bar That Walked/.test(lit(s).title || '') && s.setupHint === 'Kept' && !!textOf(idC) && !!itemBy(/Bar That Walked/).Id, `${names(s)} — ${s.setupHint}`)
+    await k('x', 900)
+    await k('y', 1200)
+    s = await untilPage('the mail to leave the page', x => x.screen === 'mail' && !slots(x).some(t2 => /Bar That Walked/.test(t2.title)), 8000)
+    await show('page')
+    shot('read-removed')
+    check('x then y: the mail is gone from the page, and the page says the mailbox still has it',
+      !slots(s).some(t2 => /Bar That Walked/.test(t2.title)) && slots(s).some(t2 => /What a Town/.test(t2.title)) && /^Removed from Wire Copy\. It is still in your mailbox/.test(s.setupHint || ''), `${names(s)} — ${s.setupHint}`)
+    check('its words are gone from disk and it is off the list on disk; the other newsletter\'s words are untouched',
+      textOf(idC) === null && !kept().Items.some(i => i.Id === idC) && (textOf(idD) || '').includes(D1), `${idC}.txt: ${textOf(idC) === null ? 'gone' : 'STILL THERE'} · listed: ${kept().Items.some(i => i.Id === idC)} · ${idD}.txt: ${(textOf(idD) || '').length} chars`)
+    // Another kept newsletter from the same stand-in sender can carry the same paragraphs: its own text file is its own.
+    const others = new Set(kept().Items.map(i => `mail/${i.Id}.txt`))
+    where = holds(idC, C1).filter(f => !others.has(f))
+    const named = holds(idC, idC)
+    console.log(`      files that still hold the removed mail's id, address or words (other kept mail's own text aside): ${[...new Set([...where, ...named])].join(', ') || '(none)'}`)
+    check('nothing under Wire Copy\'s data folder still holds the removed mail: not its id, not its address, not its words (other kept mail\'s own text aside)',
+      where.length === 0 && named.length === 0, [...new Set([...where, ...named])].join(', ') || '(none)')
+    await sleep(14000) // two more looks at the mailbox, six seconds apart
+    s = await show('two looks later')
+    const boxAfter = mailboxFlags()
+    console.log(`      mailbox before: ${JSON.stringify(boxBefore)}\n      mailbox after:  ${JSON.stringify(boxAfter)}`)
+    check('the mailbox still has every message, none marked read or deleted, and the removed mail is not taken again',
+      boxAfter.count === boxBefore.count && boxAfter.flags.every(f => !/Seen|Deleted/.test(f)) && !slots(s).some(t2 => /Bar That Walked/.test(t2.title)) && !kept().Items.some(i => /Bar That Walked/.test(i.Title)), names(s))
+    await k('Escape', 1200)
+
+    const logged = appLog()
+    check('the app\'s log has none of either mail\'s words', !logged.includes(C1) && !logged.includes(D1), `${logged.length} chars of log`)
+  }
   if (FEED) {
     const T = 'The Long Read: Why Lighthouses Still Matter'
     const tileBy = async re => slots(await page()).find(x => re.test(x.title)) || {}

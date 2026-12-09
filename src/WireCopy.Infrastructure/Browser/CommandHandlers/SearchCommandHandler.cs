@@ -139,6 +139,16 @@ internal static class SearchCommandHandler
             return true;
         }
 
+        // workspace-ja1oc: with a kept mail on screen, the commands that need a web address do not apply.
+        if (Mail.MailItem.IdOf(ctx.NavigationService.CurrentPage?.Url) is not null
+            && ctx.NavigationService.CurrentContext.ViewMode == ViewMode.Readable
+            && !Mail.MailCommandPolicy.IsAllowedCommandLine(command))
+        {
+            ctx.NavigationService.SetStatusMessage("This is a kept mail \u2014 it has no web address, so that does not apply here", TimeSpan.FromSeconds(6));
+            await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
+            return true;
+        }
+
         switch (command)
         {
             case "q" or "quit":
@@ -336,9 +346,17 @@ internal static class SearchCommandHandler
                 return true;
 
             case "mail":
-                // workspace-ja1oc: the Mail page (what Wire Copy took from the mailbox it reads).
-                await MailCommandHandler.OpenPageAsync(ctx, ct).ConfigureAwait(false);
-                await ctx.RenderCurrentPageAsync(ctx.GetCurrentRenderOptions(), ct).ConfigureAwait(false);
+                // workspace-ja1oc: the Mail page (what Wire Copy took from the mailbox it reads), as g m opens it.
+                if (ctx.OpenMailAsync is { } openMail)
+                {
+                    await openMail(ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await MailCommandHandler.OpenPageAsync(ctx, null, ct).ConfigureAwait(false);
+                    await ctx.RenderCurrentPageAsync(ctx.GetCurrentRenderOptions(), ct).ConfigureAwait(false);
+                }
+
                 return true;
 
             case "settings":

@@ -12,8 +12,9 @@ namespace WireCopy.Infrastructure.Browser.CommandHandlers;
 /// <summary>
 /// workspace-ja1oc — the Mail page's keys. <c>g m</c> (and <c>:mail</c>) opens it; <c>s</c>
 /// takes the mail account in a form whose password field shows nothing; <c>c</c> looks at the
-/// mailbox now. The page redraws by itself while it is up: a message that arrives, or a look
-/// that fails, shows without a key being pressed.
+/// mailbox now; Enter reads the lit mail in the reader and <c>x</c> removes it from Wire Copy
+/// (never from the mailbox). The page redraws by itself while it is up: a message that
+/// arrives, or a look that fails, shows without a key being pressed.
 /// </summary>
 internal static class MailCommandHandler
 {
@@ -31,9 +32,10 @@ internal static class MailCommandHandler
 
     /// <summary>Opens the Mail page. Returns when the user leaves it; the caller repaints its own view.</summary>
     /// <param name="ctx">The command context.</param>
+    /// <param name="select">The mail to light when the page opens; null lights the newest.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>A task.</returns>
-    public static async Task OpenPageAsync(CommandContext ctx, CancellationToken ct)
+    /// <returns>The id of the mail the user chose to read; null when they just left the page.</returns>
+    public static async Task<string?> OpenPageAsync(CommandContext ctx, string? select, CancellationToken ct)
     {
         using var scope = ctx.ScopeFactory.CreateScope();
         var store = scope.ServiceProvider.GetRequiredService<MailStore>();
@@ -45,7 +47,7 @@ internal static class MailCommandHandler
         collector.Changed += OnChanged;
         try
         {
-            await PageLoopAsync(ctx, scope.ServiceProvider, store, collector, settings, signal, ct).ConfigureAwait(false);
+            return await PageLoopAsync(ctx, scope.ServiceProvider, store, collector, settings, signal, select, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -56,13 +58,40 @@ internal static class MailCommandHandler
         }
     }
 
-    private static async Task PageLoopAsync(
+    /// <summary>
+    /// <c>p</c> in the reader, on a kept mail: the same send, with the same answers, as <c>p</c>
+    /// on its tile, said in the reader's status line.
+    /// </summary>
+    /// <param name="ctx">The command context.</param>
+    /// <param name="id">The mail on screen.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public static async Task SendFromReaderAsync(CommandContext ctx, string id, CancellationToken ct)
+    {
+        using var scope = ctx.ScopeFactory.CreateScope();
+        var item = scope.ServiceProvider.GetRequiredService<MailStore>().Find(id);
+        var line = await SendToAudioAsync(
+            ctx,
+            scope.ServiceProvider,
+            item,
+            async say =>
+            {
+                ctx.NavigationService.Announce(null, say, ttl: TimeSpan.FromMinutes(2));
+                await ctx.RenderCurrentPageAsync(ctx.GetCurrentRenderOptions(), ct).ConfigureAwait(false);
+            },
+            ct).ConfigureAwait(false);
+        ctx.NavigationService.Announce(null, line, ttl: TimeSpan.FromSeconds(6));
+        await ctx.RenderCurrentPageAsync(ctx.GetCurrentRenderOptions(), ct).ConfigureAwait(false);
+    }
+
+    private static async Task<string?> PageLoopAsync(
         CommandContext ctx,
         IServiceProvider services,
         MailStore store,
         MailCollector collector,
         IUserSettingsStore settings,
         Signal signal,
+        string? select,
         CancellationToken ct)
     {
         Task<NavigationCommand>? inputTask = null;
@@ -70,7 +99,7 @@ internal static class MailCommandHandler
         MailStatus? lookNoteFrom = null; // the status when a note about a look was put up; the note goes when that look is over
         string? noteShown = null;
         var noteSince = DateTimeOffset.MinValue;
-        string? selId = null;
+        var selId = select;
 
         // Draws the page as it stands now and returns what was drawn.
         (TileScreen Screen, MailStatus Status) Paint()
@@ -129,7 +158,7 @@ internal static class MailCommandHandler
                 }
                 catch (OperationCanceledException)
                 {
-                    return;
+                    return null;
                 }
                 finally
                 {
@@ -157,7 +186,48 @@ internal static class MailCommandHandler
 
             if (command.Type is CommandType.GoBack or CommandType.Quit or CommandType.OpenMail)
             {
-                return;
+                return null;
+            }
+
+            var lit = TileGrid.ItemAt(screen, screen.Selected)?.Id is { } litId ? store.Find(litId) : null;
+            if (command.Type == CommandType.ActivateLink)
+            {
+                // Enter reads the lit mail in the reader. A mail that was left alone has no words to show.
+                if (lit is null)
+                {
+                    note = status.SetUp ? "There is no mail here to read yet" : "There is no mail account yet: press s";
+                    continue;
+                }
+
+                if (lit.Audio == MailAudioState.NotTaken || string.IsNullOrWhiteSpace(store.TextOf(lit.Id)))
+                {
+                    note = "This mail was left alone: none of its words were kept, so there is nothing to read";
+                    continue;
+                }
+
+                return lit.Id;
+            }
+
+            if (key is 'x' or 'X')
+            {
+                if (lit is null)
+                {
+                    note = "There is no mail here to remove";
+                    continue;
+                }
+
+                var question = $"Remove \u201c{Short(lit.Title)}\u201d from Wire Copy? It stays in your mailbox.";
+                if (await TileConfirm.AskAsync(ctx, screen, question, ct).ConfigureAwait(false))
+                {
+                    store.Remove(lit.Id);
+                    note = "Removed from Wire Copy. It is still in your mailbox, and an episode already made stays in the feed.";
+                }
+                else
+                {
+                    note = "Kept";
+                }
+
+                continue;
             }
 
             if (command.Type == CommandType.RestorePodcastModal)
@@ -169,7 +239,6 @@ internal static class MailCommandHandler
 
             if (command.Type == CommandType.GeneratePodcast || key is 'p')
             {
-                var lit = TileGrid.ItemAt(screen, screen.Selected)?.Id is { } litId ? store.Find(litId) : null;
                 note = await SendToAudioAsync(
                     ctx,
                     services,
@@ -178,6 +247,7 @@ internal static class MailCommandHandler
                     {
                         note = say;
                         Paint();
+                        return Task.CompletedTask;
                     },
                     ct).ConfigureAwait(false);
                 continue;
@@ -236,7 +306,12 @@ internal static class MailCommandHandler
                     break;
             }
         }
+
+        return null;
     }
+
+    /// <summary>A title cut to fit a one-line question.</summary>
+    private static string Short(string title) => title.Length <= 40 ? title : title[..39].TrimEnd() + "\u2026";
 
     /// <summary>
     /// What the page says about reading mail. The collector only learns of an account when it
@@ -258,7 +333,7 @@ internal static class MailCommandHandler
     /// <c>p</c> on a mail: sends it to audio again, through the same cost question as every other
     /// <c>p</c>. Returns the line the page says about it.
     /// </summary>
-    private static async Task<string> SendToAudioAsync(CommandContext ctx, IServiceProvider services, MailItem? item, Action<string> say, CancellationToken ct)
+    private static async Task<string> SendToAudioAsync(CommandContext ctx, IServiceProvider services, MailItem? item, Func<string, Task> say, CancellationToken ct)
     {
         if (item is null)
         {
@@ -285,11 +360,11 @@ internal static class MailCommandHandler
 
         if (AudioCommandHandler.CostMayMatter(services, list))
         {
-            say("Working out what it will cost…");
+            await say("Working out what it will cost…").ConfigureAwait(false);
             var question = await AudioCommandHandler.CostQuestionAsync(services, list, ctx.Logger, ct).ConfigureAwait(false);
             if (question is not null)
             {
-                say(question);
+                await say(question).ConfigureAwait(false);
                 if (!await AudioCommandHandler.AnsweredYesAsync(ctx, ct).ConfigureAwait(false))
                 {
                     return "Not sent to audio";

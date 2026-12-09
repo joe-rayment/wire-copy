@@ -77,6 +77,12 @@ internal class CommandContext
     public Func<IReadOnlyList<string>, RenderOptions, CancellationToken, Task>? OpenDocumentsAsync { get; init; }
 
     /// <summary>
+    /// workspace-ja1oc: opens the Mail page the way <c>g m</c> does, so a mail chosen there is
+    /// shown in the reader whichever way the page was reached (<c>:mail</c>).
+    /// </summary>
+    public Func<CancellationToken, Task>? OpenMailAsync { get; init; }
+
+    /// <summary>
     /// Applies a finished background page load (skeleton -> real page) when a handler owns the input
     /// loop and the main loop is therefore not running. Returns true while a load is still in flight.
     /// </summary>

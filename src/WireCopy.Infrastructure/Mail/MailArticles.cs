@@ -17,6 +17,27 @@ internal sealed class MailArticles : IStoredArticleSource
         _store = store;
     }
 
+    /// <summary>
+    /// A kept mail's paragraphs as they are read and narrated. The title is said, and shown,
+    /// before the text; a newsletter's own headline is the first line of its body and would
+    /// come twice, so that line is left out.
+    /// </summary>
+    /// <param name="title">The mail's title.</param>
+    /// <param name="text">The kept text, paragraphs separated by a blank line.</param>
+    /// <returns>The paragraphs; empty when there is no text.</returns>
+    public static List<string> Body(string title, string? text)
+    {
+        var paragraphs = (text ?? string.Empty)
+            .Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+        if (paragraphs.Count > 1 && SameLine(paragraphs[0], title))
+        {
+            paragraphs.RemoveAt(0);
+        }
+
+        return paragraphs;
+    }
+
     /// <inheritdoc/>
     public bool Owns(string url) => url is not null && url.StartsWith(MailItem.Scheme, StringComparison.Ordinal);
 
@@ -25,20 +46,13 @@ internal sealed class MailArticles : IStoredArticleSource
     {
         var id = MailItem.IdOf(url);
         var item = _store.Find(id);
-        var text = _store.TextOf(id);
-        if (item is null || string.IsNullOrWhiteSpace(text))
+        var paragraphs = item is null ? [] : Body(item.Title, _store.TextOf(id));
+        if (item is null || paragraphs.Count == 0)
         {
             return null;
         }
 
-        // Narration says the title before the text. A newsletter's own headline is the first
-        // line of its body, and would be said twice.
-        var paragraphs = text.Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
-        if (paragraphs.Length > 1 && SameLine(paragraphs[0], item.Title))
-        {
-            text = string.Join("\n\n", paragraphs.Skip(1));
-        }
-
+        var text = string.Join("\n\n", paragraphs);
         return new ExtractedArticle
         {
             Title = item.Title,
