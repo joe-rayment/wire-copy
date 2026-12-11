@@ -11,7 +11,7 @@ namespace WireCopy.Infrastructure.Browser;
 /// <summary>
 /// Availability (workspace-5i3dy): as the app loads it checks that this computer can look up
 /// website names, and again as each page load starts. While it cannot, the start screen carries
-/// one line saying so, a load in progress says so instead of "Loading...", and a load that fails
+/// one line saying so, a load in progress says what it is waiting for, and a load that fails
 /// gives that as its reason instead of the browser's "Timeout 30000ms exceeded".
 /// </summary>
 public partial class BrowserOrchestrator
@@ -32,7 +32,7 @@ public partial class BrowserOrchestrator
     }
 
     /// <summary>What a load in progress says instead of its stage while websites cannot be reached; null when they can.</summary>
-    private string? GetNetworkLoadStage() => _network?.Last?.Reason;
+    private string? GetNetworkLoadStage() => _network?.Last?.Waiting;
 
     private void WatchNetwork()
     {

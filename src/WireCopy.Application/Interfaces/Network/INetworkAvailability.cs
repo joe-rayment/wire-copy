@@ -23,15 +23,27 @@ public sealed record NetworkAvailabilityResult(NetworkVerdict Verdict, DateTimeO
     /// <summary>Gets a value indicating whether websites can be reached.</summary>
     public bool IsOk => Verdict == NetworkVerdict.Ok;
 
-    /// <summary>Gets the one line a status slot shows while websites cannot be reached; null when they can.</summary>
+    /// <summary>
+    /// Gets the one line a status slot shows while websites cannot be reached; null when they can.
+    /// "May not", never "won't" (workspace-uf0up): a load keeps trying for 30 s, and a lookup that
+    /// comes back inside that time still loads the page.
+    /// </summary>
     public string? Notice => Verdict switch
     {
-        NetworkVerdict.NamesNotAnswering => "⚠ Can't look up website names. Pages won't load.",
-        NetworkVerdict.NoConnection => "⚠ No internet connection. Pages won't load.",
+        NetworkVerdict.NamesNotAnswering => "⚠ Website name lookups aren't answering. Pages may not load.",
+        NetworkVerdict.NoConnection => "⚠ No internet connection. Pages may not load.",
         _ => null,
     };
 
-    /// <summary>Gets the reason a page could not load, short enough for the failure box; null when websites can be reached.</summary>
+    /// <summary>Gets what a load still in progress says it is waiting for; null when websites can be reached.</summary>
+    public string? Waiting => Verdict switch
+    {
+        NetworkVerdict.NamesNotAnswering => "Waiting for a website name lookup that isn't answering.",
+        NetworkVerdict.NoConnection => "Waiting for an internet connection.",
+        _ => null,
+    };
+
+    /// <summary>Gets the reason a page did not load, short enough for the failure box; null when websites can be reached.</summary>
     public string? Reason => Verdict switch
     {
         NetworkVerdict.NamesNotAnswering => "This computer can't look up website names right now.",
@@ -44,7 +56,7 @@ public sealed record NetworkAvailabilityResult(NetworkVerdict Verdict, DateTimeO
     {
         NetworkVerdict.NamesNotAnswering =>
             "this computer is not answering website name lookups, though a connection by address works "
-            + "(the name server it asks, often a VPN's, is silent); no page can load until it answers",
+            + "(the name server it asks is silent, as happens with some VPNs on); pages may not load until it answers",
         NetworkVerdict.NoConnection => "this computer has no internet connection (no name lookup and no connection by address)",
         _ => null,
     };

@@ -217,7 +217,7 @@ public record RenderOptions
 
     /// <summary>
     /// workspace-5i3dy — the one line the start screen shows while this computer cannot reach
-    /// websites ("⚠ Can't look up website names. Pages won't load."), or null when it can.
+    /// websites ("⚠ Website name lookups aren't answering. Pages may not load."), or null when it can.
     /// </summary>
     public string? NetworkNotice { get; init; }
 
