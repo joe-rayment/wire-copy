@@ -92,6 +92,17 @@ public interface IShellChannel
     /// </summary>
     Task<ShellPickResult?> PickPathAsync(ShellPickRequest request, CancellationToken cancellationToken)
         => Task.FromResult<ShellPickResult?>(null);
+
+    /// <summary>
+    /// Asks the shell's browser, the one pages load in, to look a website name up afresh
+    /// (workspace-5i3dy). The wait is the browser's own: a name server that does not answer takes
+    /// it 30 to 60 seconds to give up, and only <paramref name="cancellationToken"/> ends it sooner.
+    /// </summary>
+    /// <param name="host">The website name.</param>
+    /// <param name="cancellationToken">Ends the wait.</param>
+    /// <returns>True when the name was looked up, false when it was not, null when no shell could say.</returns>
+    Task<bool?> ResolveHostAsync(string host, CancellationToken cancellationToken)
+        => Task.FromResult<bool?>(null);
 }
 
 /// <summary>What the native picker should ask for.</summary>

@@ -7,6 +7,7 @@ using WireCopy.Application.DTOs.Podcast;
 using WireCopy.Application.DTOs.Scheduling;
 using WireCopy.Application.Interfaces;
 using WireCopy.Application.Interfaces.Browser;
+using WireCopy.Application.Interfaces.Network;
 using WireCopy.Application.Interfaces.Podcast;
 using WireCopy.Application.Interfaces.Scheduling;
 using WireCopy.Domain.Entities.Collections;
@@ -74,6 +75,7 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
     private readonly IAudioEngineLauncher? _launcher;
     private readonly ILogBuffer? _logBuffer;
     private readonly IRoutineRunTracker? _tracker;
+    private readonly INetworkAvailability? _network;
 
     public RecipeRunPipeline(
         IUnattendedSectionLoader loader,
@@ -89,7 +91,8 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
         IPodcastNarrator? narrator = null,
         IAudioEngineLauncher? launcher = null,
         ILogBuffer? logBuffer = null,
-        IRoutineRunTracker? tracker = null)
+        IRoutineRunTracker? tracker = null,
+        INetworkAvailability? network = null)
     {
         _loader = loader;
         _resolver = resolver;
@@ -105,6 +108,7 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
         _launcher = launcher;
         _logBuffer = logBuffer;
         _tracker = tracker;
+        _network = network;
     }
 
     public async Task RunAsync(ScheduleRecipe recipe, ScheduledRun run, CancellationToken cancellationToken = default)
@@ -180,6 +184,24 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
 
             _tracker?.SetStage(recipe.Id, "narration", RoutineRunStageState.Done, "audio-engine is ready");
             stall.Report("narration ready");
+
+            // workspace-5i3dy: before the first page, ask whether this computer can reach websites at
+            // all. The run still tries (the answer can change while it waits between tries); what the
+            // check found becomes the reason it gives if the pages do not load.
+            if (_network != null)
+            {
+                var network = await _network.CheckAsync(recipe.Steps.Select(s => s.SourceUrl), ct).ConfigureAwait(false);
+                if (network.IsOk)
+                {
+                    _logger.LogInformation("Network preflight: website names resolve");
+                }
+                else
+                {
+                    _logger.LogWarning("Network preflight: {Detail:l}", network.Detail);
+                }
+
+                stall.Report("network checked");
+            }
 
             var assembled = new List<(string Url, string Title)>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -588,7 +610,12 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
             }
             else
             {
-                diagnostic = $"Couldn't load {HostOf(step.SourceUrl)}: {load.FailureReason}";
+                // workspace-5i3dy: "Timeout 15000ms exceeded" is what the browser says when this
+                // computer cannot look a name up; give that as the reason when it is the case.
+                var why = LooksLikeNetworkTrouble(load.FailureReason) && _network?.Last is { IsOk: false } unreachable
+                    ? unreachable.Reason
+                    : load.FailureReason;
+                diagnostic = $"Couldn't load {HostOf(step.SourceUrl)}: {why}";
             }
 
             return (load.Outcome.ToString(), 0, diagnostic, null);

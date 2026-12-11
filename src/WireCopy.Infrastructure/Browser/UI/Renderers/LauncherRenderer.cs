@@ -654,6 +654,7 @@ internal class LauncherRenderer
             Badge = options.ScheduledRunBadge,
             Status = options.StatusMessage,
             Audio = options.AudioIndicator,
+            Network = options.NetworkNotice,
         };
         var setupHint = options.ShowSetupHint
             ? SetupHintLabel + SetupHintSuffix

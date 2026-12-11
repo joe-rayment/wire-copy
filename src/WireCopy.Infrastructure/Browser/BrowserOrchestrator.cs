@@ -817,6 +817,12 @@ public partial class BrowserOrchestrator : IBrowserService
                         continue;
                     }
 
+                    // workspace-5i3dy: this computer stopped, or started again, reaching websites while the start screen sat idle.
+                    if (await ShowNetworkChangesAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+
                     if (_routineRunEnded)
                     {
                         _routineRunEnded = false;
@@ -831,7 +837,8 @@ public partial class BrowserOrchestrator : IBrowserService
                     {
                         // workspace-wef6.5: the load stage is the activity slot's
                         // top-priority producer, not a transient message.
-                        var stage = _loadingStatus.Stage ?? "Loading...";
+                        // workspace-5i3dy: a load that cannot get anywhere says why while it keeps trying.
+                        var stage = GetNetworkLoadStage() ?? _loadingStatus.Stage ?? "Loading...";
                         var elapsed = _loadingStatus.ElapsedMs / 1000;
                         _navigationService.SetActivity("load", $"{stage} ({elapsed}s)", priority: 0);
                         await RenderCurrentPageAsync(options, cancellationToken).ConfigureAwait(false);
@@ -877,6 +884,7 @@ public partial class BrowserOrchestrator : IBrowserService
                 StopReadAloud();
                 UnwatchRoutineRuns();
                 UnwatchAudioSends();
+                UnwatchNetwork();
                 UnwatchMail();
                 _preloadService.Dispose();
                 _idleDetector.Dispose();
@@ -1063,7 +1071,7 @@ public partial class BrowserOrchestrator : IBrowserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error navigating to {Url}", url);
-            _renderer.RenderError(ex.Message, url);
+            _renderer.RenderError(await ExplainLoadFailureAsync(ex.Message, url, cancellationToken).ConfigureAwait(false), url);
             _preloadService.Resume();
         }
     }

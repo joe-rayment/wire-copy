@@ -1,8 +1,11 @@
 // Licensed under the MIT License. See LICENSE in the repository root.
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using WireCopy.Application.Interfaces.Network;
 using WireCopy.Application.Interfaces.Scheduling;
+using WireCopy.Infrastructure.Network;
 
 namespace WireCopy.Infrastructure.Scheduling;
 
@@ -24,6 +27,8 @@ public static class ScheduleDependencyInjection
         // workspace-frpl.8 (B7): the per-occurrence run pipeline. SCOPED so it shares
         // the same EF unit-of-work as the scheduler's per-tick scope (the scope that
         // wrote the Running row also finalizes it).
+        // workspace-5i3dy: the run's setup asks whether this computer can reach websites at all.
+        services.TryAddSingleton<INetworkAvailability, NetworkAvailability>();
         services.AddScoped<IRecipeRunPipeline, RecipeRunPipeline>();
 
         // workspace-frpl.14 (B12a): user-triggered "run now" from the Schedules screen,

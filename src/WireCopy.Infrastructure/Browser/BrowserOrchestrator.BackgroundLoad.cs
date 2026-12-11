@@ -47,6 +47,9 @@ public partial class BrowserOrchestrator
         _backgroundLoadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = _backgroundLoadCts.Token;
 
+        // workspace-5i3dy: ask whether this site's name can be looked up while the load runs.
+        CheckAvailabilityFor(url);
+
         _backgroundPageLoad = Task.Run(
             async () =>
             {
@@ -198,10 +201,14 @@ public partial class BrowserOrchestrator
         {
             _logger.LogError(ex, "Background page load failed for {Url}", url);
 
+            // workspace-5i3dy: "Timeout 30000ms exceeded" is what the browser says when this computer
+            // cannot look a name up; say that instead when it is the case.
+            var reason = await ExplainLoadFailureAsync(ex.Message, url, cancellationToken).ConfigureAwait(false);
+
             // If still on skeleton, show error
             if (_navigationService.CurrentPage?.Url == url)
             {
-                _renderer.RenderError(ex.Message, url);
+                _renderer.RenderError(reason, url);
             }
         }
         finally

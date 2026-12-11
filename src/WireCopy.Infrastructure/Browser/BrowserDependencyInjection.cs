@@ -5,12 +5,14 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WireCopy.Application.Interfaces;
 using WireCopy.Application.Interfaces.Browser;
 using WireCopy.Application.Interfaces.Documents;
+using WireCopy.Application.Interfaces.Network;
 using WireCopy.Infrastructure.Browser.Cache;
 using WireCopy.Infrastructure.Browser.CommandHandlers;
 using WireCopy.Infrastructure.Browser.Shell;
@@ -19,6 +21,7 @@ using WireCopy.Infrastructure.Browser.UI;
 using WireCopy.Infrastructure.Configuration;
 using WireCopy.Infrastructure.Configuration.Validation;
 using WireCopy.Infrastructure.Documents;
+using WireCopy.Infrastructure.Network;
 using WireCopy.Infrastructure.Security;
 using WireCopy.Infrastructure.Storage;
 
@@ -341,6 +344,10 @@ public static class BrowserDependencyInjection
         // workspace-ja1oc: the mail Wire Copy reads by itself and keeps. Started by the
         // interactive session only (BrowserOrchestrator.StartMail), never by a recipe run.
         Mail.MailDependencyInjection.AddMail(services);
+
+        // workspace-5i3dy: whether this computer can reach websites, asked as the app loads,
+        // as a page load starts or fails, and in a routine run's setup.
+        services.TryAddSingleton<INetworkAvailability, NetworkAvailability>();
 
         // Register the main orchestrator
         services.AddSingleton<IBrowserService, BrowserOrchestrator>();

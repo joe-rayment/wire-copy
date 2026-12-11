@@ -216,6 +216,12 @@ public record RenderOptions
     public string? AudioIndicator { get; init; }
 
     /// <summary>
+    /// workspace-5i3dy — the one line the start screen shows while this computer cannot reach
+    /// websites ("⚠ Can't look up website names. Pages won't load."), or null when it can.
+    /// </summary>
+    public string? NetworkNotice { get; init; }
+
+    /// <summary>
     /// Number of items currently saved to the Reading List collection. Surfaced
     /// to the launcher's Reading List tile (workspace-fbcn) so its subtitle can
     /// read "{N} saved articles" when populated, or the empty-state copy when

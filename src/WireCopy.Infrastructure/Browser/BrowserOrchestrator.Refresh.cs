@@ -82,7 +82,7 @@ public partial class BrowserOrchestrator
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error force-refreshing {Url}", url);
-            _renderer.RenderError(ex.Message, url);
+            _renderer.RenderError(await ExplainLoadFailureAsync(ex.Message, url, cancellationToken).ConfigureAwait(false), url);
         }
         finally
         {
@@ -189,7 +189,9 @@ public partial class BrowserOrchestrator
 
             if (!loadResult.Success)
             {
-                _renderer.RenderError($"Failed to load page: {loadResult.ErrorMessage}", url);
+                _renderer.RenderError(
+                    await ExplainLoadFailureAsync($"Failed to load page: {loadResult.ErrorMessage}", url, cancellationToken).ConfigureAwait(false),
+                    url);
                 return;
             }
 
@@ -267,7 +269,7 @@ public partial class BrowserOrchestrator
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error during interactive refresh for {Url}", url);
-            _renderer.RenderError(ex.Message, url);
+            _renderer.RenderError(await ExplainLoadFailureAsync(ex.Message, url, cancellationToken).ConfigureAwait(false), url);
         }
         finally
         {

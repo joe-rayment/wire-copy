@@ -102,6 +102,7 @@ public partial class BrowserOrchestrator
             PodcastButtonState = isLauncher ? 0 : GetPodcastButtonState(),
             PodcastProgressFraction = isLauncher ? 0 : (ActiveListSend()?.Percent ?? 0) / 100.0,
             AudioIndicator = GetAudioIndicator(),
+            NetworkNotice = GetNetworkNotice(),
             PodcastArticleCount = isLauncher ? 0 : GetPodcastArticleCount(),
             PodcastFeedUrl = isLauncher ? null : ActiveListSend()?.Targets?.FeedUrl,
             PodcastNotPublishedWhy = isLauncher ? null : ActiveListSend()?.Targets?.NotPublishedWhy,

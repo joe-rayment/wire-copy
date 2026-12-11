@@ -93,6 +93,8 @@ function paintHeaderRight (state) {
   if (f.status) html += `<div class="hr-status">${esc(f.status)}</div>`
   // The one line about things sent to audio (workspace-ifd19).
   if (f.audio) html += `<div class="hr-audio${/^[⚠✗]/.test(f.audio) ? ' warn' : ''}">${esc(f.audio)}</div>`
+  // The one line while this computer cannot reach websites (workspace-5i3dy).
+  if (f.network) html += `<div class="hr-net">${esc(f.network)}</div>`
   $('header-right').innerHTML = html
 }
 

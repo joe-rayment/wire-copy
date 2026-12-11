@@ -173,6 +173,25 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
     }
 
     /// <inheritdoc />
+    public async Task<bool?> ResolveHostAsync(string host, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // The browser answers when its lookup ends, which a silent name server stretches to a
+            // minute: no 5 s cap, the caller decides how long it listens.
+            var result = await RequestAsync("resolveHost", new { host }, waitIndefinitely: true, cancellationToken).ConfigureAwait(false);
+            return result is { ValueKind: JsonValueKind.Object } r && r.TryGetProperty("resolved", out var resolved)
+                ? resolved.ValueKind == JsonValueKind.True
+                : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogDebug(ex, "Shell resolveHost failed");
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         _dead = true;

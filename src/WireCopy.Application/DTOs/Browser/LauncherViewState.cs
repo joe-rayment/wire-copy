@@ -178,4 +178,7 @@ public sealed record LauncherFooter
 
     /// <summary>The one line about things sent to audio (workspace-ifd19), or null.</summary>
     public string? Audio { get; init; }
+
+    /// <summary>The one line shown while this computer cannot reach websites (workspace-5i3dy), or null.</summary>
+    public string? Network { get; init; }
 }

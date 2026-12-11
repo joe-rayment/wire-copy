@@ -1525,6 +1525,18 @@ app.whenReady().then(() => {
         return { cdpEndpoint: `http://127.0.0.1:${CDP_PORT}`, caps: { pickPath: true, documents: true } }
       },
       pickPath: p => pickPath(p || {}),
+      // workspace-5i3dy: can the browser the pages load in look this name up? The TUI's
+      // availability check asks; the answer is this resolver's own (never a cached one),
+      // which is what a page load will get. A dead name server takes it 30-60 s to say no.
+      resolveHost: async p => {
+        try {
+          const r = await session.fromPartition('persist:wirecopy')
+            .resolveHost(String(p.host || ''), { cacheUsage: 'disallowed' })
+          return { resolved: !!(r && r.endpoints && r.endpoints.length) }
+        } catch (err) {
+          return { resolved: false, error: String((err && err.message) || err) }
+        }
+      },
       setPane: p => { setPaneVisible(!!p.visible); return { visible: state.revealed } },
       // Deterministic settle signal (workspace-tj1z.3): the TUI rendered a frame at
       // these dims. Only the CURRENT pty size counts — an ack for the pre-snap size
