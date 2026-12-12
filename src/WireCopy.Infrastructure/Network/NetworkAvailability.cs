@@ -14,6 +14,10 @@ namespace WireCopy.Infrastructure.Network;
 /// asks the same question a page load depends on (a name lookup by the browser the pages load in)
 /// with a short patience, and separately whether a connection by address works, so the app can say
 /// which it is.
+/// <para>workspace-39bia — and it gives the app the second lookup other programs have. When names get
+/// no answer but addresses connect, it switches the browser to a public lookup over HTTPS and says
+/// so; while that is in use it keeps asking this computer's own lookup, and switches back the
+/// moment it answers. Normal lookups are never sent anywhere new.</para>
 /// </summary>
 internal sealed class NetworkAvailability : INetworkAvailability
 {
@@ -32,6 +36,15 @@ internal sealed class NetworkAvailability : INetworkAvailability
 
     private static readonly TimeSpan RecheckEvery = TimeSpan.FromSeconds(15);
 
+    /// <summary>
+    /// How often this computer's own lookup is asked again while the other one is in use. Each
+    /// unanswered ask holds one of the browser's lookup threads for 30 s, so no more often than that.
+    /// </summary>
+    private static readonly TimeSpan OwnLookupAskedEvery = TimeSpan.FromSeconds(30);
+
+    /// <summary>After the public lookup gave nothing although its addresses connect, how long before it is tried again.</summary>
+    private static readonly TimeSpan OtherLookupTriedAgainAfter = TimeSpan.FromMinutes(5);
+
     /// <summary>Well-known addresses that accept connections from anywhere; no request is sent to them.</summary>
     private static readonly IPEndPoint[] AddressProbes =
     [
@@ -44,7 +57,11 @@ internal sealed class NetworkAvailability : INetworkAvailability
     private readonly object _gate = new();
     private NetworkAvailabilityResult? _last;
     private string[] _lastNames = [NeutralName];
+    private Task<NetworkAvailabilityResult>? _inFlight;
     private int _watching;
+    private volatile bool _otherLookupOn;
+    private DateTimeOffset _ownLookupAskedAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _otherLookupGaveNothingAt = DateTimeOffset.MinValue;
 
     public NetworkAvailability(ILogger<NetworkAvailability> logger, IShellChannel? shell = null)
     {
@@ -68,16 +85,29 @@ internal sealed class NetworkAvailability : INetworkAvailability
     }
 
     /// <inheritdoc />
-    public async Task<NetworkAvailabilityResult> CheckAsync(IEnumerable<string?>? urlsOrHosts = null, CancellationToken cancellationToken = default)
+    public Task<NetworkAvailabilityResult> CheckAsync(IEnumerable<string?>? urlsOrHosts = null, CancellationToken cancellationToken = default)
     {
-        var result = await CheckOnceAsync(NamesToLookUp(urlsOrHosts), cancellationToken).ConfigureAwait(false);
-        if (!result.IsOk)
+        // One check at a time: a check can switch the browser's lookup, and two must not pull it both ways.
+        // A caller that arrives while one runs gets that one's answer, a few seconds old at most.
+        Task<NetworkAvailabilityResult> check;
+        lock (_gate)
         {
-            KeepCheckingUntilOk();
+            if (_inFlight is null || _inFlight.IsCompleted)
+            {
+                _inFlight = CheckOnceAsync(NamesToLookUp(urlsOrHosts));
+            }
+
+            check = _inFlight;
         }
 
-        return result;
+        return check.WaitAsync(cancellationToken);
     }
+
+    /// <summary>An address or this computer itself needs no lookup, so it says nothing about lookups.</summary>
+    private static bool NeedsLookup(string host) =>
+        !IPAddress.TryParse(host.Trim('[', ']'), out _)
+        && !host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+        && Uri.CheckHostName(host) == UriHostNameType.Dns;
 
     private static string[] NamesToLookUp(IEnumerable<string?>? urlsOrHosts)
     {
@@ -91,11 +121,7 @@ internal sealed class NetworkAvailability : INetworkAvailability
 
             var host = Uri.TryCreate(entry, UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host) ? uri.Host : entry.Trim();
 
-            // An address or this computer itself needs no lookup, so it says nothing about lookups.
-            if (IPAddress.TryParse(host.Trim('[', ']'), out _)
-                || host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-                || Uri.CheckHostName(host) != UriHostNameType.Dns
-                || names.Contains(host, StringComparer.OrdinalIgnoreCase))
+            if (!NeedsLookup(host) || names.Contains(host, StringComparer.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -115,10 +141,9 @@ internal sealed class NetworkAvailability : INetworkAvailability
         return [.. names];
     }
 
-    private static async Task<bool> ConnectsByAddressAsync(CancellationToken cancellationToken)
+    private static async Task<bool> ConnectsByAddressAsync()
     {
-        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        patience.CancelAfter(ConnectPatience);
+        using var patience = new CancellationTokenSource(ConnectPatience);
         var tries = AddressProbes.Select(endpoint => ConnectsAsync(endpoint, patience.Token)).ToList();
         while (tries.Count > 0)
         {
@@ -131,7 +156,6 @@ internal sealed class NetworkAvailability : INetworkAvailability
             }
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
         return false;
     }
 
@@ -149,9 +173,12 @@ internal sealed class NetworkAvailability : INetworkAvailability
         }
     }
 
-    private async Task<NetworkAvailabilityResult> CheckOnceAsync(string[] names, CancellationToken cancellationToken)
+    private async Task<NetworkAvailabilityResult> CheckOnceAsync(string[] names)
     {
-        var verdict = await ProbeAsync(names, cancellationToken).ConfigureAwait(false);
+        // Off the caller's thread: the first await below may not yield, and the caller holds a lock.
+        await Task.Yield();
+
+        var verdict = await ProbeAsync(names).ConfigureAwait(false);
         var result = new NetworkAvailabilityResult(verdict, DateTimeOffset.UtcNow);
 
         NetworkAvailabilityResult? before;
@@ -162,12 +189,17 @@ internal sealed class NetworkAvailability : INetworkAvailability
             _lastNames = names;
         }
 
+        if (verdict != NetworkVerdict.Ok)
+        {
+            KeepCheckingUntilOk();
+        }
+
         if (before?.Verdict == verdict)
         {
             return result;
         }
 
-        if (!result.IsOk)
+        if (verdict != NetworkVerdict.Ok)
         {
             _logger.LogWarning("Availability check: {Detail:l}", result.Detail);
         }
@@ -175,13 +207,17 @@ internal sealed class NetworkAvailability : INetworkAvailability
         {
             _logger.LogInformation("Availability check: website names resolve");
         }
+        else if (before.Verdict == NetworkVerdict.OtherLookup)
+        {
+            _logger.LogInformation("Availability check: this computer answers website name lookups again; its own lookup is back in use");
+        }
         else
         {
             _logger.LogInformation("Availability check: website names resolve again");
         }
 
         // The first good answer of a session changes nothing anyone is looking at.
-        if (before is not null || !result.IsOk)
+        if (before is not null || verdict != NetworkVerdict.Ok)
         {
             Changed?.Invoke(this, EventArgs.Empty);
         }
@@ -189,13 +225,51 @@ internal sealed class NetworkAvailability : INetworkAvailability
         return result;
     }
 
-    private async Task<NetworkVerdict> ProbeAsync(string[] names, CancellationToken cancellationToken)
+    private async Task<NetworkVerdict> ProbeAsync(string[] names)
+    {
+        if (_otherLookupOn)
+        {
+            return await ProbeWhileOnOtherLookupAsync(names).ConfigureAwait(false);
+        }
+
+        var verdict = await ProbeOwnLookupAsync(names).ConfigureAwait(false);
+        if (verdict != NetworkVerdict.NamesNotAnswering
+            || DateTimeOffset.UtcNow - _otherLookupGaveNothingAt < OtherLookupTriedAgainAfter
+            || !await SwitchLookupAsync(toOther: true).ConfigureAwait(false))
+        {
+            return verdict;
+        }
+
+        // Names get no answer here and addresses connect: the 11 Dec state. The browser now asks the
+        // public lookup instead.
+        if (await AnswersAsync(names, ownLookupOnly: false).ConfigureAwait(false))
+        {
+            return NetworkVerdict.OtherLookup;
+        }
+
+        await GiveUpOtherLookupAsync().ConfigureAwait(false);
+        return NetworkVerdict.NamesNotAnswering;
+    }
+
+    /// <summary>
+    /// The public lookup gave nothing although its addresses connect: this computer's own is put back
+    /// (a slow lookup still beats none) and the public one is left alone for a while, so the two are
+    /// not flipped back and forth under a page that is loading.
+    /// </summary>
+    private async Task GiveUpOtherLookupAsync()
+    {
+        _otherLookupGaveNothingAt = DateTimeOffset.UtcNow;
+        await SwitchLookupAsync(toOther: false).ConfigureAwait(false);
+    }
+
+    /// <summary>The check as it was before there was a second lookup: names with a short patience, and a connection by address.</summary>
+    private async Task<NetworkVerdict> ProbeOwnLookupAsync(string[] names)
     {
         // The lookups are not cancelled when patience runs out: the system call cannot be interrupted,
         // and letting it finish costs nothing. A lookup never throws, so a late one leaves nothing behind.
-        var lookups = names.Select(ResolvesAsync).ToArray();
-        var patience = Task.Delay(LookupPatience, cancellationToken);
-        var quiet = Task.Delay(QuietBeforeAddressProbe, cancellationToken);
+        var lookups = names.Select(name => ResolvesAsync(name, ownLookupOnly: false)).ToArray();
+        var patience = Task.Delay(LookupPatience);
+        var quiet = Task.Delay(QuietBeforeAddressProbe);
         Task<bool>? connects = null;
 
         var pending = lookups.ToList();
@@ -208,7 +282,6 @@ internal sealed class NetworkAvailability : INetworkAvailability
             }
 
             var done = await Task.WhenAny(waitFor).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
             if (done == patience)
             {
                 break;
@@ -216,7 +289,7 @@ internal sealed class NetworkAvailability : INetworkAvailability
 
             if (done == quiet)
             {
-                connects = ConnectsByAddressAsync(cancellationToken);
+                connects = ConnectsByAddressAsync();
                 continue;
             }
 
@@ -228,23 +301,80 @@ internal sealed class NetworkAvailability : INetworkAvailability
             }
         }
 
-        connects ??= ConnectsByAddressAsync(cancellationToken);
+        connects ??= ConnectsByAddressAsync();
         return await connects.ConfigureAwait(false) ? NetworkVerdict.NamesNotAnswering : NetworkVerdict.NoConnection;
+    }
+
+    /// <summary>
+    /// While the public lookup is in use: has this computer's own come back? Then it is used again.
+    /// Otherwise, is the public one answering?
+    /// </summary>
+    private async Task<NetworkVerdict> ProbeWhileOnOtherLookupAsync(string[] names)
+    {
+        var other = AnswersAsync(names, ownLookupOnly: false);
+        if (DateTimeOffset.UtcNow - _ownLookupAskedAt >= OwnLookupAskedEvery)
+        {
+            _ownLookupAskedAt = DateTimeOffset.UtcNow;
+            if (await AnswersAsync([NeutralName], ownLookupOnly: true).ConfigureAwait(false)
+                && await SwitchLookupAsync(toOther: false).ConfigureAwait(false))
+            {
+                return NetworkVerdict.Ok;
+            }
+        }
+
+        if (await other.ConfigureAwait(false))
+        {
+            return NetworkVerdict.OtherLookup;
+        }
+
+        // With no connection at all nothing is lost by staying put: the public lookup resumes with the connection.
+        if (!await ConnectsByAddressAsync().ConfigureAwait(false))
+        {
+            return NetworkVerdict.NoConnection;
+        }
+
+        await GiveUpOtherLookupAsync().ConfigureAwait(false);
+        return NetworkVerdict.NamesNotAnswering;
+    }
+
+    /// <summary>Whether any of the names is looked up within the patience of a working lookup.</summary>
+    private async Task<bool> AnswersAsync(string[] names, bool ownLookupOnly)
+    {
+        var patience = Task.Delay(LookupPatience);
+        var pending = names.Select(name => ResolvesAsync(name, ownLookupOnly)).ToList();
+        while (pending.Count > 0)
+        {
+            var waitFor = new List<Task>(pending) { patience };
+            var done = await Task.WhenAny(waitFor).ConfigureAwait(false);
+            if (done == patience)
+            {
+                return false;
+            }
+
+            var lookup = (Task<bool>)done;
+            pending.Remove(lookup);
+            if (await lookup.ConfigureAwait(false))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
     /// One name, asked of the browser the pages load in when the app runs under its shell (its
     /// resolver is not always the system's), and of the system otherwise.
     /// </summary>
-    private async Task<bool> ResolvesAsync(string name)
+    private async Task<bool> ResolvesAsync(string name, bool ownLookupOnly)
     {
         try
         {
             // No token on either: the lookup cannot be interrupted. The caller stops waiting; it ends by itself.
             if (_shell is { IsConnected: true }
-                && await _shell.ResolveHostAsync(name, CancellationToken.None).ConfigureAwait(false) is { } inBrowser)
+                && await _shell.LookUpAsync(name, ownLookupOnly, CancellationToken.None).ConfigureAwait(false) is { } inBrowser)
             {
-                return inBrowser;
+                return inBrowser.Count > 0;
             }
 
             var addresses = await Dns.GetHostAddressesAsync(name, CancellationToken.None).ConfigureAwait(false);
@@ -256,7 +386,30 @@ internal sealed class NetworkAvailability : INetworkAvailability
         }
     }
 
-    /// <summary>One background loop at a time re-asks until the answer is good, so a notice clears by itself.</summary>
+    /// <summary>Moves the browser to the public lookup or back. False when there is no browser to move, or it is switched off.</summary>
+    private async Task<bool> SwitchLookupAsync(bool toOther)
+    {
+        if (_shell is not { IsConnected: true }
+            || !await _shell.UseOtherLookupAsync(toOther, CancellationToken.None).ConfigureAwait(false))
+        {
+            // No browser to move, or the public lookup is switched off: not asked again at every check.
+            if (toOther)
+            {
+                _otherLookupGaveNothingAt = DateTimeOffset.UtcNow;
+            }
+
+            return false;
+        }
+
+        _otherLookupOn = toOther;
+        _ownLookupAskedAt = toOther ? DateTimeOffset.UtcNow : DateTimeOffset.MinValue;
+        return true;
+    }
+
+    /// <summary>
+    /// One background loop at a time re-asks until this computer's own lookup answers, so a notice
+    /// clears by itself and the public lookup is given up as soon as it is not needed.
+    /// </summary>
     private void KeepCheckingUntilOk()
     {
         if (Interlocked.Exchange(ref _watching, 1) == 1)
@@ -277,8 +430,8 @@ internal sealed class NetworkAvailability : INetworkAvailability
                         names = _lastNames;
                     }
 
-                    var result = await CheckOnceAsync(names, CancellationToken.None).ConfigureAwait(false);
-                    if (result.IsOk)
+                    var result = await CheckAsync(names).ConfigureAwait(false);
+                    if (result.Verdict == NetworkVerdict.Ok)
                     {
                         break;
                     }
@@ -292,7 +445,7 @@ internal sealed class NetworkAvailability : INetworkAvailability
             Interlocked.Exchange(ref _watching, 0);
 
             // A check from elsewhere may have recorded a bad answer while this loop was on its way out.
-            if (Last is { IsOk: false })
+            if (Last is { Verdict: not NetworkVerdict.Ok })
             {
                 KeepCheckingUntilOk();
             }

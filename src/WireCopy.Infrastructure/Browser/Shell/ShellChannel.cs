@@ -1,6 +1,7 @@
 // Licensed under the MIT License. See LICENSE in the repository root.
 
 using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -173,21 +174,53 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
     }
 
     /// <inheritdoc />
-    public async Task<bool?> ResolveHostAsync(string host, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<IPAddress>?> LookUpAsync(string host, bool ownLookupOnly, CancellationToken cancellationToken)
     {
         try
         {
             // The browser answers when its lookup ends, which a silent name server stretches to a
             // minute: no 5 s cap, the caller decides how long it listens.
-            var result = await RequestAsync("resolveHost", new { host }, waitIndefinitely: true, cancellationToken).ConfigureAwait(false);
-            return result is { ValueKind: JsonValueKind.Object } r && r.TryGetProperty("resolved", out var resolved)
-                ? resolved.ValueKind == JsonValueKind.True
-                : null;
+            var result = await RequestAsync("resolveHost", new { host, own = ownLookupOnly }, waitIndefinitely: true, cancellationToken).ConfigureAwait(false);
+            if (result is not { ValueKind: JsonValueKind.Object } r || !r.TryGetProperty("resolved", out _))
+            {
+                return null;
+            }
+
+            var addresses = new List<IPAddress>();
+            if (r.TryGetProperty("addresses", out var list) && list.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var entry in list.EnumerateArray())
+                {
+                    if (entry.ValueKind == JsonValueKind.String && IPAddress.TryParse(entry.GetString(), out var address))
+                    {
+                        addresses.Add(address);
+                    }
+                }
+            }
+
+            return addresses;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _logger.LogDebug(ex, "Shell resolveHost failed");
             return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> UseOtherLookupAsync(bool on, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await RequestAsync("otherLookup", new { on }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return result is { ValueKind: JsonValueKind.Object } r
+                && r.TryGetProperty("on", out var now)
+                && (now.ValueKind == JsonValueKind.True) == on;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogDebug(ex, "Shell otherLookup failed");
+            return false;
         }
     }
 

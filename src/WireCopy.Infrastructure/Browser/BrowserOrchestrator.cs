@@ -818,7 +818,8 @@ public partial class BrowserOrchestrator : IBrowserService
                     }
 
                     // workspace-5i3dy: this computer stopped, or started again, reaching websites while the start screen sat idle.
-                    if (await ShowNetworkChangesAsync(cancellationToken).ConfigureAwait(false))
+                    // workspace-5do18: and a page whose failure box is showing for that reason loads again by itself.
+                    if (await ShowNetworkChangesAsync(options, cancellationToken).ConfigureAwait(false))
                     {
                         continue;
                     }

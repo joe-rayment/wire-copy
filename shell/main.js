@@ -112,6 +112,16 @@ process.emitWarning = function (warning, ...rest) {
 }
 
 app.commandLine.appendSwitch('remote-debugging-port', CDP_PORT)
+
+// workspace-39bia: where names are looked up while this computer's own lookup is not answering.
+// Addresses, not names, so reaching them needs no lookup: Cloudflare, then Google.
+// WIRECOPY_OTHER_LOOKUP=off never uses one; any other value is a list of such services to use instead.
+const OTHER_LOOKUP = (() => {
+  const v = (process.env.WIRECOPY_OTHER_LOOKUP || '').trim()
+  if (/^(off|0|no|false|none)$/i.test(v)) return []
+  return v ? v.split(/[\s,]+/).filter(Boolean) : ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query']
+})()
+let otherLookupOn = false
 // NOTE (Linux): sandbox flags cannot be set here — Electron initializes the zygote/sandbox
 // BEFORE this script runs. Containers without a setuid sandbox must pass --no-sandbox
 // --disable-dev-shm-usage on the CLI (../run does this when WIRECOPY_SHELL_NO_SANDBOX=1).
@@ -1528,14 +1538,34 @@ app.whenReady().then(() => {
       // workspace-5i3dy: can the browser the pages load in look this name up? The TUI's
       // availability check asks; the answer is this resolver's own (never a cached one),
       // which is what a page load will get. A dead name server takes it 30-60 s to say no.
+      // `own` asks this computer's lookup even while the other one is in use (workspace-39bia).
       resolveHost: async p => {
         try {
-          const r = await session.fromPartition('persist:wirecopy')
-            .resolveHost(String(p.host || ''), { cacheUsage: 'disallowed' })
-          return { resolved: !!(r && r.endpoints && r.endpoints.length) }
+          const r = await session.fromPartition('persist:wirecopy').resolveHost(String(p.host || ''),
+            { cacheUsage: 'disallowed', ...(p.own ? { secureDnsPolicy: 'disable' } : {}) })
+          const addresses = ((r && r.endpoints) || []).map(e => e && e.address).filter(Boolean)
+          return { resolved: addresses.length > 0, addresses }
         } catch (err) {
-          return { resolved: false, error: String((err && err.message) || err) }
+          return { resolved: false, addresses: [], error: String((err && err.message) || err) }
         }
+      },
+      // workspace-39bia: the second way to look a name up. On 11 Dec 2026 this computer's lookup
+      // stopped answering while connections by address still worked, and this browser, which
+      // asked nothing else, loaded no page for nine hours. `on` moves every lookup to HTTPS at
+      // the public services above (reached by address, so no name is needed to find them);
+      // off puts this computer's lookup back. The TUI decides when; this only switches.
+      otherLookup: p => {
+        if (!OTHER_LOOKUP.length) return { on: false, available: false } // switched off: nothing to change
+        const on = !!p.on
+        try {
+          app.configureHostResolver(on ? { secureDnsMode: 'secure', secureDnsServers: OTHER_LOOKUP } : {})
+          otherLookupOn = on
+          console.error(`[shell] name lookups: ${on ? 'public service over HTTPS (' + OTHER_LOOKUP.join(', ') + ')' : "this computer's own"}`)
+        } catch (err) {
+          console.error(`[shell] switching name lookups failed: ${(err && err.message) || err}`)
+          return { on: otherLookupOn, error: String((err && err.message) || err) }
+        }
+        return { on: otherLookupOn, available: true }
       },
       setPane: p => { setPaneVisible(!!p.visible); return { visible: state.revealed } },
       // Deterministic settle signal (workspace-tj1z.3): the TUI rendered a frame at

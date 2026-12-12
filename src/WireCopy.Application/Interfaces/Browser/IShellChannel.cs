@@ -94,15 +94,22 @@ public interface IShellChannel
         => Task.FromResult<ShellPickResult?>(null);
 
     /// <summary>
-    /// Asks the shell's browser, the one pages load in, to look a website name up afresh
-    /// (workspace-5i3dy). The wait is the browser's own: a name server that does not answer takes
-    /// it 30 to 60 seconds to give up, and only <paramref name="cancellationToken"/> ends it sooner.
+    /// Asks the browser the pages load in to look a website name up (workspace-5i3dy), never from its cache.
     /// </summary>
-    /// <param name="host">The website name.</param>
-    /// <param name="cancellationToken">Ends the wait.</param>
-    /// <returns>True when the name was looked up, false when it was not, null when no shell could say.</returns>
-    Task<bool?> ResolveHostAsync(string host, CancellationToken cancellationToken)
-        => Task.FromResult<bool?>(null);
+    /// <param name="host">The name.</param>
+    /// <param name="ownLookupOnly">True to ask this computer's lookup even while the other one is in use.</param>
+    /// <param name="cancellationToken">Stops the wait; the lookup itself ends by itself.</param>
+    /// <returns>The addresses (none when the name was not found or not answered); null without a shell.</returns>
+    Task<IReadOnlyList<System.Net.IPAddress>?> LookUpAsync(string host, bool ownLookupOnly, CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<System.Net.IPAddress>?>(null);
+
+    /// <summary>
+    /// Switches the browser the pages load in between this computer's lookup and a public one over HTTPS (workspace-39bia).
+    /// </summary>
+    /// <param name="on">True for the public lookup, false for this computer's.</param>
+    /// <param name="cancellationToken">Stops the wait.</param>
+    /// <returns>True when the browser is now in the state asked for; false without a shell or when it is switched off.</returns>
+    Task<bool> UseOtherLookupAsync(bool on, CancellationToken cancellationToken) => Task.FromResult(false);
 }
 
 /// <summary>What the native picker should ask for.</summary>

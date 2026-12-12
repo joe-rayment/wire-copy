@@ -40,21 +40,31 @@ public partial class BrowserOrchestrator
     /// Starts loading a page in the background. The main loop will pick up the result
     /// via _backgroundPageLoad in its WhenAny race.
     /// </summary>
-    private void StartBackgroundLoad(string url, RenderOptions options, CancellationToken cancellationToken)
+    private void StartBackgroundLoad(string url, RenderOptions options, CancellationToken cancellationToken, bool again = false)
     {
+        // workspace-5do18: a load the user started may be tried again by itself once; one the app started may not.
+        if (!again)
+        {
+            _loadedAgainUrl = null;
+        }
+
+        ForgetNetworkFailure();
+        _loadBeganAt = DateTimeOffset.UtcNow;
         _backgroundLoadUrl = url;
         _backgroundLoadOptions = options;
         _backgroundLoadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = _backgroundLoadCts.Token;
 
-        // workspace-5i3dy: ask whether this site's name can be looked up while the load runs.
-        CheckAvailabilityFor(url);
+        // workspace-5i3dy: ask whether this site's name can be looked up.
+        // workspace-39bia: and start the load once that is known, so it never begins on a dead lookup.
+        var availability = CheckAvailabilityFor(url);
 
         _backgroundPageLoad = Task.Run(
             async () =>
             {
                 try
                 {
+                    await availability.WaitAsync(token).ConfigureAwait(false);
                     return await LoadPageAsync(url, token).ConfigureAwait(false);
                 }
                 catch
@@ -133,6 +143,7 @@ public partial class BrowserOrchestrator
             return;
         }
 
+        var loadAgain = false;
         try
         {
             var page = await loadTask.ConfigureAwait(false);
@@ -208,13 +219,29 @@ public partial class BrowserOrchestrator
             // If still on skeleton, show error
             if (_navigationService.CurrentPage?.Url == url)
             {
-                _renderer.RenderError(reason, url);
+                // workspace-5do18: websites became reachable while this load was already waiting
+                // (the app moved to the public lookup, or this computer's came back): once more, now.
+                if (NetworkCameBackDuringLoad(ex.Message, url))
+                {
+                    _logger.LogInformation("Websites became reachable while {Url:l} was loading: loading it again", url);
+                    loadAgain = true;
+                }
+                else
+                {
+                    _renderer.RenderError(reason, url);
+                    RememberNetworkFailure(ex.Message, url, loadOptions);
+                }
             }
         }
         finally
         {
             _navigationService.ClearActivity("load");
             _preloadService.Resume();
+        }
+
+        if (loadAgain && url is not null)
+        {
+            LoadAgain(url, loadOptions, cancellationToken);
         }
     }
 
