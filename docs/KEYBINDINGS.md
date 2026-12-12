@@ -99,7 +99,7 @@ different screens (the **Overloaded keys** section lists those).
 | `:rename` | Rename the selected bookmark |
 | `Ctrl+P` | Cycle theme |
 
-The launcher's bottom-right cell is split: the READING LIST half and the ROUTINES half (amber). Select ROUTINES and press `Enter` (or jump to it with its digit, e.g. `3`) to open the Routines home. `:routines` opens the same screen from anywhere.
+The launcher's top-right cell is split: READING LIST on the left and ROUTINES (amber) on the right, side by side on the one line; `Left` / `Right` (`h` / `l`) move between the two. Select ROUTINES and press `Enter` (or jump to it with its digit, e.g. `3`) to open the Routines home. `:routines` opens the same screen from anywhere.
 
 ## Routines home (`:routines`, or the ROUTINES half of the launcher)
 

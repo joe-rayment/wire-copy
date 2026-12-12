@@ -37,27 +37,15 @@ internal class LauncherRenderer
 
     private const int WordmarkWidth = 67;
 
-    // Grid card cell layout (workspace-bs93/stby, rebalanced by the Launcher.dc.html
-    // design import, workspace-e86u) — mirrors LinkTreeRenderer's card vocabulary
-    // so launcher and link-list tiles read as one product. The title + subtitle
-    // block is vertically CENTRED in the cell's content area (the design's
-    // justify-content:center), so a taller cell pads symmetrically instead of
-    // pinning the copy to the top with a void beneath. At the 5-line floor the
-    // layout is identical to the classic card:
-    //   line 0: blank padding    (centring pad above the title)
-    //   line 1: title row        " NAME                [N]"  ← ▌ replaces the leading
-    //                                                          space when selected
-    //   line 2: subtitle row     " domain.example"           ← same ▌ rule
-    //   line 3: interior padding (centring pad below the subtitle)
-    //   line 4: separator rule   "────────────────"          ← structural chrome; the
-    //                                                          bottom grid row draws NO
-    //                                                          rule — the footer's top
-    //                                                          rule caps the grid instead
-    // No box-drawing characters around the card. Since workspace-21uy the cell
-    // height GROWS to fill the screen at ~4 rows (ResponsiveGrid.CellHeightFor) —
-    // the centring pads absorb the extra lines — and this constant is the FLOOR
-    // so short windows keep the classic 5-line card.
-    private const int GridCardHeight = 5;
+    // Grid card cell layout (workspace-6rx3v): a site is ONE line with a rule under it,
+    // the size the user chose from four shown side by side. Before it a tile was a
+    // quarter of the screen tall (workspace-21uy) with the name over the address.
+    // Line 0 is the title row: the name on the left, then the address and the digit key
+    // on the right; a selected tile shows the rail in place of the leading space. Line 1
+    // is the separator rule, structural chrome that the bottom grid row leaves out.
+    // No box-drawing characters around the card. The Reading List and Routines share
+    // their one line side by side (BuildCardCellLine).
+    private const int GridCardHeight = 2;
 
     // URL bar block height: blank + top border + content + bottom border
     // + blank = 5 lines. The trailing blank (removed in workspace-0rde,
@@ -112,6 +100,14 @@ internal class LauncherRenderer
     private const double PanePagingMarkPx = 32;
     private const double PaneThreeLineCardPx = 159;
     private const double PaneMaxRowPx = 170;
+
+    // One SITE row on the launcher itself, in design px (workspace-6rx3v): a single line
+    // with a hairline under it, the size the user chose from four shown side by side.
+    // Mirrors html[data-screen="launcher"] .card's min-height / max-height in launcher.css.
+    // The other tile screens in this pane (routines, mail, documents ...) carry two to
+    // four lines a card and keep the numbers above.
+    private const double LauncherRowPx = 44;
+    private const double LauncherMaxRowPx = 56;
 
     // Tile grids are ALWAYS exactly 2 columns — the user's standing contract
     // (workspace-21uy / workspace-1ogw), the same one ResponsiveGrid.FixedColumns
@@ -346,17 +342,11 @@ internal class LauncherRenderer
                 // fullscreen — never a different column count.
                 columns = ResponsiveGrid.ColumnsFor(width);
 
-                // Card cell: blank pad + title + subtitle + padding + separator
-                // rule. A tile is ~a quarter of the FULL screen tall
-                // (ResponsiveGrid.CellHeightFor, workspace-21uy/1ogw — the
-                // header/URL bar reduce how many are visible, not how big they
-                // are), flooring at the classic 5-line stride
-                // (workspace-bs93/stby) so short windows scroll instead of
-                // shrinking. Shares the formula with the link-list card so the
-                // two views feel like the same product. Scroll math treats the
-                // block as the logical row height so a row never partially
-                // scrolls in.
-                cellHeight = ResponsiveGrid.CellHeightFor(terminalHeight, GridCardHeight);
+                // A site is one line and the rule under it (workspace-6rx3v: the
+                // size the user chose; before it a tile was a quarter of the screen
+                // tall). Scroll math treats the two lines as the logical row height
+                // so a row never partially scrolls in.
+                cellHeight = GridCardHeight;
                 break;
             }
         }
@@ -578,13 +568,12 @@ internal class LauncherRenderer
     /// <summary>
     /// How many tile ROWS one pane page carries: as many as the pane's own px
     /// budget fits, so the grid FILLS the pane's height instead of stopping at a
-    /// hard-coded three rows and leaving a dead band below it. This is the user's
-    /// sizing rule (workspace-1ogw) applied to the pane: with the grid alone on
-    /// screen 2×4 = 8 tiles fill it; chrome reduces how many are VISIBLE, never
-    /// how big each tile is. The terminal layout's row count is deliberately NOT
-    /// reused — its card is a quarter of the screen tall
-    /// (<see cref="ResponsiveGrid.CellHeightFor"/>) while the pane's is a roughly
-    /// constant 122px, so mirroring it would UNDER-fill the pane.
+    /// hard-coded three rows and leaving a dead band below it. This is the count for
+    /// the tile screens that share the launcher's pane and draw the two-to-four-line
+    /// card (routines, mail, documents ...); the launcher's own site rows are counted by
+    /// <see cref="LauncherRowsPerPage"/>. The terminal layout's row count is deliberately
+    /// NOT reused — its rows are whole terminal lines while the pane's card is a roughly
+    /// constant 122px, so mirroring it would mis-fill the pane.
     /// Under-estimating costs a little dead space; over-estimating is safe too,
     /// because the pane's stage scrolls rather than clipping (unlike the link
     /// tree's grid).
@@ -598,6 +587,30 @@ internal class LauncherRenderer
     /// into one visible gap.
     /// </remarks>
     internal static int PaneRowsPerPage(RenderOptions options)
+        => PanePxModel.RowsForGridPx(PaneGridPx(options), PaneCardStridePx, PaneMinRowPx, PaneMaxRowPx);
+
+    /// <summary>
+    /// How many rows of SITE tiles the launcher's own grid shows on a page
+    /// (workspace-6rx3v). A site is one line in the pane — name, address, key — so the
+    /// launcher fits far more rows than the tile screens that share the pane and keep
+    /// the taller card (<see cref="PaneRowsPerPage"/>).
+    /// </summary>
+    /// <param name="options">The render options (terminal size, whether a hint row is up).</param>
+    /// <returns>The number of rows, at least one.</returns>
+    internal static int LauncherRowsPerPage(RenderOptions options)
+        => PanePxModel.RowsForGridPx(PaneGridPx(options), LauncherRowPx, LauncherRowPx, LauncherMaxRowPx);
+
+    /// <summary>
+    /// Whether the Reading List and Routines sit SIDE BY SIDE in their shared cell, so
+    /// Left and Right move between them: in the shell's pane and in the terminal's grid,
+    /// where a site is one line. The terminal's Compact and List layouts stack them.
+    /// </summary>
+    /// <param name="options">The render options (shell pane or not, layout variant).</param>
+    /// <returns>True when the pair is drawn left and right.</returns>
+    internal static bool PairSideBySide(RenderOptions options)
+        => options.ShellPane || (options.LayoutVariant ?? "Grid") is not ("List" or "Compact");
+
+    internal static double PaneGridPx(RenderOptions options)
     {
         var w = options.TerminalWidth * PaneCellPx;
 
@@ -606,14 +619,7 @@ internal class LauncherRenderer
         // estimate down instead loses a row exactly at the common window sizes
         // (a 982px-tall 15" MacBook lands 4px short of its fourth row).
         var paneHeightPx = (options.TerminalHeight + 0.5) * PaneLinePx;
-        var gridPx = paneHeightPx - ShellPaneChromePx(w, options.ShowSetupHint);
-
-        // The standard tile keeps the measured numbers above; a smaller density brings its own (workspace-6rx3v).
-        var density = TileDensity.Current;
-        var row = density == TileDensity.Standard
-            ? (Stride: PaneCardStridePx, Min: PaneMinRowPx, Max: PaneMaxRowPx)
-            : TileDensity.LauncherRow(density);
-        return PanePxModel.RowsForGridPx(gridPx, row.Stride, row.Min, row.Max);
+        return paneHeightPx - ShellPaneChromePx(w, options.ShowSetupHint);
     }
 
     /// <summary>
@@ -674,7 +680,7 @@ internal class LauncherRenderer
         // Paging counts grid CELLS (the Reading List + Routines halves share one
         // cell); the window is then mapped back to the virtual slot range.
         var bc = bookmarks.Count;
-        var pageSize = columns * PaneRowsPerPage(options);
+        var pageSize = columns * LauncherRowsPerPage(options);
         var cellTotal = LauncherSlotMap.CellTotal(bc);
         var page = selectedIndex >= 0
             ? LauncherSlotMap.CellOf(bc, selectedIndex) / pageSize
@@ -746,7 +752,6 @@ internal class LauncherRenderer
             Slots = slots,
             SelectedIndex = selectedIndex >= 0 ? selectedIndex - offset : -1,
             Columns = columns,
-            Density = TileDensity.Current,
             UrlTyping = urlTyping,
             SetupHint = setupHint,
             ExtensionHint = extensionHint,
@@ -838,6 +843,7 @@ internal class LauncherRenderer
         }
 
         var firstVirtual = LauncherSlotMap.FirstVirtual(bc, itemIdx);
+        var oneLine = cellHeight <= GridCardHeight;
         if (!LauncherSlotMap.IsReadingList(bc, firstVirtual))
         {
             return BuildCardSlotLine(
@@ -850,7 +856,27 @@ internal class LauncherRenderer
                 p,
                 readingListCount,
                 drawSeparator,
-                routinesHint);
+                routinesHint,
+                oneLine,
+                oneLine);
+        }
+
+        if (oneLine)
+        {
+            // One-line tiles: READING LIST and ROUTINES share the line side by side,
+            // a rule between them (workspace-6rx3v). Left and Right move between the
+            // two (LauncherCommandHandler.MoveInSlots).
+            if (lineIdx > 0 && drawSeparator)
+            {
+                return $"{p.HeaderBorderFg.AnsiFg}{new string('─', cellWidth)}{Reset}";
+            }
+
+            var leftWidth = (cellWidth - 1) / 2;
+            var rightWidth = cellWidth - 1 - leftWidth;
+            var left = BuildCardSlotLine(bookmarks, firstVirtual, selectedIndex, leftWidth, lineIdx, cellHeight, p, readingListCount, false, routinesHint, true, false);
+            var right = BuildCardSlotLine(bookmarks, firstVirtual + 1, selectedIndex, rightWidth, lineIdx, cellHeight, p, readingListCount, false, routinesHint, true, false);
+            var divider = lineIdx == 0 ? "│" : " ";
+            return $"{left}{p.HeaderBorderFg.AnsiFg}{divider}{Reset}{right}";
         }
 
         // Split cell: READING LIST (top) over ROUTINES (bottom) inside the SAME
@@ -906,7 +932,9 @@ internal class LauncherRenderer
         ThemePalette p,
         int? readingListCount,
         bool drawSeparator,
-        string? routinesHint)
+        string? routinesHint,
+        bool oneLine = false,
+        bool hintOnTitleLine = false)
     {
         // Slot layout (workspace-ul5z): with bookmarks present, virtual
         // index 1 is the Reading List; bookmarks shift one slot later.
@@ -969,8 +997,10 @@ internal class LauncherRenderer
         // separator slot (last line) stays reserved even on the bottom row —
         // where it renders as padding instead of a rule — so every row keeps
         // one geometry and the scroll math is untouched.
-        var titleLine = Math.Max(0, (cellHeight - 1 - 2) / 2);
-        var subtitleLine = titleLine + 1;
+        // A one-line tile (workspace-6rx3v) has no subtitle row: its address rides
+        // the title line, right-aligned before the key.
+        var titleLine = oneLine ? 0 : Math.Max(0, (cellHeight - 1 - 2) / 2);
+        var subtitleLine = oneLine ? -1 : titleLine + 1;
 
         // The separator rule is the cell's LAST line (workspace-stby/21uy). It's
         // the visual border between cell rows and must not be eaten by the
@@ -1004,7 +1034,16 @@ internal class LauncherRenderer
 
             var titleMax = Math.Max(1, cellWidth - leading - glyphWidth - badgeZone - trailing);
             var truncName = RenderHelpers.TruncateText(name, titleMax);
-            var gap = Math.Max(0, cellWidth - leading - glyphWidth - truncName.Length - badge.Length - trailing);
+
+            // The address takes what the name leaves, two cells clear of it, and is
+            // dropped rather than cut to a stub.
+            var hintRoom = hintOnTitleLine ? titleMax - truncName.Length - 2 : 0;
+            var inlineHint = hintRoom >= 6 && !string.IsNullOrEmpty(domain)
+                ? RenderHelpers.TruncateText(domain, hintRoom)
+                : string.Empty;
+            var hintZone = inlineHint.Length > 0 && badge.Length > 0 ? inlineHint.Length + 1 : inlineHint.Length;
+            var gap = Math.Max(0, cellWidth - leading - glyphWidth - truncName.Length - hintZone - badge.Length - trailing);
+            var hintTail = inlineHint.Length > 0 && badge.Length > 0 ? " " : string.Empty;
 
             // The ★ trails the name in the metadata green (Launcher.dc.html —
             // the slot marker is quiet, not interactive cyan).
@@ -1024,7 +1063,7 @@ internal class LauncherRenderer
                 var sb = new System.Text.StringBuilder();
                 sb.Append($"{selBg}{accentBarColor}▌");
                 sb.Append($"{selBg}{(isRoutines ? titleFg : selFg)}{Bold}{new string(' ', leading - 1)}{truncName}{glyphPainted}{Reset}");
-                sb.Append($"{selBg}{new string(' ', gap)}");
+                sb.Append($"{selBg}{new string(' ', gap)}{domainFg}{inlineHint}{hintTail}");
                 if (badge.Length > 0)
                 {
                     sb.Append($"{selBg}{badgeFg}{badge}{Reset}{selBg}{new string(' ', trailing)}{Reset}");
@@ -1041,10 +1080,10 @@ internal class LauncherRenderer
             var titleSegment = $"{Bold}{titleFg}{truncName}{Reset}";
             if (badge.Length > 0)
             {
-                return $"{new string(' ', leading)}{titleSegment}{glyph}{new string(' ', gap)}{badgeFg}{badge}{Reset}{new string(' ', trailing)}";
+                return $"{new string(' ', leading)}{titleSegment}{glyph}{new string(' ', gap)}{domainFg}{inlineHint}{Reset}{hintTail}{badgeFg}{badge}{Reset}{new string(' ', trailing)}";
             }
 
-            return $"{new string(' ', leading)}{titleSegment}{glyph}{new string(' ', gap)}{new string(' ', trailing)}";
+            return $"{new string(' ', leading)}{titleSegment}{glyph}{new string(' ', gap)}{domainFg}{inlineHint}{Reset}{new string(' ', trailing)}";
         }
 
         if (lineIdx == subtitleLine)

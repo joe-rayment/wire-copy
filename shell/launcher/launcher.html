@@ -176,8 +176,10 @@ function cardHtml (slot, selected) {
   )
 }
 
-// One half of a split cell (half "top"/"bottom"): its own badge, title, hint and
-// selection treatment, stacked with its partner inside ONE grid cell.
+// One half of a split cell (half "top"/"bottom", the first and the second): its own
+// badge, title, hint and selection treatment, sharing ONE grid cell with its partner —
+// side by side on the launcher (launcher.css, "the launcher's own site rows"), stacked
+// on the routine screens.
 function halfHtml (slot, selected) {
   const cls = ['half', selected ? 'selected' : '', slot.kind === 'routines' ? 'routine' : '',
     slot.disabled ? 'disabled' : ''].filter(Boolean).join(' ')
@@ -203,9 +205,6 @@ function paintGrid (state) {
   // count the TUI uses for arrow-key movement (LauncherViewState.Columns), so
   // keys always match the screen.
   $('grid').style.setProperty('--cols', String(state.columns || 2))
-  // Tile size (workspace-6rx3v): the app counted the tiles it sent for this density;
-  // launcher.css draws a tile to match under [data-density].
-  document.documentElement.dataset.density = state.density || 'standard'
   const slots = state.slots || []
   const out = []
   for (let i = 0; i < slots.length; i++) {

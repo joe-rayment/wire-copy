@@ -18,22 +18,30 @@ namespace WireCopy.Infrastructure.Browser.UI.Renderers;
 internal class LinkTreeRenderer
 {
     /// <summary>
-    /// The shortest and tallest a story row may be drawn, in design px: the design's own
-    /// <c>clamp(165px, 16.2vw, 242px)</c> card bounds plus the 12px separator.
+    /// The shortest and tallest a story row may be drawn in the HTML pane, in design px:
+    /// four terminal lines (two of headline, the byline, the hairline under them) and a
+    /// quarter more. Mirrors <c>.card</c>'s min-height / max-height in linktree.css.
     /// </summary>
     /// <remarks>
-    /// workspace-wp16o. <see cref="ShellPaneCardStridePx"/> is the row height the design
-    /// PREFERS at a given pane width; these are the bounds it is willing to live between
-    /// at any width. A fixed stride can never divide an arbitrary grid height, so the
-    /// remainder was thrown away as blank space at the bottom of the pane — measured
-    /// median 124px, p90 219px, max 274px over 3663 window sizes, and up to 255px
-    /// (a whole row's worth) on the undocked pane. Letting the admitted rows share the
-    /// grid's real height, inside these bounds, spends the remainder instead of
-    /// discarding it — and sometimes buys a row: a 600px grid at the design's 254px
-    /// stride floors to 2 rows and wastes 92px, but fits 3 rows of 200px.
+    /// workspace-6rx3v: the size the user chose from four shown side by side; the card
+    /// before it was the design's <c>clamp(165px, 16.2vw, 242px)</c>, twice this. The
+    /// row is a whole number of lines on purpose — the list counts its rows in lines
+    /// (<see cref="ShellPaneCellHeight"/>), and a height that is not one rounds: a 120px
+    /// row counted as 5 lines (108px) admitted a row more than the pane could draw.
+    ///
+    /// workspace-wp16o: a fixed stride can never divide an arbitrary grid height, so the
+    /// admitted rows share the grid's real height inside these bounds instead of leaving
+    /// the remainder as blank space under the last row.
     /// </remarks>
-    internal const double ShellPaneMinRowPx = 165 + 12;
-    internal const double ShellPaneMaxRowPx = 242 + 12;
+    internal const double ShellPaneMinRowPx = WrappedCardLines * PanePxModel.LinePx;
+    internal const double ShellPaneMaxRowPx = (WrappedCardLines + 1) * PanePxModel.LinePx;
+
+    /// <summary>
+    /// Lines in a story card, in the terminal and (as the pane's row) in the shell: two
+    /// of headline, the byline, the rule (workspace-6rx3v). Also the height from which a
+    /// card wraps its headline instead of cutting it to one line.
+    /// </summary>
+    internal const int WrappedCardLines = 4;
 
     private const string Reset = "\x1b[0m";
     private const string Bold = "\x1b[1m";
@@ -198,12 +206,10 @@ internal class LinkTreeRenderer
     internal static int ShellPaneColumns(int terminalWidth) => ResponsiveGrid.FixedColumns;
 
     /// <summary>
-    /// One story row's vertical footprint in the HTML pane, in design px: the
-    /// design's fixed <c>clamp(165px,16.2vw,242px)</c> card plus the 12px ╶──╴
-    /// separator beneath it (linktree.css <c>.card</c> / <c>.card-sep</c>).
+    /// One story row's vertical footprint in the HTML pane, in design px: the card and
+    /// the hairline under it. The same at every pane width.
     /// </summary>
-    internal static double ShellPaneCardStridePx(double paneWidthPx)
-        => TileDensity.StoryRow(TileDensity.Current, paneWidthPx).Stride; // standard: clamp(0.162w, 165, 242) + 12
+    internal static double ShellPaneCardStridePx(double paneWidthPx) => ShellPaneMinRowPx;
 
     /// <summary>
     /// Everything the HTML pane spends above and below the story grid, in design px:
@@ -267,10 +273,7 @@ internal class LinkTreeRenderer
     /// pane model, bounded by the design's own card clamp (workspace-wp16o).
     /// </summary>
     internal static int RowsForGridPx(double gridPx, double preferredStridePx)
-    {
-        var row = TileDensity.StoryRow(TileDensity.Current, 0); // standard: ShellPaneMinRowPx, ShellPaneMaxRowPx
-        return PanePxModel.RowsForGridPx(gridPx, preferredStridePx, row.Min, row.Max);
-    }
+        => PanePxModel.RowsForGridPx(gridPx, preferredStridePx, ShellPaneMinRowPx, ShellPaneMaxRowPx);
 
     /// <summary>
     /// The line budget the admission loop honours
@@ -308,15 +311,11 @@ internal class LinkTreeRenderer
         // minimum, linktree.css's min-height makes the grid scroll — the failure
         // direction the project already chose (workspace-z559n).
         var budget = Math.Max(cellHeight, ((rows + 1) * cellHeight) - 1);
-        if (TileDensity.Current == TileDensity.Standard)
-        {
-            return budget;
-        }
 
-        // The smaller tiles are whole lines tall and only a line or two taller than a
-        // section header, so the free lines above would admit a row the headers have
-        // already used the room for, and the grid would scroll (workspace-6rx3v: six
-        // 109px rows plus two headers in 667px). Their budget is the grid itself, in lines.
+        // A story row is only two lines taller than a section header, so the free lines
+        // above would admit a row the headers have already used the room for, and the
+        // grid would scroll (workspace-6rx3v: six 109px rows plus two headers in 667px).
+        // The grid itself, in lines, is therefore the most the budget can be.
         return Math.Max(cellHeight, Math.Min(budget, (int)(gridPx / PaneLinePx)));
     }
 
@@ -328,32 +327,28 @@ internal class LinkTreeRenderer
     /// row budget from <see cref="ShellPaneCellHeight"/> /
     /// <see cref="ShellPaneGridLines"/> — so the pushed window, arrow-key movement,
     /// scrolling, and what the pane can actually DRAW share ONE geometry; terminal
-    /// mode keeps the fixed 2-column quarter-screen contract (workspace-ehon).
+    /// mode keeps the fixed 2-column grid and the four-line story (workspace-ehon, workspace-6rx3v).
     /// </summary>
     internal static LinkTreeLayout ComputeLayout(int terminalWidth, int terminalHeight, bool shellPane = false)
     {
         const int headerLines = 3;
         const int statusBarLines = 2;
-        const int standardCellHeight = 5;
         const int compactCellHeight = 3;
 
         var width = Math.Max(1, terminalWidth - 2);
         var availableHeight = Math.Max(4, terminalHeight - headerLines - statusBarLines);
 
-        // Fixed 2-column grid with screen-filling tiles (workspace-21uy):
-        // ResponsiveGrid owns both the column contract and the cell-height
-        // formula so the launcher and story list keep one card proportion.
-        // Short windows keep the compact 3-line card and scroll.
+        // Fixed 2-column grid (workspace-21uy). Short windows keep the compact 3-line
+        // card and scroll.
         var columns = shellPane
             ? ShellPaneColumns(terminalWidth)
             : ResponsiveGrid.ColumnsFor(width);
 
         // In shell mode BOTH axes follow the HTML pane: a row costs what the pane
         // draws for one card, and the budget stops at what is left under the pane's
-        // (much taller) chrome. Terminal mode keeps the quarter-screen tile.
-        var terminalCellHeight = availableHeight < 15
-            ? compactCellHeight
-            : ResponsiveGrid.CellHeightFor(terminalHeight, standardCellHeight);
+        // (much taller) chrome. Terminal mode draws the same four-line story the pane
+        // does (workspace-6rx3v); before that a tile was a quarter of the screen tall.
+        var terminalCellHeight = availableHeight < 15 ? compactCellHeight : WrappedCardLines;
         var cellHeight = shellPane ? ShellPaneCellHeight(terminalWidth) : terminalCellHeight;
         var paneBudgetLines = shellPane
             ? ShellPaneGridLines(terminalWidth, terminalHeight)
@@ -479,15 +474,12 @@ internal class LinkTreeRenderer
 
     /// <summary>
     /// Number of lines the title may wrap across in a standard card
-    /// (workspace-21uy). The cell reserves the top padding line, the
-    /// author/date line and the separator, plus one interior padding line on
-    /// cells tall enough to have one — everything else belongs to the title so
-    /// long headlines fill the tile instead of truncating at two lines.
-    /// The classic 5-line card keeps its 2-line title.
+    /// (workspace-21uy): two in the four-line card — the byline and the rule take the
+    /// other two — and, in a taller one, everything but four lines.
     /// </summary>
     internal static int GetTitleLineBudget(int cardHeight)
     {
-        return cardHeight >= 5 ? Math.Max(2, cardHeight - 4) : 1;
+        return cardHeight >= WrappedCardLines ? Math.Max(2, cardHeight - 4) : 1;
     }
 
     /// <summary>
@@ -600,7 +592,7 @@ internal class LinkTreeRenderer
 
         // Account for the leading scroll-up indicator line if present.
         var screenLine = layout.HeaderLines + (scrollOffset > 0 ? 1 : 0);
-        var groupCardHeight = layout.CellHeight >= 5 ? 3 : layout.CellHeight;
+        var groupCardHeight = layout.CellHeight >= WrappedCardLines ? 3 : layout.CellHeight;
 
         for (var r = scrollOffset; r < gridRows.Count; r++)
         {
@@ -621,7 +613,7 @@ internal class LinkTreeRenderer
                 // MUST mirror BuildSelectedCardLine or the spotlight lands on
                 // the wrong row), row 0 of a compact card.
                 var titleLineIdx = 0;
-                if (layout.CellHeight >= 5)
+                if (layout.CellHeight >= WrappedCardLines)
                 {
                     var isLastColumn = gridCol == layout.Columns - 1;
                     var cellW = isLastColumn
@@ -713,7 +705,7 @@ internal class LinkTreeRenderer
         int titleLineIdx;
         int authorDateLineIdx;
         int metadataLineIdx;
-        if (cardHeight >= 5)
+        if (cardHeight >= WrappedCardLines)
         {
             titleLines = GetWrappedTitleLines(StoryTitle(node), GetTitleTextWidth(width), GetTitleLineBudget(cardHeight));
             titleLineIdx = GetContentTopLine(cardHeight, titleLines.Count + 1);
@@ -759,7 +751,7 @@ internal class LinkTreeRenderer
             sb.Append($"{selBg}{palette.GetMutedFg().AnsiFg}\u258c");
         }
 
-        if (cardHeight >= 5 && lineIndex >= titleLineIdx && lineIndex < titleLineIdx + titleLines.Count)
+        if (cardHeight >= WrappedCardLines && lineIndex >= titleLineIdx && lineIndex < titleLineIdx + titleLines.Count)
         {
             var titleLine = titleLines[lineIndex - titleLineIdx];
 
@@ -769,7 +761,7 @@ internal class LinkTreeRenderer
             sb.Append($"{selResume} {HighlightSegment(titleLine, searchQuery, palette, selResume)}");
             sb.Append($"{new string(' ', Math.Max(0, contentWidth - 1 - titleLine.Length))}{Reset}");
         }
-        else if (cardHeight < 5 && lineIndex == titleLineIdx)
+        else if (cardHeight < WrappedCardLines && lineIndex == titleLineIdx)
         {
             var titleLine = RenderHelpers.TruncateText(StoryTitle(node), contentWidth - 1);
             var selResume = $"{selBg}{selFg}{Bold}";
@@ -824,7 +816,7 @@ internal class LinkTreeRenderer
         int titleLineIdx;
         int authorDateLineIdx;
         int metadataLineIdx;
-        if (cardHeight >= 5)
+        if (cardHeight >= WrappedCardLines)
         {
             titleLines = GetWrappedTitleLines(StoryTitle(node), GetTitleTextWidth(width), GetTitleLineBudget(cardHeight));
             titleLineIdx = GetContentTopLine(cardHeight, titleLines.Count + 1);
@@ -839,7 +831,7 @@ internal class LinkTreeRenderer
             metadataLineIdx = GetMetadataLineIndex(cardHeight);
         }
 
-        var isTitleLine = cardHeight >= 5
+        var isTitleLine = cardHeight >= WrappedCardLines
             ? lineIndex >= titleLineIdx && lineIndex < titleLineIdx + titleLines.Count
             : lineIndex == titleLineIdx;
         if (isTitleLine)
@@ -852,7 +844,7 @@ internal class LinkTreeRenderer
                 LinkType.Footer => palette.LinkFooter.AnsiFg,
                 _ => palette.PrimaryText.AnsiFg
             };
-            var titleLine = cardHeight >= 5
+            var titleLine = cardHeight >= WrappedCardLines
                 ? titleLines[lineIndex - titleLineIdx]
                 : RenderHelpers.TruncateText(StoryTitle(node), width - 1);
 
@@ -1053,7 +1045,7 @@ internal class LinkTreeRenderer
         for (var row = startRow; row < gridRows.Count; row++)
         {
             var gr = gridRows[row];
-            var groupCardHeight = layout.CellHeight >= 5 ? 3 : layout.CellHeight;
+            var groupCardHeight = layout.CellHeight >= WrappedCardLines ? 3 : layout.CellHeight;
             var linesNeeded = gr.IsGroupHeader ? GetLinesForNode(gr.Left, groupCardHeight) : layout.CellHeight;
 
             // Reserve 1 line for scroll-down indicator if more rows follow — in the
@@ -1141,7 +1133,7 @@ internal class LinkTreeRenderer
         var startRow = Math.Clamp(context.ScrollOffset, 0, Math.Max(0, gridRows.Count - 1));
 
         var linesUsed = startRow > 0 ? 1 : 0; // the ▲ scroll-up indicator line
-        var groupCardHeight = layout.CellHeight >= 5 ? 3 : layout.CellHeight;
+        var groupCardHeight = layout.CellHeight >= WrappedCardLines ? 3 : layout.CellHeight;
         var rowsRendered = 0;
         var shownStories = 0;
         var selectedIndex = -1;
@@ -1241,7 +1233,6 @@ internal class LinkTreeRenderer
             SectionCount = sectionCount,
             Cached = IsPageCached(page, options.CachedUrls),
             Columns = layout.Columns,
-            Density = TileDensity.Current,
             Items = items,
             SelectedIndex = selectedIndex,
 

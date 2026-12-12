@@ -57,7 +57,6 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ESC_MAP[c])
 let lastMsg = null
 
 const RULE = '─'.repeat(400)
-const CARD_SEP = '╶' + '─'.repeat(220) + '╴'
 
 // Static chrome: rules and the footer key hints (the TUI's real LinkView keys).
 function paintChrome () {
@@ -155,7 +154,6 @@ function itemHtml (item, selected) {
         `<div class="card-title t-${esc(item.linkType || 'content')}">${badge}${tick}${esc(headline)}</div>` +
         meta +
       `</div>` +
-      `<div class="card-sep"><span>${CARD_SEP}</span></div>` +
     `</div>`
   )
 }
@@ -201,9 +199,6 @@ function paintGrid (state) {
   // movement, so keys always match the screen (launcher-pane precedent).
   const cols = state.columns || 2
   $('grid').style.setProperty('--cols', String(cols))
-  // Tile size (workspace-6rx3v): the app counted the tiles it sent for this density;
-  // linktree.css draws a tile to match under [data-density].
-  document.documentElement.dataset.density = state.density || 'standard'
 
   const items = state.items || []
   $('grid').innerHTML = items

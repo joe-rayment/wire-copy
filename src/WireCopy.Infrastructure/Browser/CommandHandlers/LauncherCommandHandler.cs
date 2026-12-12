@@ -113,7 +113,7 @@ internal static class LauncherCommandHandler
             case CommandType.MoveUp:
             {
                 ctx.NavigationService.LauncherSelectedIndex = MoveSelection(
-                    command.Type, 0, slotBc, ctx.NavigationService.LauncherSelectedIndex, GetLayoutColumns(options));
+                    command.Type, 0, slotBc, ctx.NavigationService.LauncherSelectedIndex, GetLayoutColumns(options), LauncherRenderer.PairSideBySide(options));
                 AdjustLauncherScroll(ctx, options);
                 await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
                 break;
@@ -123,7 +123,7 @@ internal static class LauncherCommandHandler
             case CommandType.ExpandNode: // l = right
             {
                 ctx.NavigationService.LauncherSelectedIndex = MoveSelection(
-                    command.Type, 0, slotBc, ctx.NavigationService.LauncherSelectedIndex, GetLayoutColumns(options));
+                    command.Type, 0, slotBc, ctx.NavigationService.LauncherSelectedIndex, GetLayoutColumns(options), LauncherRenderer.PairSideBySide(options));
                 await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
                 break;
             }
@@ -389,18 +389,18 @@ internal static class LauncherCommandHandler
     /// routine editor's site picker. Down from the URL bar (-1) lands on the first tile; Up from the top row
     /// lands on the URL bar; digits jump (Count is the 1-based digit, out of range keeps the selection).
     /// </summary>
-    internal static int MoveSelection(CommandType type, int count, int bookmarkCount, int selected, int cols)
+    internal static int MoveSelection(CommandType type, int count, int bookmarkCount, int selected, int cols, bool pairSideBySide = false)
     {
         switch (type)
         {
             case CommandType.MoveDown:
-                return selected == -1 ? 0 : MoveInSlots(bookmarkCount, selected, 1, cols);
+                return selected == -1 ? 0 : MoveInSlots(bookmarkCount, selected, 1, cols, pairSideBySide);
             case CommandType.MoveUp:
-                return selected == -1 ? -1 : MoveInSlots(bookmarkCount, selected, 0, cols);
+                return selected == -1 ? -1 : MoveInSlots(bookmarkCount, selected, 0, cols, pairSideBySide);
             case CommandType.CollapseNode:
-                return MoveInSlots(bookmarkCount, selected, 2, cols);
+                return MoveInSlots(bookmarkCount, selected, 2, cols, pairSideBySide);
             case CommandType.ExpandNode:
-                return MoveInSlots(bookmarkCount, selected, 3, cols);
+                return MoveInSlots(bookmarkCount, selected, 3, cols, pairSideBySide);
             case CommandType.JumpToIndex:
                 var target = count - 1;
                 return target >= 0 && target < LauncherSlotMap.VirtualTotal(bookmarkCount) ? target : selected;
@@ -459,7 +459,13 @@ internal static class LauncherCommandHandler
     /// cell). Direction: 0=up 1=down 2=left 3=right. Returns the new virtual
     /// index, or -1 (URL bar) for Up out of the top row.
     /// </summary>
-    internal static int MoveInSlots(int bc, int v, int direction, int cols)
+    /// <remarks>
+    /// The two halves of the shared cell are stepped between along the axis they are
+    /// drawn on: Left and Right when they sit side by side (one-line tiles,
+    /// <see cref="LauncherRenderer.PairSideBySide"/>, workspace-6rx3v), Up and Down when
+    /// one is drawn over the other.
+    /// </remarks>
+    internal static int MoveInSlots(int bc, int v, int direction, int cols, bool pairSideBySide = false)
     {
         if (v < 0)
         {
@@ -468,12 +474,13 @@ internal static class LauncherCommandHandler
 
         var rl = LauncherSlotMap.ReadingListIndex(bc);
         var routines = rl + 1;
-        if (direction == 1 && v == rl)
+        var (toSecond, toFirst) = pairSideBySide ? (3, 2) : (1, 0);
+        if (direction == toSecond && v == rl)
         {
             return routines;
         }
 
-        if (direction == 0 && v == routines)
+        if (direction == toFirst && v == routines)
         {
             return rl;
         }
@@ -490,8 +497,11 @@ internal static class LauncherCommandHandler
             return v;
         }
 
-        // Entering the split cell from below lands on the adjacent (bottom) half.
-        return target == rl && direction == 0
+        // Entering the split cell lands on the half next to where the selection came
+        // from: the bottom one from below when they are stacked, the right-hand one
+        // from the right when they are side by side.
+        var entersAtSecond = pairSideBySide ? direction == 2 : direction == 0;
+        return target == rl && entersAtSecond
             ? routines
             : LauncherSlotMap.FirstVirtual(bc, target);
     }

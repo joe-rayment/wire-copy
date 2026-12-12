@@ -6,9 +6,11 @@ namespace WireCopy.Infrastructure.Browser.UI.Renderers;
 /// The launcher slot map (workspace-wyvga.3, spec S6). Two index spaces:
 /// VIRTUAL indices address every selectable half/tile (digit-jump address);
 /// CELL indices address grid cells, where the Reading List and Routines share
-/// ONE cell (two stacked halves). With <c>bc</c> bookmarks, <c>rl = bc >= 1 ? 1 : 0</c>:
-/// virtual 0..rl-1 = bookmark 0; virtual rl = Reading List (top half);
-/// virtual rl+1 = Routines (bottom half); later virtuals = bookmarks (v-1 for
+/// ONE cell (two halves: side by side where a site is one line, stacked in the
+/// terminal's Compact layout — see <see cref="LauncherRenderer.PairSideBySide"/>).
+/// With <c>bc</c> bookmarks, <c>rl = bc >= 1 ? 1 : 0</c>:
+/// virtual 0..rl-1 = bookmark 0; virtual rl = Reading List (first half);
+/// virtual rl+1 = Routines (second half); later virtuals = bookmarks (v-1 for
 /// bc>=1, v>=3 → bookmark v-2). Virtual total = bc+2; cell total = bc+1.
 /// </summary>
 internal static class LauncherSlotMap
