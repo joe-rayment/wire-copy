@@ -61,6 +61,9 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
     /// <summary>How long audio-engine is given, as a run starts, to say whether it would publish (it may test its bucket to answer).</summary>
     private static readonly TimeSpan PublishingAnswerPatience = TimeSpan.FromSeconds(20);
 
+    /// <summary>How often a run that is waiting for the network asks again whether websites can be reached.</summary>
+    private static readonly TimeSpan NetworkAskedEvery = TimeSpan.FromSeconds(30);
+
     private readonly IUnattendedSectionLoader _loader;
     private readonly ISectionResolver _resolver;
     private readonly IPodcastOrchestrator _orchestrator;
@@ -186,12 +189,24 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
             stall.Report("narration ready");
 
             // workspace-5i3dy: before the first page, ask whether this computer can reach websites at
-            // all. The run still tries (the answer can change while it waits between tries); what the
-            // check found becomes the reason it gives if the pages do not load.
+            // all; what the check found becomes the reason the run gives if the pages do not load.
+            // workspace-1b4hm: and when it cannot, the run waits for it here instead of spending
+            // its tries on pages that cannot load (11 Dec: nine tries gone in four minutes).
             if (_network != null)
             {
-                var network = await _network.CheckAsync(recipe.Steps.Select(s => s.SourceUrl), ct).ConfigureAwait(false);
-                if (network.IsOk)
+                var sites = recipe.Steps.Select(s => s.SourceUrl).ToList();
+                var network = await _network.CheckAsync(sites, ct).ConfigureAwait(false);
+                if (!network.IsOk)
+                {
+                    network = await WaitForNetworkAsync(
+                        network,
+                        sites,
+                        sentence => _tracker?.SetStage(recipe.Id, "step:0", RoutineRunStageState.Waiting, "no internet", sentence),
+                        stall,
+                        ct).ConfigureAwait(false);
+                }
+
+                if (network.Verdict == NetworkVerdict.Ok)
                 {
                     _logger.LogInformation("Network preflight: website names resolve");
                 }
@@ -355,6 +370,19 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
     private static bool LooksLikeNetworkTrouble(string? reason) =>
         reason is not null
         && (reason.Contains("net::ERR_", StringComparison.OrdinalIgnoreCase) || reason.Contains("Timeout", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// How long a run that is about to start waits for this computer to reach websites (workspace-1b4hm);
+    /// <c>WIRECOPY_ROUTINE_NETWORK_WAIT_SECONDS</c> overrides it, 0 never waits.
+    /// </summary>
+    private static TimeSpan NetworkWaitBudget() =>
+        double.TryParse(
+            Environment.GetEnvironmentVariable("WIRECOPY_ROUTINE_NETWORK_WAIT_SECONDS"),
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var seconds) && seconds >= 0
+            ? TimeSpan.FromSeconds(seconds)
+            : TimeSpan.FromMinutes(60);
 
     /// <summary>The pause between tries of a page that would not load; <c>WIRECOPY_ROUTINE_LOAD_RETRY_SECONDS</c> overrides it.</summary>
     private static TimeSpan LoadRetryDelay() =>
@@ -576,6 +604,52 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
         }
 
         return load;
+    }
+
+    /// <summary>
+    /// workspace-1b4hm: the run is about to start and this computer cannot reach websites. Waits
+    /// until it can, re-asking every <see cref="NetworkAskedEvery"/>, for at most
+    /// <see cref="NetworkWaitBudget"/>, and says so where the run is watched. Returns the last answer.
+    /// </summary>
+    private async Task<NetworkAvailabilityResult> WaitForNetworkAsync(
+        NetworkAvailabilityResult answer, List<string> sites, Action<string> saysWaiting, RunStallWatchdog stall, CancellationToken cancellationToken)
+    {
+        var left = NetworkWaitBudget();
+        if (_network is null || left <= TimeSpan.Zero)
+        {
+            return answer;
+        }
+
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        var until = DateTime.Now + left;
+        _logger.LogWarning(
+            "This computer can't reach websites ({Detail:l}). The run waits for it, until {Until:HH:mm} at the latest",
+            answer.Detail,
+            until);
+
+        // One picture for the whole wait: nothing advances while it lasts, and that is expected.
+        stall.Report("waiting for the network", left + stall.Patience);
+        while (!answer.IsOk && left > TimeSpan.Zero)
+        {
+            saysWaiting(string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"{answer.Reason} The run starts when it can, and waits until {until:HH:mm}."));
+            var pause = left < NetworkAskedEvery ? left : NetworkAskedEvery;
+            await Task.Delay(pause, cancellationToken).ConfigureAwait(false);
+            left -= pause;
+            answer = await _network.CheckAsync(sites, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (answer.IsOk)
+        {
+            _logger.LogInformation("This computer can reach websites again after {Seconds:F0} s: the run carries on", waited.Elapsed.TotalSeconds);
+        }
+        else
+        {
+            _logger.LogWarning("This computer still can't reach websites after {Minutes:F0} min: the run goes on without waiting further", waited.Elapsed.TotalMinutes);
+        }
+
+        return answer;
     }
 
     /// <summary>

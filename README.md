@@ -357,6 +357,16 @@ Configuration is loaded from `appsettings.json` and can be overridden with envir
 | `AudioEngineApiKey` | audio-engine API key (only if it answers 401) | (unset) |
 | `AudioEngineProgram` | Program or folder used to launch audio-engine | (auto-detected) |
 
+### When this computer can't look up website names
+
+Wire Copy checks, as it starts and before each page it loads, that website names are being looked up (DNS). If this computer's own lookup stops answering while connections by address still work — a VPN's name server going quiet does this — Wire Copy looks names up itself over HTTPS at Cloudflare (`1.1.1.1`) and Google (`8.8.8.8`) until the computer's own lookup answers again, then goes back to it. The start screen says so for as long as it lasts: *This computer's name lookups aren't answering. Using a public one.* Nothing is sent to those services while the computer's own lookup works.
+
+- With no working lookup at all, a page shows its failure box and loads by itself once websites can be reached again.
+- A routine that comes due while websites cannot be reached waits for up to an hour instead of failing, and says so on its run page (`WIRECOPY_ROUTINE_NETWORK_WAIT_SECONDS` changes the hour; `0` never waits).
+- `WIRECOPY_OTHER_LOOKUP=off` never uses a public lookup. Any other value is the list of DNS-over-HTTPS addresses to use instead, e.g. `https://9.9.9.9/dns-query`.
+
+This covers pages loaded in the desktop app's own browser, routines included. Mail, and `./run run-recipe` outside the app, still use only the computer's lookup.
+
 ## Authentication for paywalled sites
 
 For sites requiring login, WireCopy supports paste-once session cookies that are encrypted at rest with ASP.NET DataProtection (`:cred add <domain>`), plus `Shift+I` to log in by hand in the visible browser — the session persists in the shared browser profile. See [docs/cookie-encryption.md](docs/cookie-encryption.md) for the flow.

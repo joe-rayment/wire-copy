@@ -37,15 +37,21 @@ internal static class RoutineRunPage
         var wontPublish = stages.Find(s => s.Key == "publish" && s.State == RoutineRunStageState.Waiting
             && s.Hint is { } hint && hint.EndsWith(savedHere, StringComparison.Ordinal));
 
+        // workspace-1b4hm: a run that is waiting for this computer to reach websites says so, and until
+        // when, in a line of its own: a tile has room for two words.
+        var waitingForNetwork = stages.Find(s => s.State == RoutineRunStageState.Waiting
+            && s.Key.StartsWith("step:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(s.Detail));
+
         return new TileScreen
         {
             Screen = "run",
             Numbered = false,
             Eyebrow = $"Routines › {recipe.Name} › Run",
             Title = progress.CancelRequested ? "Stopping…" : "Running…",
-            HintRow = wontPublish is null
-                ? null
-                : $"This episode will NOT be published ({wontPublish.Hint![..^savedHere.Length]}). It will be saved on this computer.",
+            HintRow = waitingForNetwork?.Detail
+                ?? (wontPublish is null
+                    ? null
+                    : $"This episode will NOT be published ({wontPublish.Hint![..^savedHere.Length]}). It will be saved on this computer."),
             Tagline = $"Started {started.ToString("HH:mm", CultureInfo.InvariantCulture)} · {elapsed} so far",
             CountLabel = progress.StoriesTotal > 0 ? $"{progress.StoriesDone} of {progress.StoriesTotal} stories" : string.Empty,
             Cells = cells,
@@ -229,7 +235,9 @@ internal static class RoutineRunPage
                 Id = $"stage:{stage.Key}",
                 Title = stage.Title,
                 Hint = hint,
-                Detail = stage.Detail,
+
+                // A waiting stage's detail is the page's own line (workspace-1b4hm), not a second cut-off copy here.
+                Detail = stage.State == RoutineRunStageState.Waiting ? null : stage.Detail,
                 Disabled = stage.State == RoutineRunStageState.Waiting,
             },
         };
