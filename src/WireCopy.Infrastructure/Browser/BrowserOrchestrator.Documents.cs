@@ -49,7 +49,7 @@ public partial class BrowserOrchestrator
             DocumentKind.Word => "Word",
             _ => "PowerPoint",
         };
-        var info = new DocumentInfo(format, document.PageCount, document.Kind == DocumentKind.PowerPoint, SafeFileName(path), path);
+        var info = new DocumentInfo(format, document.PageCount, document.Slides, SafeFileName(path), path);
         var title = string.IsNullOrWhiteSpace(document.Title) ? info.FileName : document.Title;
         var content = ReadableContent.CreateWithHeadings(title, paragraphs, headings);
         return Page.CreateDocument(existingUrl ?? PrivateDocuments.NextUrl(), info, content);

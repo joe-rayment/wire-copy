@@ -281,6 +281,7 @@ internal sealed partial class PdfDocumentReader
                 Text = text,
                 Kind = IsHeading(group, text, size, bodySize) ? DocumentBlockKind.Heading : DocumentBlockKind.Paragraph,
                 Size = size,
+                Left = group[0].Left,
                 PageIndex = pageIndex,
                 LastLineFull = group.Count >= 2 && last.Right >= group.Max(l => l.Right) - (width * 0.07),
             });
@@ -530,6 +531,9 @@ internal sealed partial class PdfDocumentReader
         public required DocumentBlockKind Kind { get; set; }
 
         public double Size { get; init; }
+
+        /// <summary>Where the block's first line starts: on a slide, how deep a bullet is indented.</summary>
+        public double Left { get; init; }
 
         public int PageIndex { get; set; }
 

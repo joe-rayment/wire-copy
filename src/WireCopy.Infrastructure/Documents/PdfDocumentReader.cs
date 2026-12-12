@@ -19,7 +19,8 @@ namespace WireCopy.Infrastructure.Documents;
 /// respected), then removes what belongs to the PAGE rather than the text — lines that
 /// repeat at the same height page after page (running headers and footers), page numbers,
 /// anything outside the visible page — and hands the rest to the flow builder, which joins
-/// what a page or column break split.
+/// what a page or column break split. A PDF that is a slide deck is not read that way at
+/// all: see the Slides part of this class.
 /// </summary>
 internal sealed partial class PdfDocumentReader : IDocumentFormatReader
 {
@@ -57,6 +58,19 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
                 throw new DocumentReadException(DocumentParseFailure.NoText);
             }
 
+            // A slide deck saved as PDF is not a document with pages: it is read slide by slide.
+            var slides = LooksLikeSlides(pdf, pages);
+            if (slides)
+            {
+                pages.ForEach(RegroupForSlide);
+            }
+
+            pages.ForEach(p => MergeRows(p.Regions, slides));
+            if (slides)
+            {
+                return ReadSlides(pdf, pages, fallbackTitle);
+            }
+
             MarkFurniture(pages);
             var bodySize = DominantSize(pages);
             var flow = BuildFlow(pages, bodySize);
@@ -68,7 +82,7 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
 
     private static PageText ReadPage(PdfDocument pdf, int number)
     {
-        var empty = new PageText(number - 1, 0, 1, []);
+        var empty = new PageText(number - 1, 0, 1, 1, []);
         try
         {
             var page = pdf.GetPage(number);
@@ -76,10 +90,11 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
             var upright = page.Rotation.Value == 0 && bounds.Height > 0;
             var bottom = upright ? bounds.Bottom : 0;
             var height = upright ? bounds.Height : page.Height;
+            var width = upright ? bounds.Width : page.Width;
             var letters = VisibleLetters(page, upright);
             if (letters.Count == 0)
             {
-                return new PageText(number - 1, bottom, height, []);
+                return new PageText(number - 1, bottom, height, width, []);
             }
 
             var words = NearestNeighbourWordExtractor.Instance.GetWords(letters).ToList();
@@ -97,7 +112,7 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
                 }
             }
 
-            return new PageText(number - 1, bottom, height, MergeRows(regions));
+            return new PageText(number - 1, bottom, height, width, regions);
         }
 #pragma warning disable CA1031 // One damaged page must not cost the reader the rest of the document.
         catch (Exception)
@@ -145,7 +160,7 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
     /// stop short by choice — prose columns run every line out to the edge — or when the
     /// left one is a column of labels.
     /// </summary>
-    private static List<Region> MergeRows(List<Region> regions)
+    private static void MergeRows(List<Region> regions, bool slides)
     {
         var merged = true;
         while (merged)
@@ -155,7 +170,7 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
             {
                 var left = regions[i];
                 var right = regions
-                    .Where(r => !ReferenceEquals(r, left) && r.Left >= left.Right - 1 && IsOneTable(left, r))
+                    .Where(r => !ReferenceEquals(r, left) && r.Left >= left.Right - 1 && IsOneTable(left, r) && !(slides && NotATableOnASlide(left, r)))
                     .MinBy(r => r.Left);
                 if (right == null)
                 {
@@ -167,8 +182,6 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
                 merged = true;
             }
         }
-
-        return regions;
     }
 
     /// <summary>
@@ -215,6 +228,18 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
         var last = rows[^1];
         rows[^1] = new Line(last.Text + " " + line.Text, last.Left, Math.Max(last.Right, line.Right), line.Bottom, last.Top, last.Size, last.Bold);
     }
+
+    /// <summary>
+    /// On a slide, two bulleted lists side by side are two columns to read one after the
+    /// other, not the rows of a table; and one short figure with something level with it
+    /// across the slide ("2024" under one chart, "2024 vs 2023" under the next) is not a
+    /// label and its value.
+    /// </summary>
+    private static bool NotATableOnASlide(Region left, Region right) =>
+        left.Lines.Count < 2 || IsList(left) || IsList(right);
+
+    private static bool IsList(Region region) =>
+        region.Lines.Exists(l => l.Marked || FlowText.StartsWithListMarker(l.Text + " ."));
 
     private static bool OnOneBaseline(Line a, Line b) =>
         Math.Abs(a.Bottom - b.Bottom) <= Math.Max(a.Size, b.Size) * 0.25;
@@ -282,8 +307,10 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
             ? textLine.BoundingBox.Bottom
             : Median(letters.Where(l => SizeOf(l) >= size * 0.9).Select(l => l.StartBaseLine.Y).DefaultIfEmpty(textLine.BoundingBox.Bottom));
         var parts = new List<string>(textLine.Words.Count);
+        var pieces = new List<Piece>(textLine.Words.Count);
         var boldLetters = 0;
         var first = true;
+        var marked = false;
         foreach (var piece in textLine.Words.OrderBy(w => w.BoundingBox.Left).SelectMany(w => SplitAtWideGaps(LeftToRight(w.Letters), size)))
         {
             var text = FlowText.Clean(first ? Concat(piece, piece.Count) : WithoutRaisedMark(piece, size, baseline));
@@ -292,14 +319,40 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
                 continue;
             }
 
+            var bullet = text.Length == 1 && IsBulletGlyph(piece[0], text[0]);
+            marked = first ? bullet : marked;
             first = false;
             parts.Add(text);
+            pieces.Add(new Piece(text, piece.Min(l => l.BoundingBox.Left), piece.Max(l => l.BoundingBox.Right), Median(piece.Select(l => l.StartBaseLine.Y)), piece.Max(l => l.BoundingBox.Top), DominantSize([.. piece]), bullet));
             boldLetters += piece.Count(l => IsBold(l.FontName));
         }
 
         var box = textLine.BoundingBox;
-        return new Line(string.Join(' ', parts), box.Left, box.Right, baseline, box.Top, size, letters.Count > 0 && boldLetters >= letters.Count * 0.8);
+        return new Line(string.Join(' ', parts), box.Left, box.Right, baseline, box.Top, size, letters.Count > 0 && boldLetters >= letters.Count * 0.8)
+        {
+            Marked = marked,
+            Pieces = pieces,
+        };
     }
+
+    /// <summary>
+    /// A list bullet as a PDF holds it: a bullet character, or any single glyph from a
+    /// symbol font — slide programs draw their bullets from Wingdings and the like, where
+    /// the square or arrow on screen is stored as "n", "§" or "Ø", or as a private-use code.
+    /// </summary>
+    private static bool IsBulletGlyph(Letter letter, char value) =>
+        "•◦▪▫■□●○◆◇▶►▸▹‣⁃∙·–—*»›→➢➤✓✔❖⬥".Contains(value, StringComparison.Ordinal)
+        || (value >= '\uE000' && value <= '\uF8FF')
+        || (!char.IsDigit(value) && IsSymbolFont(letter.FontName));
+
+    private static bool IsSymbolFont(string? fontName) =>
+        !string.IsNullOrEmpty(fontName)
+        && (fontName.Contains("Wingdings", StringComparison.OrdinalIgnoreCase)
+            || fontName.Contains("Webdings", StringComparison.OrdinalIgnoreCase)
+            || fontName.Contains("Dingbats", StringComparison.OrdinalIgnoreCase)
+            || fontName.Contains("OpenSymbol", StringComparison.OrdinalIgnoreCase)
+            || fontName.EndsWith("Symbol", StringComparison.OrdinalIgnoreCase)
+            || fontName.Contains("SymbolMT", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Splits a "word" the extractor ran together. A PDF often has no space characters,
@@ -619,6 +672,9 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
         return text;
     }
 
+    /// <summary>One word of a line: where it sits, its baseline and its type size.</summary>
+    private readonly record struct Piece(string Text, double Left, double Right, double Bottom, double Top, double Size, bool Bullet);
+
     /// <summary>One printed line of a page.</summary>
     private sealed class Line(string text, double left, double right, double bottom, double top, double size, bool bold)
     {
@@ -639,6 +695,15 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
 
         /// <summary>True for a line that belongs to the page (header, footer, page number), not the text.</summary>
         public bool Furniture { get; set; }
+
+        /// <summary>True when the line opens with a list bullet, whatever glyph the file draws it with.</summary>
+        public bool Marked { get; init; }
+
+        /// <summary>True for a row of a small table put together on a slide: it stands alone, never joined to its neighbours.</summary>
+        public bool Row { get; init; }
+
+        /// <summary>The line's words with where each sits, so a slide can part a "line" that runs across two columns.</summary>
+        public IReadOnlyList<Piece> Pieces { get; init; } = [];
     }
 
     /// <summary>A block of lines that sit together on the page: a paragraph, a column, a heading.</summary>
@@ -659,13 +724,15 @@ internal sealed partial class PdfDocumentReader : IDocumentFormatReader
     }
 
     /// <summary>A page's regions in reading order, with the page's lower edge and height to place lines by.</summary>
-    private sealed class PageText(int index, double bottom, double height, List<Region> regions)
+    private sealed class PageText(int index, double bottom, double height, double width, List<Region> regions)
     {
         public int Index { get; } = index;
 
         public double Bottom { get; } = bottom;
 
         public double Height { get; } = height;
+
+        public double Width { get; } = width;
 
         public List<Region> Regions { get; } = regions;
 

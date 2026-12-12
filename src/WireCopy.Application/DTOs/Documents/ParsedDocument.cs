@@ -43,13 +43,19 @@ public sealed record DocumentBlock(string Text, DocumentBlockKind Kind);
 /// <summary>
 /// A document reduced to one uninterrupted flow of text: page numbers, running headers
 /// and footers and slide furniture removed, paragraphs split by a page break rejoined.
+/// A presentation keeps one thing of its layout: where each slide begins.
 /// Lives in memory only — nothing here is ever written to disk.
 /// </summary>
 /// <param name="Title">The document's title, or its file name when it states none.</param>
 /// <param name="Kind">Which format it came from.</param>
-/// <param name="PageCount">Pages (PDF, Word) or slides (PowerPoint); 0 when not known.</param>
+/// <param name="PageCount">Pages, or slides when <paramref name="Slides"/> is set; 0 when not known.</param>
 /// <param name="Blocks">The flow, in reading order.</param>
-public sealed record ParsedDocument(string Title, DocumentKind Kind, int PageCount, IReadOnlyList<DocumentBlock> Blocks);
+/// <param name="Slides">
+/// True for a presentation — a PowerPoint file, or a PDF that is a slide deck. It is then
+/// read slide by slide: every slide opens with a heading block naming it ("Slide 4: Costs"),
+/// and nothing is joined across two slides.
+/// </param>
+public sealed record ParsedDocument(string Title, DocumentKind Kind, int PageCount, IReadOnlyList<DocumentBlock> Blocks, bool Slides = false);
 
 /// <summary>Either the parsed document or the reason there is none.</summary>
 public sealed record DocumentParseResult(ParsedDocument? Document, DocumentParseFailure? Failure)

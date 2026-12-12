@@ -318,7 +318,7 @@ public class Program
         }
 
         Console.WriteLine($"TITLE: {document.Title}");
-        Console.WriteLine($"KIND: {document.Kind}  PAGES: {document.PageCount}  BLOCKS: {document.Blocks.Count}");
+        Console.WriteLine($"KIND: {document.Kind}  {(document.Slides ? "SLIDES" : "PAGES")}: {document.PageCount}  BLOCKS: {document.Blocks.Count}");
         Console.WriteLine();
         foreach (var block in document.Blocks)
         {

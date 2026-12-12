@@ -61,6 +61,28 @@ internal static partial class FlowText
         return sb.ToString();
     }
 
+    /// <summary>
+    /// The bullet shown at each depth of a slide's list: "•", then "–", then "·". All
+    /// three are marks the read-aloud voice passes over in silence.
+    /// </summary>
+    public static string Bullet(int depth) => depth switch
+    {
+        <= 0 => "• ",
+        1 => "– ",
+        _ => "· ",
+    };
+
+    /// <summary>
+    /// The heading that opens a slide: "Slide 4: Costs", or "Slide 4" for a slide with no
+    /// title. The number is the one PowerPoint shows beside the slide, so someone paging
+    /// through the deck while listening always knows which slide is being read.
+    /// </summary>
+    public static string SlideHeading(int number, string? title, bool hidden = false)
+    {
+        var name = "Slide " + number.ToString(System.Globalization.CultureInfo.InvariantCulture) + (hidden ? " (hidden)" : string.Empty);
+        return string.IsNullOrEmpty(title) ? name : name + ": " + title;
+    }
+
     /// <summary>Closes the gap a PDF sometimes leaves before a comma or full stop ("HTTP , which").</summary>
     public static string CloseUpStops(string text) =>
         text.Contains(" ,", StringComparison.Ordinal) || text.Contains(" .", StringComparison.Ordinal)
