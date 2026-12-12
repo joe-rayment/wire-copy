@@ -201,6 +201,10 @@ function paintGrid (state) {
   // movement, so keys always match the screen (launcher-pane precedent).
   const cols = state.columns || 2
   $('grid').style.setProperty('--cols', String(cols))
+  // Tile size (workspace-6rx3v): the app counted the tiles it sent for this density;
+  // linktree.css draws a tile to match under [data-density].
+  document.documentElement.dataset.density = state.density || 'standard'
+
   const items = state.items || []
   $('grid').innerHTML = items
     .map((item, i) => itemHtml(item, i === state.selectedIndex))

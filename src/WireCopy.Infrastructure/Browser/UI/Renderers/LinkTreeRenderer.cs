@@ -203,7 +203,7 @@ internal class LinkTreeRenderer
     /// separator beneath it (linktree.css <c>.card</c> / <c>.card-sep</c>).
     /// </summary>
     internal static double ShellPaneCardStridePx(double paneWidthPx)
-        => Math.Clamp(0.162 * paneWidthPx, 165, 242) + 12;
+        => TileDensity.StoryRow(TileDensity.Current, paneWidthPx).Stride; // standard: clamp(0.162w, 165, 242) + 12
 
     /// <summary>
     /// Everything the HTML pane spends above and below the story grid, in design px:
@@ -267,7 +267,10 @@ internal class LinkTreeRenderer
     /// pane model, bounded by the design's own card clamp (workspace-wp16o).
     /// </summary>
     internal static int RowsForGridPx(double gridPx, double preferredStridePx)
-        => PanePxModel.RowsForGridPx(gridPx, preferredStridePx, ShellPaneMinRowPx, ShellPaneMaxRowPx);
+    {
+        var row = TileDensity.StoryRow(TileDensity.Current, 0); // standard: ShellPaneMinRowPx, ShellPaneMaxRowPx
+        return PanePxModel.RowsForGridPx(gridPx, preferredStridePx, row.Min, row.Max);
+    }
 
     /// <summary>
     /// The line budget the admission loop honours
@@ -304,7 +307,17 @@ internal class LinkTreeRenderer
         // that can. If they take so much PANE height that the rows fall under the design
         // minimum, linktree.css's min-height makes the grid scroll — the failure
         // direction the project already chose (workspace-z559n).
-        return Math.Max(cellHeight, ((rows + 1) * cellHeight) - 1);
+        var budget = Math.Max(cellHeight, ((rows + 1) * cellHeight) - 1);
+        if (TileDensity.Current == TileDensity.Standard)
+        {
+            return budget;
+        }
+
+        // The smaller tiles are whole lines tall and only a line or two taller than a
+        // section header, so the free lines above would admit a row the headers have
+        // already used the room for, and the grid would scroll (workspace-6rx3v: six
+        // 109px rows plus two headers in 667px). Their budget is the grid itself, in lines.
+        return Math.Max(cellHeight, Math.Min(budget, (int)(gridPx / PaneLinePx)));
     }
 
     /// <summary>
@@ -1228,6 +1241,7 @@ internal class LinkTreeRenderer
             SectionCount = sectionCount,
             Cached = IsPageCached(page, options.CachedUrls),
             Columns = layout.Columns,
+            Density = TileDensity.Current,
             Items = items,
             SelectedIndex = selectedIndex,
 

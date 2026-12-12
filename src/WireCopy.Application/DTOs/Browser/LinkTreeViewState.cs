@@ -45,6 +45,13 @@ public sealed record LinkTreeViewState
     /// <summary>Responsive grid track count (1..6) — also the arrow-key geometry.</summary>
     public int Columns { get; init; }
 
+    /// <summary>
+    /// How big the pane draws its tiles (workspace-6rx3v): "standard", "trim", "compact"
+    /// or "row". The pane applies the matching <c>[data-density]</c> rules; the window of
+    /// tiles sent with this state was already counted for that size.
+    /// </summary>
+    public string Density { get; init; } = "standard";
+
     /// <summary>The admitted window: section headers and story cards in grid order.</summary>
     public required IReadOnlyList<LinkTreeItem> Items { get; init; }
 

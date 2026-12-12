@@ -512,3 +512,29 @@ html, body {
 }
 .chooser-row.selected { background: var(--tr-sel-bg); color: var(--tr-white); }
 .chooser-hint { color: var(--tr-muted); font-size: 14px; margin-top: 11px; }
+
+/* ── Tile density (workspace-6rx3v) ───────────────────────────────────────
+   Smaller story tiles, offered as options beside the standard size above. The app says
+   which is in force (LinkTreeViewState.Density -> html[data-density]) and has already
+   counted the rows it sends for it: each block's min-height / max-height mirrors
+   TileDensity.StoryRow in C#. Two columns in every density. */
+
+/* trim (5 terminal lines a row): headline of two lines, byline, rule. */
+[data-density="trim"] .card { min-height: 92px; max-height: 124px; padding: 11px 18px 10px 24px; }
+[data-density="trim"] .card-title { font-size: clamp(17px, 1.6vw, 21px); line-height: 1.3; -webkit-line-clamp: 2; }
+[data-density="trim"] .card-meta { font-size: clamp(13px, 1.1vw, 15px); margin-top: 5px; }
+
+/* compact (4 lines): headline of two lines, byline, a hairline instead of the drawn rule. */
+[data-density="compact"] .cell { border-bottom: 1px solid var(--tr-dim); }
+[data-density="compact"] .card { min-height: 82px; max-height: 108px; padding: 10px 16px 9px 22px; }
+[data-density="compact"] .card-title { font-size: clamp(15.5px, 1.35vw, 18px); line-height: 1.28; -webkit-line-clamp: 2; }
+[data-density="compact"] .card-meta { font-size: 12.5px; line-height: 1.4; margin-top: 3px; }
+[data-density="compact"] .card-sep { display: none; }
+
+/* row (3 lines): the headline alone, two lines of it, no byline. One line would fit
+   more, but cuts nearly every real headline short in a two-column list. */
+[data-density="row"] .cell { border-bottom: 1px solid var(--tr-dim); }
+[data-density="row"] .card { min-height: 61px; max-height: 81px; padding: 10px 16px 10px 22px; display: flex; flex-direction: column; justify-content: center; }
+[data-density="row"] .card-title { font-size: clamp(15px, 1.3vw, 17px); line-height: 1.3; -webkit-line-clamp: 2; }
+[data-density="row"] .card-meta { display: none; }
+[data-density="row"] .card-sep { display: none; }

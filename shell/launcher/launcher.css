@@ -472,3 +472,51 @@ html, body {
 .card.new-routine .card-title { color: var(--tr-routine); }
 .card.new-routine.selected .card-title { color: var(--tr-white); }
 .card.new-routine .card-rail { background: var(--tr-routine); box-shadow: 0 0 10px var(--tr-routine); }
+
+/* ── Tile density (workspace-6rx3v) ───────────────────────────────────────
+   Smaller tiles, offered as options beside the standard size above. The app says
+   which is in force (LauncherViewState.Density -> html[data-density]) and has already
+   counted the tiles it sends for it: each block's min-height / max-height mirrors
+   TileDensity.LauncherRow in C#. Two columns in every density. */
+
+/* trim: the same tile — name, second line, rule — with the air taken out. */
+[data-density="trim"] .card { min-height: 90px; max-height: 116px; padding: 11px 12px 10px; }
+[data-density="trim"] .card-title { font-size: clamp(18px, 1.7vw, 22px); }
+[data-density="trim"] .card-index { font-size: 15px; }
+[data-density="trim"] .card-url { margin-top: 5px; margin-bottom: 9px; font-size: 13.5px; }
+[data-density="trim"] .card-sep { font-size: 12px; }
+[data-density="trim"] .card.pair { padding: 0 0 16px; }
+[data-density="trim"] .half .card-title { font-size: clamp(14px, 1.25vw, 16px); }
+[data-density="trim"] .half .card-url { display: inline; margin: 0 0 0 10px; font-size: 12px; }
+[data-density="trim"] .half .card-title-row { display: inline-flex; max-width: 100%; }
+
+/* compact: name over second line, a hairline instead of the drawn rule. */
+[data-density="compact"] .card { min-height: 64px; max-height: 82px; padding: 9px 12px 8px; justify-content: center; border-bottom: 1px solid var(--tr-dim); }
+[data-density="compact"] .card.empty { border-bottom: 0; }
+[data-density="compact"] .card-title { font-size: clamp(16px, 1.45vw, 19px); letter-spacing: .04em; }
+[data-density="compact"] .card-index { font-size: 14px; }
+[data-density="compact"] .card-url { margin-top: 4px; margin-bottom: 0; font-size: 13px; }
+[data-density="compact"] .card-sep { display: none; }
+[data-density="compact"] .card.pair { padding: 6px 0 5px; }
+[data-density="compact"] .half { padding: 1px 12px; }
+[data-density="compact"] .half .card-title { font-size: 14px; }
+[data-density="compact"] .half .card-url { display: none; }
+
+/* row: one line a tile — name, then the second line in what room is left, then the key. */
+[data-density="row"] .card { min-height: 44px; max-height: 56px; padding: 0 12px; flex-direction: row; align-items: center; gap: 14px; border-bottom: 1px solid var(--tr-dim); }
+[data-density="row"] .card.empty { border-bottom: 0; }
+[data-density="row"] .card-title-row { display: contents; }
+[data-density="row"] .card-title { order: 1; flex: 0 1 auto; font-size: clamp(15px, 1.3vw, 17px); letter-spacing: .04em; line-height: 1.2; }
+[data-density="row"] .card-url { order: 2; flex: 1 1 0; min-width: 0; margin: 0; font-size: 13px; text-align: right; }
+[data-density="row"] .card-index { order: 3; font-size: 14px; }
+[data-density="row"] .card-sep { display: none; }
+/* The app's own pair (Reading List, Routines) shares the one line, side by side. */
+[data-density="row"] .card.pair { padding: 5px 0 4px; gap: 0; }
+[data-density="row"] .pair-box { flex-direction: row; align-self: stretch; }
+[data-density="row"] .pair-legend { display: none; }
+[data-density="row"] .half { flex-direction: row; align-items: center; padding: 0 12px; }
+[data-density="row"] .half + .half { border-top: 0; border-left: 1px dashed var(--tr-dim); }
+[data-density="row"] .half .card-title-row { display: flex; flex: 1 1 auto; min-width: 0; align-items: baseline; justify-content: space-between; }
+[data-density="row"] .half .card-title { font-size: 14px; line-height: 1.2; }
+[data-density="row"] .half .card-index { font-size: 13px; }
+[data-density="row"] .half .card-url { display: none; }

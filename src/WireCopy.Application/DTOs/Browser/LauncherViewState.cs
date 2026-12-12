@@ -65,6 +65,13 @@ public sealed record LauncherViewState
     /// </summary>
     public int Columns { get; init; } = 2;
 
+    /// <summary>
+    /// How big the pane draws its tiles (workspace-6rx3v): "standard", "trim", "compact"
+    /// or "row". The pane applies the matching <c>[data-density]</c> rules; the window of
+    /// tiles sent with this state was already counted for that size.
+    /// </summary>
+    public string Density { get; init; } = "standard";
+
     /// <summary>The URL bar's typed buffer + cursor while go-to-URL input is active; null otherwise.</summary>
     public LauncherUrlTyping? UrlTyping { get; init; }
 

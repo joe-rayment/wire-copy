@@ -203,6 +203,9 @@ function paintGrid (state) {
   // count the TUI uses for arrow-key movement (LauncherViewState.Columns), so
   // keys always match the screen.
   $('grid').style.setProperty('--cols', String(state.columns || 2))
+  // Tile size (workspace-6rx3v): the app counted the tiles it sent for this density;
+  // launcher.css draws a tile to match under [data-density].
+  document.documentElement.dataset.density = state.density || 'standard'
   const slots = state.slots || []
   const out = []
   for (let i = 0; i < slots.length; i++) {

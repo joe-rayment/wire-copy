@@ -607,7 +607,13 @@ internal class LauncherRenderer
         // (a 982px-tall 15" MacBook lands 4px short of its fourth row).
         var paneHeightPx = (options.TerminalHeight + 0.5) * PaneLinePx;
         var gridPx = paneHeightPx - ShellPaneChromePx(w, options.ShowSetupHint);
-        return PanePxModel.RowsForGridPx(gridPx, PaneCardStridePx, PaneMinRowPx, PaneMaxRowPx);
+
+        // The standard tile keeps the measured numbers above; a smaller density brings its own (workspace-6rx3v).
+        var density = TileDensity.Current;
+        var row = density == TileDensity.Standard
+            ? (Stride: PaneCardStridePx, Min: PaneMinRowPx, Max: PaneMaxRowPx)
+            : TileDensity.LauncherRow(density);
+        return PanePxModel.RowsForGridPx(gridPx, row.Stride, row.Min, row.Max);
     }
 
     /// <summary>
@@ -740,6 +746,7 @@ internal class LauncherRenderer
             Slots = slots,
             SelectedIndex = selectedIndex >= 0 ? selectedIndex - offset : -1,
             Columns = columns,
+            Density = TileDensity.Current,
             UrlTyping = urlTyping,
             SetupHint = setupHint,
             ExtensionHint = extensionHint,
