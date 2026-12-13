@@ -5,12 +5,14 @@ using Microsoft.Extensions.Logging;
 namespace WireCopy.Infrastructure.Podcast;
 
 /// <summary>
-/// Removes podcast output files (*.m4a, *.m4b, *.mp3, *.xml) older than a
+/// Removes podcast output files (*.m4a, *.m4b, *.mp3, *.xml, and the *.part
+/// a download of one left unfinished) older than a
 /// configurable TTL from the user's output folder. Behaves like the
 /// article-content cache TTL sweep, but scoped strictly to podcast outputs.
 /// </summary>
 internal sealed class OutputFolderPurger
 {
+    private const string PartialDownloadSuffix = ".part";
     private static readonly string[] PurgeableExtensions = [".m4b", ".m4a", ".mp3", ".xml"];
 
     private readonly ILogger<OutputFolderPurger> _logger;
@@ -58,7 +60,12 @@ internal sealed class OutputFolderPurger
         {
             ct.ThrowIfCancellationRequested();
 
-            var ext = Path.GetExtension(file);
+            // A download that never finished leaves "<name>.m4a.part" behind: it is the
+            // same podcast output, so it ages out the same way.
+            var name = file.EndsWith(PartialDownloadSuffix, StringComparison.OrdinalIgnoreCase)
+                ? file[..^PartialDownloadSuffix.Length]
+                : file;
+            var ext = Path.GetExtension(name);
             if (!PurgeableExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
             {
                 continue;

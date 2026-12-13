@@ -17,6 +17,9 @@ public sealed class AudioEngineLauncher : IAudioEngineLauncher
     /// <summary>Settings key remembering the last folder (or executable) audio-engine was seen at; never shown in Settings.</summary>
     internal const string KeyLastKnown = "AudioEngineLastKnown";
 
+    /// <summary>How large audio-engine's output file may get before it is set aside at the next start.</summary>
+    internal const long LogRollBytes = 5 * 1024 * 1024;
+
     /// <summary>The published server executable name without the Windows extension.</summary>
     private const string ServerName = "AudioEngine.Server";
 
@@ -462,6 +465,30 @@ public sealed class AudioEngineLauncher : IAudioEngineLauncher
         }
 
         return path;
+    }
+
+    /// <summary>
+    /// audio-engine's output is appended to one file and nothing else ever trims it, so it
+    /// only grew. Before a new start, a file past <paramref name="maxBytes"/> is set aside as
+    /// <c>.1</c> (replacing the one set aside before it): at most two files of about that
+    /// size exist, and the most recent output is always there to read.
+    /// </summary>
+    /// <param name="logPath">The file audio-engine's output is appended to.</param>
+    /// <param name="maxBytes">The size past which the file is set aside.</param>
+    internal static void RollLogIfLarge(string logPath, long maxBytes = LogRollBytes)
+    {
+        try
+        {
+            var info = new FileInfo(logPath);
+            if (info.Exists && info.Length > maxBytes)
+            {
+                File.Move(logPath, logPath + ".1", overwrite: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A log that cannot be moved must never stop narration from starting.
+        }
     }
 
     /// <summary>The ordered search behind <see cref="Discover()"/>.</summary>
@@ -1171,6 +1198,7 @@ public sealed class AudioEngineLauncher : IAudioEngineLauncher
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+            RollLogIfLarge(logPath);
             process = Process.Start(BuildStartInfo(discovery.Program, url, logPath));
             if (process is null)
             {

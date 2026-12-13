@@ -215,6 +215,22 @@ public class OutputFolderPurgerTests : IDisposable
         File.Exists(txt).Should().BeTrue();
     }
 
+    [Fact]
+    public async Task PurgeOldFilesAsync_UnfinishedDownload_AgesOutLikeTheOutputItWasFor()
+    {
+        Directory.CreateDirectory(_tempDir);
+        var oldPartial = CreateFileWithAge("episode.m4a.part", TimeSpan.FromHours(72));
+        var freshPartial = CreateFileWithAge("downloading.m4a.part", TimeSpan.FromHours(1));
+        var otherPartial = CreateFileWithAge("notes.txt.part", TimeSpan.FromHours(72));
+
+        var deleted = await _sut.PurgeOldFilesAsync(_tempDir, TimeSpan.FromHours(36));
+
+        deleted.Should().Be(1);
+        File.Exists(oldPartial).Should().BeFalse();
+        File.Exists(freshPartial).Should().BeTrue("a download still within the window may be in flight");
+        File.Exists(otherPartial).Should().BeTrue("it is not a podcast output");
+    }
+
     private string CreateFileWithAge(string name, TimeSpan age)
     {
         var path = Path.Combine(_tempDir, name);
