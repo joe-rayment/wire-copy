@@ -13,7 +13,9 @@
 <meta charset="utf-8">
 <title>Wire Copy — Links</title>
 <link rel="stylesheet" href="../launcher/tokens.css">
+<link rel="stylesheet" href="../launcher/cue.css">
 <link rel="stylesheet" href="linktree.css">
+<script src="../launcher/cue.js"></script>
 </head>
 <body>
   <div id="stage">
@@ -258,9 +260,21 @@ function paintFooter (state) {
     parts.push(`<span class="kbd"><span class="brk">[</span><span class="key">${esc(k)}</span><span class="brk">]</span>:${esc(label)}</span>`)
   }
   if (state.footerHint) parts.splice(1, parts.length, hintHtml(state.footerHint))
+  // A key cue (launcher/cue.css) leads the footer, ahead of everything but the app's name:
+  // it is the one key the person probably needs now, and why.
+  if (state.cue) parts.splice(1, 0, cueHtml(state.cue))
   $('footer-left').classList.toggle('hinting', !!state.footerHint)
   $('footer-left').innerHTML = parts.join('')
+  window.wcCue.host($('footer-row'), !!state.cue)
   $('footer-right').innerHTML = state.docked ? `<span class="docked">⇉ docked</span>` : ''
+}
+
+// The cued key hint: the reason in the highlight colour, then the key as the pulsing block.
+// The beat itself lives on #footer-row (a node this repaint does not replace), so rebuilding
+// the footer on every state push never restarts it.
+function cueHtml (cue) {
+  const why = cue.reason ? `<span class="wc-cue-why">${esc(cue.reason)}</span> ` : ''
+  return `<span class="f-cue">${why}<span class="kbd"><span class="wc-cue">[${esc(cue.key)}]</span>:${esc(cue.action)}</span></span>`
 }
 
 // A message in the footer stays on the footer's one line however long it is: the pane never
@@ -356,6 +370,20 @@ window.__applyFont = function (px) {
 
 // ── Gate / introspection hooks ─────────────────────────────────────────────
 window.__linkTreeState = () => lastMsg
+// The cue as it is DRAWN right now: its text, and the beat sampled off the live style (a gate
+// reads it twice to prove the key is really pulsing, not merely marked).
+window.__cue = () => {
+  const el = document.querySelector('#footer-left .wc-cue')
+  if (!el) return null
+  const cs = getComputedStyle(el)
+  return {
+    text: el.closest('.f-cue').textContent.replace(/\s+/g, ' ').trim(),
+    key: el.textContent,
+    beat: Number(cs.getPropertyValue('--wc-cue-beat')),
+    background: cs.backgroundColor,
+    hostOn: $('footer-row').classList.contains('wc-cue-host')
+  }
+}
 window.__linkTreeReady = false
 
 // ── Demo fixture (?demo=1) for development — mirrors the design's NYT sample. ──

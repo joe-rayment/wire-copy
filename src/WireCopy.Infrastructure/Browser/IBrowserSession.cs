@@ -59,9 +59,10 @@ public interface IBrowserSession : IBrowserSessionControl
     /// <summary>
     /// Gets a value indicating whether the session is attached to the single-window
     /// desktop shell (WIRECOPY_SHELL_CHANNEL connected). Shell mode has its own
-    /// pane-reveal semantics (workspace-3keu): the live-page pane reveals once on the
-    /// first rendered link list, then stays opt-in via the dock key. Always false in
-    /// plain terminal mode.
+    /// pane-reveal semantics: the live-page pane starts hidden and stays hidden until the
+    /// dock key asks for it; when a page needs the person (login, robot check, block) the
+    /// dock key's hint is cued instead of the pane opening itself. Always false in plain
+    /// terminal mode.
     /// </summary>
     bool IsShellAttached { get; }
 

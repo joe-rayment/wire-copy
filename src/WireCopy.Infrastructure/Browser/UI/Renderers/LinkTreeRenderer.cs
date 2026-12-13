@@ -1247,6 +1247,7 @@ internal class LinkTreeRenderer
                 ? new LinkTreeCacheMeter { Done = progress.CachedCount, Total = progress.TotalCacheableLinks }
                 : null,
             Docked = options.BrowserDocked,
+            Cue = options.KeyCue,
             Audio = options.AudioIndicator,
             Eyebrow = options.RoutinePick?.Eyebrow,
             Loading = page.IsSkeleton,

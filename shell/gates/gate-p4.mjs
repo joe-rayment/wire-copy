@@ -6,7 +6,7 @@
 // a navigation churn (Enter → story + lens follow; b → back to the list).
 // Run from shell/: node gates/gate-p4.mjs
 import http from 'node:http'
-import { Env, attach, Cdp, pollTermText, check, summary, buildTui, sleep, targets } from './lib.mjs'
+import { Env, attach, Cdp, pollTermText, check, summary, buildTui, sleep, targets, showLivePage } from './lib.mjs'
 
 const FPORT = 8125
 const OPENERS = ['Around', 'Beneath', 'Countless', 'During', 'Every', 'Frequent', 'Gradual', 'Hardly']
@@ -93,14 +93,9 @@ try {
   env.type(listUrl); await sleep(300)
   env.key('Return')
   check('P4.1 hostile list rendered in the reader', (await pollTermText(term, 'Quiet Turbine', 40000)).ok)
-  // D2 (workspace-3keu): the first link list auto-reveals the pane — no | keystroke.
-  let st = null
-  for (let i = 0; i < 40; i++) {
-    st = await term.eval('window.__wc.state()')
-    if (st.revealed) break
-    await sleep(500)
-  }
-  check('P4.2 pane auto-revealed with the thief page live', !!st?.revealed)
+  // The live page starts hidden; the dock key brings the thief page out.
+  let st = await showLivePage(env, term)
+  check('P4.2 pane revealed with the thief page live', !!st?.revealed)
   const lens = await lensCdp(st.pageBounds.width)
   let spot0 = null
   for (let i = 0; i < 40; i++) { spot0 = await lens.eval(spotHrefExpr).catch(() => null); if (spot0) break; await sleep(500) }

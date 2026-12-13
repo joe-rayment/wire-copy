@@ -96,8 +96,8 @@ try {
     ansiProbe && (ansiProbe.color === 2 || ansiProbe.color === 0x00cd00),
     JSON.stringify(ansiProbe))
 
-  // Stash the LAUNCHER text + dims now — the W-step navigates away and the D2
-  // auto-reveal narrows the terminal, so the parity snapshot must precede both.
+  // Stash the LAUNCHER text + dims now — the W-step navigates away (and the list's
+  // rail insets the terminal), so the parity snapshot must precede it.
   const dims = await term.eval('window.__dims()')
   const shellText = await term.eval('window.__termText()')
 

@@ -1,0 +1,76 @@
+/* =============================================================================
+   Key cue — the app's one way of saying "you probably need THIS key now".
+   ----------------------------------------------------------------------------
+   A key hint is normally quiet: [key] in cyan, label in dim phosphor. While its
+   key is cued the same hint becomes a solid block of the highlight colour with
+   the key in black, and it PULSES — a slow beat (brightness and bloom), not a
+   blink, so it draws the eye without reading as an error.
+
+   Used for a key the person almost certainly has to press next and would not
+   otherwise think of: today, the live page ('|') when a site wants a login or
+   a robot check, or has blocked the load. The TUI decides when (KeyCue in
+   WireCopy.Application); the panes only draw. At most one cue at a time, and it
+   goes out the moment the need passes — a cue that is always on is noise.
+
+   How to draw one
+     <… class="wc-cue-host">          a STABLE ancestor: it carries the beat
+       <span class="wc-cue">[|]</span>  the key itself, anywhere beneath it
+
+   The beat is an animated, inherited custom property on the host rather than an
+   animation on .wc-cue itself, because the panes rebuild their markup on every
+   state push (innerHTML): an animation on the key would restart on each rebuild
+   and stutter. window.wcCue.host(el, on) (cue.js) switches a host on and off and
+   phase-locks it to the wall clock, so the rail, the footer and the terminal all
+   beat together even though they are separate pages.
+
+   The terminal has no markup to put a class on, so its cue rides in the cells:
+   the TUI marks them with SGR 53 (overline), which it draws nowhere else, and
+   term.html styles .xterm-overline with the same properties as .wc-cue.
+   ============================================================================= */
+
+@property --wc-cue-beat {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+:root {
+  --tr-cue:     #ffaf00;      /* ANSI 214 · the highlight colour of a key cue      */
+  --tr-cue-rgb: 255, 175, 0;  /*          · the same, as r,g,b for the bloom       */
+  --tr-cue-ink: #000000;      /*          · the key, on the highlight              */
+  --wc-cue-period: 1600ms;    /* one beat; cue.js reads it for the phase lock      */
+}
+/* Routine mode's amber variant paints the whole app amber, so the cue would vanish
+   into it: there it goes white-hot instead. (The cyan variant keeps amber.) */
+[data-mode="routine"]:not([data-variant="cyan"]) {
+  --tr-cue:     #ffffd7;      /* ANSI 230 */
+  --tr-cue-rgb: 255, 255, 215;
+}
+
+/* 0 = the bottom of the beat, 1 = the top. Unanimated (no host, or reduced motion) it
+   rests at 1: a steady block at full strength. */
+@keyframes wc-cue-beat {
+  0%, 100% { --wc-cue-beat: 0; }
+  50%      { --wc-cue-beat: 1; }
+}
+
+.wc-cue-host { animation: wc-cue-beat var(--wc-cue-period) ease-in-out infinite; }
+
+/* The key. The block dims to 60% at the bottom of the beat and no further, so the black
+   key stays readable all the way round; the bloom closes right down and opens again. */
+.wc-cue {
+  color: var(--tr-cue-ink) !important;
+  background-color: color-mix(in srgb, var(--tr-cue) calc(60% + 40% * var(--wc-cue-beat)), #000);
+  box-shadow: 0 0 calc(2px + 16px * var(--wc-cue-beat)) rgba(var(--tr-cue-rgb), calc(0.15 + 0.7 * var(--wc-cue-beat)));
+  border-radius: 2px;
+  font-weight: 700;
+}
+.wc-cue * { color: inherit !important; }
+
+/* Words that go with a cued key (why it is needed) take the colour, not the block. */
+.wc-cue-why { color: var(--tr-cue); }
+
+/* Reduced motion: the block stays, at full strength, and holds still. */
+@media (prefers-reduced-motion: reduce) {
+  .wc-cue-host { animation: none; }
+}

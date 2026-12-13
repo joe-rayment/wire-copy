@@ -32,7 +32,7 @@
 import http from 'node:http'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { Env, attach, pollTermText, check, summary, sleep, buildTui, Cdp, findTarget } from './lib.mjs'
+import { Env, attach, pollTermText, check, summary, sleep, buildTui, Cdp, findTarget, showLivePage } from './lib.mjs'
 
 const PORT_R = 8271 // redirecting
 const PORT_P = 8272 // plain (control)
@@ -143,6 +143,10 @@ try {
     await key('Return', 500)
     const reached = await pollTermText(term, listMarker, 45000)
     check(`${tag}0 the story list opened`, reached.ok)
+    // The live page starts hidden; the person shows it once with '|' and it then stays
+    // theirs — parked at the launcher, back on the next site (arm S) — so only the
+    // first arm has to ask.
+    if (!(await term.eval('window.__wc.state()')).revealed) await showLivePage(env, term)
     await sleep(4500)
 
     // A section header can hold the selection on entry; there is no anchor to light up

@@ -1,7 +1,7 @@
 // P7 gate (workspace-mwer): the PACKAGED app (electron-builder dir target, built by
 // shell/build-desktop.sh --dir) boots on a CLEAN profile and passes the P3-style
 // navigation outcome: launcher renders, a live fixture list loads through the app's
-// fetch path, the pane auto-reveals with the lens at pane width, ONE window, and NO
+// fetch path, | reveals the pane with the lens at pane width, ONE window, and NO
 // Playwright Chromium is spawned or downloaded (the bundled API attaches to the shell).
 // The package keeps the Chromium sandbox ON — the container-only --no-sandbox argv is
 // added by THIS GATE at launch, verified absent from the package itself.
@@ -12,7 +12,7 @@ import { readFileSync, readdirSync, existsSync, statSync, mkdtempSync, mkdirSync
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
-import { Env, Cdp, targets, attach, pollTermText, check, summary, sleep, SHELL_DIR } from './lib.mjs'
+import { Env, Cdp, targets, attach, pollTermText, check, summary, sleep, SHELL_DIR, showLivePage } from './lib.mjs'
 
 const FPORT = 8140
 const story = (href, text) => `<li><a href="${href}">${text}</a></li>`
@@ -94,9 +94,8 @@ try {
   check('P7.6 live fixture list rendered through the packaged fetch path',
     (await pollTermText(term, 'Sealed cartons', 60000)).ok)
 
-  let st = null
-  for (let i = 0; i < 40; i++) { st = await term.eval('window.__wc.state()'); if (st.revealed) break; await sleep(500) }
-  check('P7.7 pane auto-revealed (D2 semantics in the package)', !!st?.revealed)
+  let st = await showLivePage(env, term)
+  check('P7.7 pane revealed with | (starts hidden in the package too)', !!st?.revealed)
 
   let lensOk = false
   for (let i = 0; i < 30 && !lensOk; i++) {

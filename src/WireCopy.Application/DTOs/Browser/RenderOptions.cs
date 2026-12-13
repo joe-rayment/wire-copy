@@ -186,6 +186,12 @@ public record RenderOptions
     public HumanActionRequired? RequiredAction { get; init; }
 
     /// <summary>
+    /// The shortcut the person probably needs right now, or null. Its hint is drawn as a
+    /// key cue (highlight colour, pulsing) wherever this render shows it.
+    /// </summary>
+    public KeyCue? KeyCue { get; init; }
+
+    /// <summary>
     /// When true the launcher renders a "set up API keys" hint row above the
     /// bookmark grid and exposes it as a focusable element (selectedIndex = -2).
     /// Driven by <c>SettingsCommandHandler.IsFirstRun</c>: visible while none of

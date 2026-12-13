@@ -13,7 +13,7 @@
 //   - WIRECOPY_SHELL_NO_ANIM=1 stays instant and never shows the overlay.
 // Run from shell/: node gates/gate-anim.mjs
 import http from 'node:http'
-import { Env, attach, pollTermText, check, summary, buildTui, sleep } from './lib.mjs'
+import { Env, attach, pollTermText, check, summary, buildTui, sleep, showLivePage } from './lib.mjs'
 
 const FPORT = 8141
 const fixture = http.createServer((req, res) => {
@@ -129,8 +129,9 @@ function checkEpisode (label, s, { w, dockedX, pageW, finalX, cardDir }) {
     env.type('o'); await sleep(400)
     env.type(listUrl); await sleep(300)
     env.key('Return')
-    check('A.1 list rendered (auto-reveal)', (await pollTermText(term, 'Gliding panels', 40000)).ok)
-    let st = null
+    check('A.1 list rendered', (await pollTermText(term, 'Gliding panels', 40000)).ok)
+    // The live page starts hidden; the dock key brings it out (the first reveal).
+    let st = await showLivePage(env, term)
     for (let i = 0; i < 40; i++) { st = await term.eval('window.__wc.state()'); if (st.revealed && !st.paneAnimating) break; await sleep(300) }
     check('A.2 reveal settled: docked, reader primary', st?.revealed && st?.paneShown && st.termBounds.width > st.pageBounds.width)
     const ov = await attach(env.cdpPort, 'overlay.html', 'overlay pane')
@@ -298,12 +299,16 @@ function checkEpisode (label, s, { w, dockedX, pageW, finalX, cardDir }) {
   try {
     const term = await attach(env.cdpPort, 'term.html', 'terminal pane')
     check('N.0 TUI booted (NO_ANIM)', (await pollTermText(term, 'Go to URL', 30000)).ok)
-    // Sample across the auto-reveal window: neither the transition machine nor the
-    // overlay may ever engage.
+    // Sample across the reveal window: neither the transition machine nor the overlay
+    // may ever engage. (The live page starts hidden, so the reveal is the dock key,
+    // pressed once the list is up.)
     env.activate(); await sleep(300)
     env.type('o'); await sleep(400)
     env.type(listUrl); await sleep(300)
     env.key('Return')
+    check('N.1 list rendered', (await pollTermText(term, 'Gliding panels', 40000)).ok)
+    env.activate(); await sleep(300)
+    env.type('|')
     let animSeen = false
     let overlaySeen = false
     const t0 = Date.now()
@@ -314,7 +319,6 @@ function checkEpisode (label, s, { w, dockedX, pageW, finalX, cardDir }) {
       if (st?.revealed && st?.paneShown) break
       await sleep(30)
     }
-    check('N.1 list rendered', (await pollTermText(term, 'Gliding panels', 40000)).ok)
     let st = null
     for (let i = 0; i < 40; i++) { st = await term.eval('window.__wc.state()'); if (st.revealed && st.paneShown) break; await sleep(300) }
     check('N.2 NO_ANIM reveals instantly (zero animated samples)', !animSeen && st?.revealed && st?.paneShown)

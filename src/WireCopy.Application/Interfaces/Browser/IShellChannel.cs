@@ -86,6 +86,14 @@ public interface IShellChannel
     Task SendLinkTreeStateAsync(bool visible, LinkTreeViewState? state, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Tells the shell about its live-page rail (method <c>railState</c>): whether the dock key
+    /// can bring a page out even though the pane has never held one (so the rail shows from the
+    /// first list on, not only after the first reveal), and the key cue to draw on it — null for
+    /// none. Display-only: the shell never flips the pane from this.
+    /// </summary>
+    Task SendRailStateAsync(bool summonable, KeyCue? cue, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    /// <summary>
     /// Opens the shell's native file/folder picker and waits for the person to answer (no
     /// timeout; only <paramref name="cancellationToken"/> ends the wait). Returns null when no
     /// shell is connected, the shell does not know the request (older shell), or on any failure.

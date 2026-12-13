@@ -55,6 +55,22 @@
   #boot .rule { color: #005f00; font-size: 13px; letter-spacing: 0.5em; }
 </style>
 <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
+<link rel="stylesheet" href="launcher/cue.css">
+<style>
+  /* Key cue in the terminal (launcher/cue.css). The TUI has no markup to hang a class on,
+     so it marks the cued key's cells with SGR 53 — overline, which it draws nowhere else —
+     and already paints them as a steady block in the warning colour. Here those cells take
+     the cue's own colour and beat instead, so the key pulses in step with the rail and the
+     link-tree footer. The mark lives in the cells: paint over the hint and the pulse is gone. */
+  .xterm .xterm-rows span.xterm-overline {
+    text-decoration: none !important;
+    color: var(--tr-cue-ink) !important;
+    background-color: color-mix(in srgb, var(--tr-cue) calc(60% + 40% * var(--wc-cue-beat)), #000) !important;
+    box-shadow: 0 0 calc(2px + 16px * var(--wc-cue-beat)) rgba(var(--tr-cue-rgb), calc(0.15 + 0.7 * var(--wc-cue-beat)));
+    font-weight: 700;
+  }
+</style>
+<script src="launcher/cue.js"></script>
 <div id="boot">
   <div class="wordmark">Wire Copy</div>
   <div class="tag">All copy, no nonsense</div>
@@ -205,6 +221,20 @@
     if (seq) { e.preventDefault(); wc.input(seq) }
     term.focus()
   }, true)
+
+  // Key cue (see the style block above): the beat runs only while a cued cell is on screen,
+  // so an idle terminal animates nothing. Checked after every render pass, which is also
+  // when xterm rebuilds the row spans — the beat is on .xterm-rows, which it never replaces.
+  term.onRender(() => {
+    const rows = document.querySelector('#term .xterm-rows')
+    if (rows) window.wcCue.host(rows, !!rows.querySelector('.xterm-overline'))
+  })
+  window.__cue = () => {
+    const el = document.querySelector('#term .xterm-rows .xterm-overline')
+    if (!el) return null
+    const cs = getComputedStyle(el)
+    return { text: el.textContent, beat: Number(cs.getPropertyValue('--wc-cue-beat')), background: cs.backgroundColor }
+  }
 
   // Gate/debug hooks (read-only introspection of the pane).
   // Routine colour mode (workspace-wyvga.2): foreground only. Background, cursor and the

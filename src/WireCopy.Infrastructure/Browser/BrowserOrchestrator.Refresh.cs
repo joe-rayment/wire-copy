@@ -28,6 +28,7 @@ public partial class BrowserOrchestrator
         }
 
         _preloadService.Pause();
+        _pageGate = null; // asked again: the gate box gives way to the load
 
         try
         {
@@ -76,8 +77,7 @@ public partial class BrowserOrchestrator
                 hitl.RequiredAction.Variant,
                 hitl.RequiredAction.Domain,
                 url);
-            _renderer.RenderHumanAction(hitl.RequiredAction, url);
-            StartHumanActionWatcher(url, hitl.RequiredAction, cancellationToken);
+            ShowPageGate(hitl.RequiredAction, url, cancellationToken);
         }
         catch (Exception ex)
         {

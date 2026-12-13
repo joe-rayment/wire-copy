@@ -140,6 +140,10 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
         => await RequestAsync("linkTreeState", new { visible, state }).ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task SendRailStateAsync(bool summonable, KeyCue? cue, CancellationToken cancellationToken = default)
+        => await RequestAsync("railState", new { summonable, cue }).ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task<ShellPickResult?> PickPathAsync(ShellPickRequest request, CancellationToken cancellationToken)
     {
         try

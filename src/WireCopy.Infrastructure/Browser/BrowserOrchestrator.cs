@@ -92,11 +92,6 @@ public partial class BrowserOrchestrator : IBrowserService
     // first lands on a link list with the sidecar available but not engaged.
     private bool _sidecarTeachShown;
 
-    // workspace-3keu: single-window shell one-shot — the pane reveals on the FIRST
-    // rendered link list of a session (the xink.7 semantics), then stays opt-in via
-    // the dock key. Never reset, so a hide ('|') is respected for the whole session.
-    private bool _shellFirstListRevealed;
-
     // workspace-mctt: lens URL the user navigated to (adoption offer target).
     private volatile string? _divergedLensUrl;
 
@@ -931,17 +926,6 @@ public partial class BrowserOrchestrator : IBrowserService
     }
 
     /// <summary>
-    /// workspace-3keu: "renders as a list" for the shell first-list reveal. Gate on
-    /// content shape, NOT Classification==LinkList — many indexes classify Unknown
-    /// (the xink.7 lesson); an article that reads in the reader must never reveal.
-    /// Skeleton pages carry an empty tree, so they fall out via HasLinks().
-    /// </summary>
-    private static bool RendersAsLinkList(Page? page)
-        => page is not null
-           && !(page.Classification == PageClassification.Article && page.HasReadableContent())
-           && page.HasLinks();
-
-    /// <summary>
     /// Calculates how many grid rows actually fit on screen from a given scroll offset,
     /// accounting for scroll indicators and variable-height group headers.
     /// Mirrors the rendering loop in LinkTreeRenderer.RenderLinkTree.
@@ -1708,23 +1692,10 @@ public partial class BrowserOrchestrator : IBrowserService
             return;
         }
 
-        // workspace-3keu: under the single-window shell the pane reveals ONCE on the
-        // first rendered link list (the xink.7 semantics the user chose), then stays
-        // opt-in via the dock key — config Sidecar defaults false there, so the exbz
-        // auto-engage below never fires on its own. A successful summon flips the
-        // sticky dock intent, so control falls through to the shared docked-announce
-        // branch; a failure quietly leaves the teach hint to advertise the dock key.
-        // Consumed either way: this must never re-fire after the user hides the pane.
-        if (session.IsShellAttached
-            && !_shellFirstListRevealed
-            && !session.IsDocked
-            && RendersAsLinkList(_navigationService.CurrentPage)
-            && BrowserDockCommandHandler.IsSummonableUrl(_navigationService.CurrentPage?.Url))
-        {
-            _shellFirstListRevealed = true;
-            await session.SummonAndDockAsync(_navigationService.CurrentPage!.Url).ConfigureAwait(false);
-        }
-
+        // The live page starts hidden, under the single-window shell too: the story list
+        // gets the whole window, and the dock key (cued when a site wants a login or a
+        // robot check — see BrowserOrchestrator.KeyCue.cs) brings the page out. Only the
+        // Browser:Sidecar opt-in docks it without being asked.
         if (!session.WantsSidecar)
         {
             return;
@@ -1992,6 +1963,14 @@ public partial class BrowserOrchestrator : IBrowserService
             var page = _navigationService.CurrentPage;
             if (page == null)
             {
+                return;
+            }
+
+            // The page stopped at a gate and never arrived: its box is the screen, not
+            // the loading skeleton underneath (which would say "Loading…" for ever).
+            if (page.IsSkeleton && ActivePageGate() is { } gate)
+            {
+                RenderPageGate(gate, page.Url);
                 return;
             }
 

@@ -5,7 +5,7 @@
 // a second 'o' after moving the selection must open the NEWLY selected story.
 // Run from shell/: node gates/gate-o-pane.mjs
 import http from 'node:http'
-import { Env, Cdp, targets, attach, pollTermText, check, summary, buildTui, sleep } from './lib.mjs'
+import { Env, Cdp, targets, attach, pollTermText, check, summary, buildTui, sleep, showLivePage } from './lib.mjs'
 
 const FPORT = 8135
 const story = (href, text) => `<li><a href="${href}">${text}</a></li>`
@@ -63,10 +63,9 @@ try {
   env.key('Return')
   check('O.1 list rendered', (await pollTermText(term, 'Opening bell', 40000)).ok)
 
-  // D2 auto-reveals on the first list; wait for the pane so state is deterministic.
-  let st = null
-  for (let i = 0; i < 40; i++) { st = await term.eval('window.__wc.state()'); if (st.revealed) break; await sleep(500) }
-  check('O.2 pane present (auto-reveal)', !!st?.revealed)
+  // The live page starts hidden; bring it out with the dock key so state is deterministic.
+  let st = await showLivePage(env, term)
+  check('O.2 pane present (revealed with |)', !!st?.revealed)
   const paneW = st.pageBounds.width
   await sleep(2500) // let the spotlight settle on the list before 'o'
 
@@ -76,7 +75,7 @@ try {
   let lens1 = await lensUrlAt(paneW, '/story1.html', 8000)
   if (!lens1) {
     // User-realistic retry (the 4991eca2 de-flake pattern): under load the focus-settle
-    // gap right after the auto-reveal can swallow a keypress before it reaches the TUI —
+    // gap right after the reveal can swallow a keypress before it reaches the TUI —
     // the child log shows NO 'Opening in pane' for a swallowed press. A user presses again.
     env.activate(); await sleep(300)
     env.type('o')

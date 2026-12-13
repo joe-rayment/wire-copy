@@ -75,6 +75,12 @@ public sealed record LinkTreeViewState
     /// <summary>True when the browser sidecar is docked (the footer's ⇉ marker).</summary>
     public bool Docked { get; init; }
 
+    /// <summary>
+    /// The shortcut the person probably needs right now (e.g. the live page, when a site wants a
+    /// login or a robot check); the footer leads with it as a pulsing key cue. Null for none.
+    /// </summary>
+    public KeyCue? Cue { get; init; }
+
     /// <summary>True while the page is a loading skeleton: the pane shows a loading block instead of an empty list.</summary>
     public bool Loading { get; init; }
 

@@ -66,7 +66,8 @@ internal class StatusBarRenderer
         HumanActionRequired? requiredAction = null,
         bool browserDocked = false,
         bool preloadDetailVisible = false,
-        string? audioIndicator = null)
+        string? audioIndicator = null,
+        KeyCue? keyCue = null)
     {
         _ = readerContentWidth; // workspace-wef6.2: W badge dropped - width announces transiently on [/] instead.
         var width = terminalWidth > 0 ? terminalWidth : Console.WindowWidth;
@@ -84,7 +85,8 @@ internal class StatusBarRenderer
             browserDocked,
             _podcastJobManager,
             preloadDetailVisible: preloadDetailVisible,
-            audioIndicator: audioIndicator);
+            audioIndicator: audioIndicator,
+            keyCue: keyCue);
 
         RenderStatusLine(model);
     }
@@ -122,7 +124,8 @@ internal class StatusBarRenderer
         IPodcastBackgroundJobManager? podcastJobManager = null,
         TimeProvider? clock = null,
         bool preloadDetailVisible = false,
-        string? audioIndicator = null)
+        string? audioIndicator = null,
+        KeyCue? keyCue = null)
     {
         var left = BuildLeftItems(context, mode, readerTotalLines, readerViewportHeight);
         var right = BuildRightItems(
@@ -135,7 +138,8 @@ internal class StatusBarRenderer
             requiredAction,
             browserDocked,
             podcastJobManager,
-            audioIndicator);
+            audioIndicator,
+            keyCue);
         var hints = BuildHintItem(context, mode, preloadDetailVisible);
         var help = BuildHelpItem(context);
 
@@ -406,14 +410,15 @@ internal class StatusBarRenderer
         HumanActionRequired? requiredAction,
         bool browserDocked,
         IPodcastBackgroundJobManager? podcastJobManager,
-        string? audioIndicator = null)
+        string? audioIndicator = null,
+        KeyCue? keyCue = null)
     {
         var items = new List<StatusItem>();
 
         // ---- Alert channel: HITL verdicts; never dropped at any width ----
         if (requiredAction != null)
         {
-            items.Add(BuildAlertItem(requiredAction));
+            items.Add(BuildAlertItem(requiredAction, keyCue));
         }
         else if (missingCookieDomains is { Count: > 0 })
         {
@@ -676,7 +681,7 @@ internal class StatusBarRenderer
     /// HITL alert item: long copy names the verb + domain + recovery key;
     /// short copy keeps the glyph, verb, and key ("\u23f8 login\u00b7|").
     /// </summary>
-    private static StatusItem BuildAlertItem(HumanActionRequired requiredAction)
+    private static StatusItem BuildAlertItem(HumanActionRequired requiredAction, KeyCue? keyCue = null)
     {
         var domainText = string.IsNullOrWhiteSpace(requiredAction.Domain) ? "site" : requiredAction.Domain;
 
@@ -686,6 +691,12 @@ internal class StatusBarRenderer
         var verb = isGeneric ? "uncertain interruption" : GetActionVerb(requiredAction.Variant);
         var key = isGeneric ? "Shift+R" : "|";
         var action = isGeneric ? "retry" : "open";
+
+        // The alert's key is the one the person probably needs: draw it as a key cue.
+        var cued = keyCue != null && string.Equals(keyCue.Key, key, StringComparison.Ordinal);
+        var keySegment = cued
+            ? new StatusSegment(Components.KeyCueMark.Text(key), StatusStyle.Cue)
+            : new StatusSegment(key, StatusStyle.Accent);
 
         return new StatusItem
         {
@@ -697,7 +708,7 @@ internal class StatusBarRenderer
                     new StatusSegment("\u23f8 ", StatusStyle.Warning),
                     new StatusSegment($"{verb} at {domainText}", StatusStyle.Secondary),
                     new StatusSegment(" \u00b7 ", StatusStyle.Secondary),
-                    new StatusSegment(key, StatusStyle.Accent),
+                    keySegment,
                     new StatusSegment($":{action}", StatusStyle.Dim),
                 },
                 new[]
@@ -705,7 +716,7 @@ internal class StatusBarRenderer
                     new StatusSegment("\u23f8 ", StatusStyle.Warning),
                     new StatusSegment(verb, StatusStyle.Secondary),
                     new StatusSegment("\u00b7", StatusStyle.Secondary),
-                    new StatusSegment(key, StatusStyle.Accent),
+                    keySegment,
                 },
             },
         };
@@ -1236,6 +1247,7 @@ internal class StatusBarRenderer
             StatusStyle.Success => p.GetSuccessFg().AnsiFg,
             StatusStyle.Muted => p.GetMutedFg().AnsiFg,
             StatusStyle.ModeBadge => p.StatusBarTextFg.AnsiFg,
+            StatusStyle.Cue => Components.KeyCueMark.Open(p),
             _ => p.SecondaryText.AnsiFg,
         };
     }

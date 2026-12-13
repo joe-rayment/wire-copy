@@ -18,7 +18,7 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { Env, attach, targets, Cdp, findTarget, pollTermText, check, summary, buildTui, sleep } from './lib.mjs'
+import { Env, attach, targets, Cdp, findTarget, pollTermText, check, summary, buildTui, sleep, showLivePage } from './lib.mjs'
 
 buildTui('Release')
 
@@ -189,16 +189,16 @@ try {
   lt = await Cdp.connect(t0.webSocketDebuggerUrl)
   for (let i = 0; i < 40 && !(await lt.eval('!!window.__linkTreeReady').catch(() => false)); i++) await sleep(250)
 
-  // ── (a) DOCKED (the auto-revealed default): pane over the terminal split ─────────
+  // ── (a) DOCKED (the live page starts hidden; | brings it out): pane over the split ──
   // `revealed` flips at the START of the reveal, but the pane's setBounds lands as the
   // transition finishes — so wait for the BOUNDS to narrow too, or A1 samples the
   // full-window rectangle from mid-slide and fails at random (seen 2026-07-26 once the
   // TUI began booting earlier and shifted the timing).
-  let st = null
+  let st = await showLivePage(env, term)
   const docked = s => !!s?.revealed && s.linkTreeShown === true && s.linkTreeBounds && s.contentSize &&
     s.linkTreeBounds.width < s.contentSize[0] * 0.75
   for (let i = 0; i < 40; i++) { st = await term.eval('window.__wc.state()'); if (docked(st)) break; await sleep(500) }
-  check('A0 sidecar auto-docked and link pane SHOWN', !!st?.revealed && st.linkTreeShown === true,
+  check('A0 sidecar docked with | and link pane SHOWN', !!st?.revealed && st.linkTreeShown === true,
     `revealed=${st && st.revealed} linkTreeShown=${st && st.linkTreeShown}`)
   check('A1 pane bounds track the TERMINAL region (left split), not the full window',
     st.linkTreeBounds && st.termBounds && st.linkTreeBounds.width === st.termBounds.width &&

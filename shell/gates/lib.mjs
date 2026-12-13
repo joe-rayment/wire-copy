@@ -208,6 +208,24 @@ export async function attach (port, urlPart, label = urlPart) {
   const t = await findTarget(port, t => t.url.includes(urlPart), 25000, label)
   return Cdp.connect(t.webSocketDebuggerUrl)
 }
+// The live page starts HIDDEN (the story list gets the whole window), so a gate that
+// needs the docked split asks for it the way a person does: the dock key. Pressed ONCE —
+// the first press summons the page (launch + navigate, which can be slow under load), and
+// a second press would not retry it, it would hide the pane again. Returns the shell
+// state once the pane is out (or the last state seen, for the caller's check to report).
+export async function showLivePage (env, term, timeoutMs = 30000) {
+  env.activate(); await sleep(300)
+  env.type('|')
+  const t0 = Date.now()
+  let st = null
+  while (Date.now() - t0 < timeoutMs) {
+    st = await term.eval('window.__wc.state()').catch(() => null)
+    if (st?.revealed) return st
+    await sleep(300)
+  }
+  return st
+}
+
 // Matches on whitespace-NORMALIZED text: the TUI wraps lines at pane width, so a
 // phrase can straddle a line break — content asserts must not depend on layout.
 export async function pollTermText (term, substr, timeoutMs = 20000) {

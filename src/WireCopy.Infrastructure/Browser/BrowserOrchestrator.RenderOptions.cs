@@ -62,7 +62,15 @@ public partial class BrowserOrchestrator
         // panel has something to render. Otherwise keep the launcher fast.
         var needPreloadProgress = !isLauncher || _commandContext.IsPreloadDetailVisible;
         var preloadProgress = needPreloadProgress ? _preloadService.GetProgress() : null;
-        var requiredAction = preloadProgress?.BlockedAction;
+
+        // A gate the page on screen stopped at outranks one a background fetch met. Either
+        // can only be answered in the live page, so its key is cued until the page is out.
+        var pageGate = isLauncher ? null : ActivePageGate();
+        var requiredAction = pageGate ?? preloadProgress?.BlockedAction;
+        var keyCue = isLauncher ? null : CueFor(requiredAction, onScreen: pageGate != null);
+        PublishRailState(
+            !isLauncher && BrowserDockCommandHandler.IsSummonableUrl(navContext.CurrentPage?.Url),
+            keyCue);
 
         var uiMode = "normal";
         var uiModeVariant = _themeProvider.BaseTheme == Domain.Enums.Browser.ThemeName.Amber ? "cyan" : "amber";
@@ -121,6 +129,7 @@ public partial class BrowserOrchestrator
             OpenDocuments = isLauncher ? _documentShelf.Count : 0,
             MailHint = mailHint,
             RequiredAction = requiredAction,
+            KeyCue = keyCue,
             ShowPreloadDetail = _commandContext.IsPreloadDetailVisible,
             BrowserDocked = browserDocked,
             ContentLeftOffset = contentLeftOffset,

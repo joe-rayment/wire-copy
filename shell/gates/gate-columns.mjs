@@ -26,7 +26,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
-import { Env, attach, pollTermText, check, summary, buildTui, sleep } from './lib.mjs'
+import { Env, attach, pollTermText, check, summary, buildTui, sleep, showLivePage } from './lib.mjs'
 
 buildTui('Release')
 
@@ -179,7 +179,7 @@ for (const cfg of [
 
 // ---- Story list (link tree): 2 columns docked AND undocked, wrapped titles, selection
 // survives the pane toggle. The reader story list uses a DIFFERENT code path
-// (LinkTreeGridMapper) than the launcher, and the auto-revealed live-page pane is the
+// (LinkTreeGridMapper) than the launcher, and the docked live-page pane is the
 // exact "browser sidecar narrows the terminal" case that used to collapse it to 1 column.
 const FPORT = 8151
 // Each story carries author/date meta (workspace-v654): a .byline span + <time datetime>
@@ -331,12 +331,11 @@ async function measureStoryGrid (term, label, expCols = 2) {
     env.type('o'); await sleep(400); env.type(listUrl); await sleep(300); env.key('Return')
     check('story: link list rendered', (await pollTermText(term, 'Dispatch one', 40000)).ok)
 
-    // D2 auto-reveals the pane on the first list — this IS the docked-sidecar state.
+    // The live page starts hidden; the dock key brings it out — the docked-sidecar state.
     // Wait for the split, then let the reveal animation + terminal reflow settle so the
     // reader is at its STABLE narrowed width before measuring.
-    let st = null
-    for (let i = 0; i < 40; i++) { st = await term.eval('window.__wc.state()'); if (st?.revealed) break; await sleep(500) }
-    check('story: pane auto-revealed (reader narrowed by the docked sidecar)', !!st?.revealed)
+    let st = await showLivePage(env, term)
+    check('story: pane revealed with | (reader narrowed by the docked sidecar)', !!st?.revealed)
     const dockedCols = await waitStableWidth(term)
     await waitStoryCols(term, 2)
 

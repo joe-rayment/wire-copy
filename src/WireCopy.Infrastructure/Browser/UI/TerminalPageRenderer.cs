@@ -121,6 +121,14 @@ public class TerminalPageRenderer : IPageRenderer
     public bool OverlayActive { get; set; }
 
     /// <summary>
+    /// The key to draw as a key cue in the next box screen (the human-action box's hint
+    /// line); null for none. Set by the orchestrator, which knows whether the live page
+    /// is already out. Screens rendered from <see cref="RenderOptions"/> take theirs from
+    /// <see cref="RenderOptions.KeyCue"/> instead.
+    /// </summary>
+    public KeyCue? KeyCue { get; set; }
+
+    /// <summary>
     /// workspace-olkxx: called the moment the orchestrator's overlay painter goes away
     /// (a wizard / chooser / schedule card closed). Several exits clear the painter
     /// WITHOUT re-rendering (cancel paths), which would leave the link-tree pane hidden
@@ -226,7 +234,7 @@ public class TerminalPageRenderer : IPageRenderer
         }
 
         _helpers.PositionAtBottom();
-        _statusBarRenderer.RenderStatusBar(context, ViewMode.Hierarchical, options.TerminalWidth, options.CacheProgress, options.CacheUsagePercent, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator);
+        _statusBarRenderer.RenderStatusBar(context, ViewMode.Hierarchical, options.TerminalWidth, options.CacheProgress, options.CacheUsagePercent, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator, keyCue: options.KeyCue);
         RenderPreloadDetailOverlay(options);
         RenderToastOverlay(context, options.TerminalWidth);
     }
@@ -276,7 +284,7 @@ public class TerminalPageRenderer : IPageRenderer
             }
 
             _helpers.PositionAtBottom();
-            _statusBarRenderer.RenderStatusBar(context, ViewMode.Readable, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator);
+            _statusBarRenderer.RenderStatusBar(context, ViewMode.Readable, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator, keyCue: options.KeyCue);
             RenderPreloadDetailOverlay(options);
             RenderToastOverlay(context, options.TerminalWidth);
             return;
@@ -312,7 +320,8 @@ public class TerminalPageRenderer : IPageRenderer
                 requiredAction: options.RequiredAction,
                 browserDocked: options.BrowserDocked,
                 preloadDetailVisible: options.ShowPreloadDetail,
-                audioIndicator: options.AudioIndicator);
+                audioIndicator: options.AudioIndicator,
+                keyCue: options.KeyCue);
         }
         else
         {
@@ -320,7 +329,7 @@ public class TerminalPageRenderer : IPageRenderer
             _helpers.LeftMargin = 0;
             _helpers.RenderEndOfContentRule(palette, options.TerminalWidth);
             _helpers.PositionAtBottom();
-            _statusBarRenderer.RenderStatusBar(context, ViewMode.Readable, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator);
+            _statusBarRenderer.RenderStatusBar(context, ViewMode.Readable, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel, missingCookieDomains: options.MissingCookieDomains, requiredAction: options.RequiredAction, browserDocked: options.BrowserDocked, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator, keyCue: options.KeyCue);
         }
 
         RenderPreloadDetailOverlay(options);
@@ -409,8 +418,19 @@ public class TerminalPageRenderer : IPageRenderer
 
         var bodyStyled = $"{p.SecondaryText.AnsiFg}{bodyPlain}{Reset}";
 
-        // Hint line: highlight the key verbs (| / Shift+R / Shift+I / b)
-        var hintStyled = StyleHintLine(hintPlain, p);
+        // Hint line: highlight the key verbs (| / Shift+R / Shift+I / b); the cued key,
+        // when the hint offers it, is drawn as the key cue (and measured with its margins).
+        var cueKey = KeyCue?.Key;
+        if (cueKey != null && hintPlain.Contains($"{cueKey}:", StringComparison.Ordinal))
+        {
+            hintPlain = hintPlain.Replace($"{cueKey}:", $"{Components.KeyCueMark.Text(cueKey)}:", StringComparison.Ordinal);
+        }
+        else
+        {
+            cueKey = null;
+        }
+
+        var hintStyled = StyleHintLine(hintPlain, p, cueKey);
 
         var lines = new List<CenteredBoxLine>
         {
@@ -449,7 +469,7 @@ public class TerminalPageRenderer : IPageRenderer
             Domain.Enums.Browser.HumanActionVariant.Login => (
                 $"Log in at {d} in your browser",
                 "Then press R to refresh.",
-                "Tip: Shift+I imports cookies after login"),
+                "|:open  b:back  Shift+I:import cookies"),
             Domain.Enums.Browser.HumanActionVariant.CookieConsent => (
                 "Cookie consent banner blocking content",
                 "Accept it in the browser, then press R",
@@ -606,7 +626,7 @@ public class TerminalPageRenderer : IPageRenderer
         _helpers.ColumnOffset = options.ContentLeftOffset; // workspace-8fkv: shift into the uncovered columns when docked
         _collectionRenderer.RenderCollectionList(collections, selectedIndex, defaultCollectionId, scrollOffset, options);
         _helpers.PositionAtBottom();
-        _statusBarRenderer.RenderStatusBar(new NavigationContext { ViewMode = ViewMode.CollectionList, StatusMessage = options.StatusMessage }, ViewMode.CollectionList, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel, audioIndicator: options.AudioIndicator);
+        _statusBarRenderer.RenderStatusBar(new NavigationContext { ViewMode = ViewMode.CollectionList, StatusMessage = options.StatusMessage }, ViewMode.CollectionList, options.TerminalWidth, layoutVariantLabel: options.LayoutVariantLabel, audioIndicator: options.AudioIndicator, keyCue: options.KeyCue);
     }
 
     public void RenderCollectionItems(Collection collection, int selectedIndex, int scrollOffset, RenderOptions options)
@@ -618,7 +638,7 @@ public class TerminalPageRenderer : IPageRenderer
         _helpers.ColumnOffset = options.ContentLeftOffset; // workspace-8fkv: shift into the uncovered columns when docked
         _collectionRenderer.RenderCollectionItems(collection, selectedIndex, scrollOffset, options);
         _helpers.PositionAtBottom();
-        _statusBarRenderer.RenderStatusBar(new NavigationContext { ViewMode = ViewMode.CollectionItems, StatusMessage = options.StatusMessage }, ViewMode.CollectionItems, options.TerminalWidth, options.CacheProgress, options.CacheUsagePercent, layoutVariantLabel: options.LayoutVariantLabel, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator);
+        _statusBarRenderer.RenderStatusBar(new NavigationContext { ViewMode = ViewMode.CollectionItems, StatusMessage = options.StatusMessage }, ViewMode.CollectionItems, options.TerminalWidth, options.CacheProgress, options.CacheUsagePercent, layoutVariantLabel: options.LayoutVariantLabel, preloadDetailVisible: options.ShowPreloadDetail, audioIndicator: options.AudioIndicator, keyCue: options.KeyCue);
         RenderPreloadDetailOverlay(options);
     }
 
@@ -994,7 +1014,7 @@ public class TerminalPageRenderer : IPageRenderer
     }
 
 #pragma warning disable SA1204 // Static helpers kept after the methods that use them for readability.
-    private static string StyleHintLine(string hint, ThemePalette p)
+    private static string StyleHintLine(string hint, ThemePalette p, string? cueKey = null)
     {
         // Style recognised key tokens (|, Shift+R, Shift+I, Enter, b, Esc) in AccentFg
         // and the surrounding ":verb" descriptors in DimFg/SecondaryText. Falls back to a
@@ -1005,6 +1025,13 @@ public class TerminalPageRenderer : IPageRenderer
         {
             if (!styled.Contains(token, StringComparison.Ordinal))
             {
+                continue;
+            }
+
+            if (token == cueKey)
+            {
+                var cueText = Components.KeyCueMark.Text(token);
+                styled = styled.Replace(cueText, $"{Components.KeyCueMark.Paint(token, p)}{p.SecondaryText.AnsiFg}", StringComparison.Ordinal);
                 continue;
             }
 

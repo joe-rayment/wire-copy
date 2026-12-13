@@ -45,4 +45,7 @@ internal enum StatusStyle
 
     /// <summary>The status-bar mode badge token (StatusBarTextFg).</summary>
     ModeBadge,
+
+    /// <summary>A key drawn as a key cue: the one the person probably needs now (Components.KeyCueMark).</summary>
+    Cue,
 }

@@ -399,6 +399,22 @@ public class LinkTreeViewStateTests
         return page;
     }
 
+    [Fact]
+    public void BuildViewState_CarriesTheKeyCueToThePane()
+    {
+        // The pane covers the terminal's status line, so the pane's footer is where the
+        // cued key has to be drawn on the story list.
+        var cue = new KeyCue { Key = "|", Action = "live page", Reason = "robot check at example.com" };
+
+        var cued = LinkTreeRenderer.BuildViewState(
+            CreatePage(sectionTwoStories: 2), new NavigationContext(), Options(121, 60) with { KeyCue = cue }, maxLines: 60, linkCount: 6, sectionCount: 2);
+        var quiet = LinkTreeRenderer.BuildViewState(
+            CreatePage(sectionTwoStories: 2), new NavigationContext(), Options(121, 60), maxLines: 60, linkCount: 6, sectionCount: 2);
+
+        cued.Cue.Should().Be(cue);
+        quiet.Cue.Should().BeNull();
+    }
+
     private static RenderOptions Options(int terminalWidth, int terminalHeight) => new()
     {
         TerminalWidth = terminalWidth,

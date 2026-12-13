@@ -349,6 +349,10 @@ html, body {
 .kbd { color: var(--tr-med); white-space: nowrap; }
 .kbd .brk { color: var(--tr-med); }
 .kbd .key { color: var(--tr-cyan); }
+/* The cued key hint (launcher/cue.css) keeps its place at the head of the footer: it never
+   shrinks or wraps away, whatever else the line is carrying. */
+.f-cue { flex: none; white-space: nowrap; }
+.f-cue .wc-cue { padding: 0.1em 0.15em; }
 #footer-right { flex: none; }
 #footer-right .docked { color: var(--tr-muted); }
 

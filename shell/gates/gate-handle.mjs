@@ -18,7 +18,7 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { Env, attach, Cdp, findTarget, pollTermText, check, summary, buildTui, sleep } from './lib.mjs'
+import { Env, attach, Cdp, findTarget, pollTermText, check, summary, buildTui, sleep, showLivePage } from './lib.mjs'
 
 buildTui('Release')
 
@@ -89,14 +89,21 @@ try {
   const wid = env.activate()
   env.shotWindow('handle-a-launcher', wid)
 
-  // ── (b) Load a list. The sidecar auto-reveals on the first list, so the drawer is
-  //    OPEN and the bar must be horizontal over the page pane. ──────────────────────
+  // ── (b) Load a list. The live page starts HIDDEN, so the rail comes up SHUT — and it
+  //    must be there the moment a page exists, because it is the only on-screen way to
+  //    pull the drawer out. Then '|' opens it and the bar turns horizontal. ──────────
   env.key('o'); await sleep(700)
   env.type(listUrl); await sleep(400)
   env.key('Return')
   check('H2 TUI rendered the fixture link list', (await pollTermText(term, 'Dispatch one', 40000)).ok)
   let st = null
-  for (let i = 0; i < 50; i++) { st = await term.eval('window.__wc.state()'); if (st?.revealed && st.handleShown) break; await sleep(400) }
+  for (let i = 0; i < 50; i++) { st = await term.eval('window.__wc.state()'); if (st?.handleShown) break; await sleep(400) }
+  st = await settled(term, 8000)
+  check('H2b the list starts with the drawer SHUT and the rail up, vertical, on the dock edge',
+    st.revealed === false && st.handleShown === true && st.handleOrient === 'vertical' &&
+    st.handleBounds.height > st.handleBounds.width,
+    `revealed=${st.revealed} shown=${st.handleShown} orient=${st.handleOrient} bounds=${JSON.stringify(st.handleBounds)}`)
+  await showLivePage(env, term)
   st = await settled(term, 8000)
   check('H3 with a page loaded and the drawer open, the rail is HORIZONTAL',
     st.handleShown === true && st.handleOrient === 'horizontal' &&

@@ -300,6 +300,9 @@ const state = {
   handleShown: false,
   handleReady: false, // its page has painted — never show an empty strip
   handleOrient: 'vertical',
+  // What the TUI last said about the rail (railState): `summonable` — '|' can bring a page out
+  // although the pane has never held one — and `cue`, the key cue to draw on it (or null).
+  rail: { summonable: false, cue: null },
   overlayView: null,  // transition overlay (workspace-tj1z) — inert, shown only mid-transition
   overlayShown: false,
   popupView: null,    // SSO/auth popup pane (workspace-y0bi) — at most one, over the page pane
@@ -490,9 +493,7 @@ function placeHandle (w, h, pageW) {
   }
   if (orient !== state.handleOrient) {
     state.handleOrient = orient
-    if (!v.webContents.isDestroyed()) {
-      v.webContents.send('wch:state', { orient, action: railAction(state.revealed), key: RAIL_KEY })
-    }
+    sendRailState()
   }
 }
 
@@ -505,6 +506,23 @@ function placeHandle (w, h, pageW) {
 // the two can never contradict each other.
 const RAIL_KEY = '|'
 const railAction = revealed => (revealed ? 'Hide live page' : 'Show live page')
+
+// The key cue on the rail (launcher/cue.css), or null. The TUI raises one when the live page
+// is probably needed — a site wants a login or a robot check — and drops it once the page is
+// out; an open drawer never shows one whatever the last message said, so the two cannot
+// disagree for even a frame. Only a cue for the rail's own key is the rail's to draw.
+function railCue () {
+  const cue = state.rail.cue
+  return !state.revealed && cue && cue.key === RAIL_KEY ? cue : null
+}
+
+// Everything the resting rail draws, in one message, so no sender can leave a field stale.
+function sendRailState () {
+  const v = state.handleView
+  if (!v || v.webContents.isDestroyed()) return
+  v.webContents.send('wch:state',
+    { orient: state.handleOrient, action: railAction(state.revealed), key: RAIL_KEY, cue: railCue() })
+}
 
 const railShut = (w, h) => ({
   rect: { x: w - RAIL_THICK, y: 0, w: RAIL_THICK, h },
@@ -531,8 +549,21 @@ function lensHasPage () {
 // ONE predicate for "the pull is live", used by both the visibility rule and the click
 // guard. Two expressions that only mostly agree would eventually show a lit, hovering
 // control that silently does nothing.
+// The pane starts hidden and stays hidden until asked for, so "the lens holds a page" is no
+// longer true by the time the first list is up: the TUI says when '|' would SUMMON one
+// (rail.summonable), and a cue for the rail's key means the same. Either makes the pull live.
 function handleActionable () {
-  return state.handleReady && lensHasPage() && !(state.launcherMsg && state.launcherMsg.visible)
+  return state.handleReady &&
+    (lensHasPage() || state.rail.summonable || !!railCue()) &&
+    !(state.launcherMsg && state.launcherMsg.visible)
+}
+
+// The rail's availability may just have changed. Shut, the rail owns a strip of the dock
+// edge that place() takes out of the terminal, so a change there re-lays the views; open,
+// or mid-transition (whose own place() calls pick the change up), only visibility moves.
+function refreshHandle () {
+  if (handleActionable() !== state.handleShown && !state.revealed && !trans) place()
+  else applyHandleVisibility()
 }
 
 // Routine colour mode (workspace-wyvga.2): push the cached uiMode into the terminal
@@ -1496,11 +1527,10 @@ app.whenReady().then(() => {
   // resting state until the next toggle.
   state.handleView.webContents.on('did-finish-load', () => {
     if (state.handleView.webContents.isDestroyed()) return
-    state.handleView.webContents.send('wch:state',
-      { orient: state.handleOrient, action: railAction(state.revealed), key: RAIL_KEY })
+    sendRailState()
     applyUiMode('handle')
     state.handleReady = true
-    applyHandleVisibility()
+    refreshHandle()
   })
   // The drawer only exists once there is a page to pull out. did-navigate fires on the
   // lens's own navigations, which is exactly when availability changes.
@@ -1590,7 +1620,7 @@ app.whenReady().then(() => {
         state.launcherMsg = p
         noteFaceUpdate('launcher', 1)
         applyLauncherVisibility()
-        applyHandleVisibility() // the drawer's pull hides while the launcher is up
+        refreshHandle() // the drawer's pull hides while the launcher is up
         if (state.launcherView && !state.launcherView.webContents.isDestroyed()) {
           state.launcherView.webContents.send('wc:launcher', p)
         }
@@ -1613,6 +1643,21 @@ app.whenReady().then(() => {
         if (state.linkView && !state.linkView.webContents.isDestroyed()) {
           state.linkView.webContents.send('wc:linktree', p)
         }
+        return {}
+      },
+      // The live-page rail (see railCue / handleActionable): whether '|' can summon a page
+      // before the pane has held one, and the key cue to draw. Display-only — the pane
+      // itself still moves only on setPane.
+      railState: p => {
+        const c = p && p.cue
+        state.rail = {
+          summonable: !!(p && p.summonable),
+          cue: c && typeof c.key === 'string'
+            ? { key: c.key, action: String(c.action || ''), reason: c.reason ? String(c.reason) : null }
+            : null
+        }
+        sendRailState()
+        refreshHandle()
         return {}
       },
       createPage: p => createTaggedPage(String(p.tag || ''))
@@ -1764,6 +1809,8 @@ app.whenReady().then(() => {
   ipcMain.handle('wcdev:state', () => ({
     mode: state.mode,
     revealed: state.revealed,
+    rail: state.rail,
+    railCue: railCue(),
     ptyDims: state.ptyDims,
     winBounds: state.win.getBounds(),
     termFontSize,

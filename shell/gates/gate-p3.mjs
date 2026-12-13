@@ -8,7 +8,7 @@ import http from 'node:http'
 import { readFileSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { Env, attach, Cdp, pollTermText, check, summary, buildTui, sleep, targets, ROOT } from './lib.mjs'
+import { Env, attach, Cdp, pollTermText, check, summary, buildTui, sleep, targets, ROOT, showLivePage } from './lib.mjs'
 
 // ---------- fixture site (real HTTP server, real pages) ----------
 const FPORT = 8123
@@ -93,16 +93,13 @@ try {
   const list = await pollTermText(term, 'Quiet Turbine', 40000)
   check('P3.1 link list rendered in the reader', list.ok, list.ok ? '' : list.txt.slice(-300))
 
-  console.log('\n== P3: first list AUTO-reveals the pane (D2); lens adopted; attach proven ==')
-  // D2 (workspace-3keu): the FIRST rendered link list of a session reveals the pane
-  // on its own — no | keystroke. The old |-press flow lives on in P3.9/P3.10 (sticky).
-  let st = null
-  for (let i = 0; i < 40; i++) {
-    st = await term.eval('window.__wc.state()')
-    if (st.revealed) break
-    await sleep(500)
-  }
-  check('P3.2 first link list auto-revealed the pane (reader stays primary)',
+  console.log('\n== P3: the list starts FULL; | reveals the pane; lens adopted; attach proven ==')
+  // The live page starts hidden — the first list no longer reveals the pane on its own.
+  // The dock key brings it out (P3.9/P3.10 prove the toggle stays sticky).
+  const stFull = await term.eval('window.__wc.state()')
+  check('P3.2a the first link list leaves the pane HIDDEN', stFull.revealed === false)
+  let st = await showLivePage(env, term)
+  check('P3.2 | revealed the pane (reader stays primary)',
     st?.revealed && st.termBounds.width > st.pageBounds.width,
     st ? `term=${st.termBounds.width} page=${st.pageBounds.width}` : 'no state')
 

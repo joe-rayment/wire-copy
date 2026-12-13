@@ -49,6 +49,7 @@ public partial class BrowserOrchestrator
         }
 
         ForgetNetworkFailure();
+        _pageGate = null; // a new load: whatever gate the last one stopped at is history
         _loadBeganAt = DateTimeOffset.UtcNow;
         _backgroundLoadUrl = url;
         _backgroundLoadOptions = options;
@@ -198,14 +199,12 @@ public partial class BrowserOrchestrator
             // instead of the generic "Something went wrong" error.
             if (_navigationService.CurrentPage?.Url == url)
             {
-                _renderer.RenderHumanAction(hitl.RequiredAction, url);
-
-                // workspace-iv9g: start the headed-browser watcher so the app
-                // auto-loads content as soon as the user solves the gate in
+                // workspace-iv9g: this also starts the headed-browser watcher so the
+                // app auto-loads content as soon as the user solves the gate in
                 // their browser window. No-op in headless mode and for
                 // variants that can't resolve via headed interaction
                 // (Paywall, RegionBlock, Generic).
-                StartHumanActionWatcher(url, hitl.RequiredAction, cancellationToken);
+                ShowPageGate(hitl.RequiredAction, url, cancellationToken);
             }
         }
         catch (Exception ex)

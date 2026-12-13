@@ -73,8 +73,19 @@ body[data-orient="horizontal"] #stroke {
 /* Rotated in place, so it reads top-to-bottom down the shut drawer's edge. */
 body[data-orient="vertical"] #label { transform: translate(-50%, -50%) rotate(90deg); }
 
+/* Cued (body[data-cue], see launcher/cue.css): the drawer is probably needed NOW. The
+   edge and the words take the highlight colour and the edge's bloom rides the cue's beat;
+   the key itself becomes the highlight block (.wc-cue, set on .kbd by handle.html). */
+body[data-cue] #stroke {
+  background: var(--tr-cue);
+  box-shadow: 0 0 calc(4px + 14px * var(--wc-cue-beat)) rgba(var(--tr-cue-rgb), calc(0.35 + 0.55 * var(--wc-cue-beat)));
+}
+body[data-cue] #label,
+body[data-cue] #label .mark { color: var(--tr-cue); }
+body[data-cue] #label .kbd { margin-left: 1.4em; padding: 0.3em 0.1em 0.3em 0.3em; }
+
 /* Pointer feedback: the bloom lifts on hover and settles on press. No motion, and
    no colour change that could be mistaken for the drawer already moving. */
-body:hover #stroke { box-shadow: 0 0 14px rgba(var(--tr-glow-rgb), 0.85); }
-body:hover #label { color: var(--tr-pink); }
-body:active #stroke { box-shadow: 0 0 6px rgba(var(--tr-glow-rgb), 0.55); }
+body:not([data-cue]):hover #stroke { box-shadow: 0 0 14px rgba(var(--tr-glow-rgb), 0.85); }
+body:not([data-cue]):hover #label { color: var(--tr-pink); }
+body:not([data-cue]):active #stroke { box-shadow: 0 0 6px rgba(var(--tr-glow-rgb), 0.55); }

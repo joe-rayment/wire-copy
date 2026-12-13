@@ -279,6 +279,7 @@ public partial class BrowserOrchestrator
         try
         {
             var (page, _) = await _pipeline.BuildPageAsync(result, url, cancellationToken).ConfigureAwait(false);
+            _pageGate = null; // the gate cleared; its cue goes out with it
             _navigationService.ReplaceCurrent(page);
 
             // Auto-switch to reader view for articles (mirrors
