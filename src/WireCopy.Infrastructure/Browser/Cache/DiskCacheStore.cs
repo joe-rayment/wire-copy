@@ -400,6 +400,7 @@ internal sealed class DiskCacheStore
 
     /// <summary>
     /// Loads all build cache entries from disk, filtering out expired entries.
+    /// Expired or unreadable files are deleted during load.
     /// </summary>
     public Dictionary<string, PageBuildCache> LoadAllBuildCaches(int ttlSeconds = 57600)
     {
@@ -418,6 +419,7 @@ internal sealed class DiskCacheStore
                 var persisted = JsonSerializer.Deserialize<PersistedBuildCache>(json, JsonOptions);
                 if (persisted == null)
                 {
+                    File.Delete(filePath);
                     continue;
                 }
 
@@ -530,6 +532,21 @@ internal sealed class DiskCacheStore
                 if (!string.IsNullOrEmpty(key))
                 {
                     results[key] = buildCache;
+                }
+            }
+            catch (JsonException ex)
+            {
+                // A file that does not parse never will, and nothing else removes it: these
+                // files are outside the size limit, and only an expired one that parses is
+                // deleted above.
+                _logger.LogDebug(ex, "Removing unreadable build cache {Path}", filePath);
+                try
+                {
+                    File.Delete(filePath);
+                }
+                catch
+                {
+                    // Best effort cleanup
                 }
             }
             catch (Exception ex)

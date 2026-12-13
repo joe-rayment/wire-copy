@@ -46,6 +46,7 @@ internal sealed class ArticleContentCache : IArticleContentCache
 
     private Dictionary<string, CacheEntry> _index = new(StringComparer.OrdinalIgnoreCase);
     private IndexStamp? _indexStamp;
+    private bool _leftoversSwept;
 
     public ArticleContentCache(ILogger<ArticleContentCache> logger)
         : this(GetDefaultBasePath(), DefaultTtl, DefaultMaxEntries, logger)
@@ -196,6 +197,7 @@ internal sealed class ArticleContentCache : IArticleContentCache
             }
 
             await SaveIndexAsync(cancellationToken).ConfigureAwait(false);
+            SweepLeftoversOnce();
 
             _logger.LogDebug(
                 "Cached article content for {Url} ({Words} words)",
@@ -410,6 +412,59 @@ internal sealed class ArticleContentCache : IArticleContentCache
     {
         Directory.CreateDirectory(_basePath);
         Directory.CreateDirectory(_articlesDir);
+    }
+
+    /// <summary>
+    /// Once per process, removes the files nothing points at any more: article text whose
+    /// entry is gone (the process stopped between writing the text and the index, or the
+    /// index was unreadable and started fresh) and temp files of a write that never finished.
+    /// The caller holds the cross-process lock and has just written the index, so no other
+    /// process is mid-write and every file the index does not name is unreachable.
+    /// </summary>
+    private void SweepLeftoversOnce()
+    {
+        if (_leftoversSwept)
+        {
+            return;
+        }
+
+        _leftoversSwept = true;
+
+        try
+        {
+            var named = _index.Values
+                .Where(e => !string.IsNullOrEmpty(e.ArticleFilePath))
+                .Select(e => Path.GetFileName(e.ArticleFilePath!))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var removed = 0;
+            foreach (var file in Directory.EnumerateFiles(_articlesDir))
+            {
+                var name = Path.GetFileName(file);
+                var isTemp = name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
+                var isOrphan = name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) && !named.Contains(name);
+                if (isTemp || isOrphan)
+                {
+                    TryDeleteFile(file);
+                    removed++;
+                }
+            }
+
+            foreach (var file in Directory.EnumerateFiles(_basePath, "index.json.*.tmp"))
+            {
+                TryDeleteFile(file);
+                removed++;
+            }
+
+            if (removed > 0)
+            {
+                _logger.LogInformation("Article content cache: removed {Count} leftover files", removed);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(ex, "Article content cache: could not sweep leftover files");
+        }
     }
 
     private void DeleteArticleFile(CacheEntry entry)

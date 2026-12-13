@@ -320,6 +320,32 @@ public class DiskCacheStoreTests : IDisposable
     }
 
     [Fact]
+    public void LoadAllBuildCaches_UnreadableFile_IsDeleted()
+    {
+        // These files are outside the size limit and only an expired one that parses was
+        // ever deleted, so a truncated one stayed on disk for good.
+        const string url = "https://news.example.com/home";
+        _store.WriteBuildCache(url, new PageBuildCache
+        {
+            Links = new List<LinkInfo>(),
+            Metadata = new PageMetadata { Title = "Home" },
+            FinalUrl = url,
+            CachedAt = DateTime.UtcNow,
+        });
+        var truncated = _store.GetBuildCacheFilePath("https://news.example.com/truncated");
+        var empty = _store.GetBuildCacheFilePath("https://news.example.com/empty");
+        File.WriteAllText(truncated, "{\"finalUrl\": \"https://news.exa");
+        File.WriteAllText(empty, "null");
+
+        var loaded = _store.LoadAllBuildCaches();
+
+        loaded.Should().ContainKey(UrlNormalizer.Normalize(url));
+        File.Exists(truncated).Should().BeFalse();
+        File.Exists(empty).Should().BeFalse();
+        File.Exists(_store.GetBuildCacheFilePath(url)).Should().BeTrue();
+    }
+
+    [Fact]
     public void Write_MultipleEntries_LoadAll_ReturnsAll()
     {
         for (int i = 0; i < 5; i++)

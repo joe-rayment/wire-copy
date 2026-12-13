@@ -290,6 +290,36 @@ public class ArticleContentCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task PutAsync_FirstWrite_RemovesFilesNothingPointsAt()
+    {
+        // A process that stopped between writing the text and the index leaves the text
+        // (and its temp files) behind for good: no entry names them, so nothing evicts them.
+        await _cache.PutAsync("https://example.com/kept", CreateArticle(url: "https://example.com/kept"));
+
+        var articlesDir = Path.Combine(_tempDir, "articles");
+        var orphan = Path.Combine(articlesDir, new string('a', 64) + ".txt");
+        var halfWritten = Path.Combine(articlesDir, new string('b', 64) + ".txt.4242.tmp");
+        var halfWrittenIndex = Path.Combine(_tempDir, "index.json.4242.tmp");
+        await File.WriteAllTextAsync(orphan, "text no entry names");
+        await File.WriteAllTextAsync(halfWritten, "half a write");
+        await File.WriteAllTextAsync(halfWrittenIndex, "[");
+
+        var restarted = new ArticleContentCache(
+            _tempDir,
+            TimeSpan.FromHours(1),
+            100,
+            NullLogger<ArticleContentCache>.Instance);
+        await restarted.PutAsync("https://example.com/new", CreateArticle(url: "https://example.com/new"));
+
+        File.Exists(orphan).Should().BeFalse("no entry names it");
+        File.Exists(halfWritten).Should().BeFalse("the write it belonged to never finished");
+        File.Exists(halfWrittenIndex).Should().BeFalse("the write it belonged to never finished");
+        Directory.GetFiles(articlesDir).Should().HaveCount(2, "both cached articles keep their text");
+        (await restarted.TryGetAsync("https://example.com/kept")).Should().NotBeNull();
+        (await restarted.TryGetAsync("https://example.com/new")).Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task PutAsync_IndexDoesNotContainCleanedText()
     {
         await _cache.PutAsync("https://example.com/article", CreateArticle());
