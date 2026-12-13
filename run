@@ -12,6 +12,16 @@ CALLER_DIR="$PWD" # a document named on the command line is relative to where th
 cd "$ROOT"
 DOTNET="$ROOT/dotnet"
 
+# Each launch starts a NEW stderr log (the name carries the time), so something has to take
+# the old ones away or logs/ only ever grows. Keeps the newest $2 files named logs/$1-*.log;
+# the timestamp in the name sorts by age. The file about to be created is one more.
+prune_logs() {
+    local stale
+    ls -1 logs/"$1"-*.log 2>/dev/null | sort -r | tail -n +"$2" | while IFS= read -r stale; do
+        rm -f -- "$stale"
+    done
+}
+
 # NEVER-HEADLESS POLICY (workspace-8ne3): WireCopy runs a REAL HEADFUL browser — never headless (headless is
 # bot-detected/blocked on the sites it targets). On Linux without a display, provide a VIRTUAL display (Xvfb)
 # so the browser is still headful; the app must NEVER silently degrade to headless. macOS/Windows and Linux
@@ -34,6 +44,7 @@ fi
 # run must never have a real failure filtered away).
 if [ "$1" = "run-recipe" ] || [ "$1" = "resolve-section" ]; then
     mkdir -p logs
+    prune_logs stderr 30
     stderr_log="logs/stderr-$(date +%Y%m%d-%H%M%S).log"
     echo "wirecopy: unattended $1 — full stderr also → $stderr_log" >&2
     exec "${launch[@]}" "$DOTNET" run --project src/WireCopy.API --configuration Release -- "$@" \
@@ -152,6 +163,7 @@ fi
 # pass only unrecognized lines through — a blocklist, so a genuinely novel
 # error still reaches the console.
 mkdir -p logs
+prune_logs shell-stderr 10
 shell_stderr_log="logs/shell-stderr-$(date +%Y%m%d-%H%M%S).log"
 echo "wirecopy: desktop shell — full stderr → $shell_stderr_log" >&2
 shell_noise=(

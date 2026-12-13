@@ -75,6 +75,19 @@ function logDir () {
   fs.mkdirSync(dir, { recursive: true })
   return dir
 }
+// A log that gets a NEW file on every launch needs something to take the old ones away,
+// or the folder only ever grows. Keeps the newest `keep` files whose names start with
+// `prefix`; the names carry a sortable timestamp, so name order is age order.
+function pruneLaunchLogs (dir, prefix, keep) {
+  try {
+    const old = fs.readdirSync(dir)
+      .filter(name => name.startsWith(prefix) && name.endsWith('.log'))
+      .sort()
+      .slice(0, -keep)
+    for (const name of old) { try { fs.unlinkSync(path.join(dir, name)) } catch {} }
+  } catch { /* housekeeping must never take the shell down */ }
+}
+const CHILD_STDERR_LOGS_KEPT = 10
 
 // Page-load noise. Electron core prints a process warning —
 //   (node:PID) electron: Failed to load URL: <url> with error: ERR_…
@@ -209,7 +222,9 @@ const DROP_PRELOAD = path.join(__dirname, 'drop.js')
 function takeDropsIn (ses) {
   try {
     if (!ses.getPreloadScripts().some(s => s.filePath === DROP_PRELOAD)) {
-      ses.registerPreloadScript({ type: 'frame', filePath: DROP_PRELOAD })
+      // A fixed id: left out, Electron makes up a new one each launch, and the compiled copy
+      // it keeps of this script is filed under the id, so every launch left another behind.
+      ses.registerPreloadScript({ type: 'frame', id: 'wirecopy-drop', filePath: DROP_PRELOAD })
     }
   } catch (err) {
     console.error('[shell] documents cannot be dropped on the window in this session: ' + (err && err.message))
@@ -1290,6 +1305,8 @@ function spawnTui () {
   let spawnArgs = baseArgs
   if (process.platform !== 'win32') {
     const ts = new Date().toISOString().replace(/[:.]/g, '-')
+    // This launch's file is the newest, so it is always one of the ones kept.
+    pruneLaunchLogs(logDir(), 'shell-child-stderr-', CHILD_STDERR_LOGS_KEPT - 1)
     env.WIRECOPY_SHELL_CHILD_STDERR = path.join(logDir(), `shell-child-stderr-${ts}.log`)
     spawnFile = '/bin/sh'
     spawnArgs = ['-c', 'exec "$0" "$@" 2>>"$WIRECOPY_SHELL_CHILD_STDERR"', file, ...baseArgs]
@@ -1552,7 +1569,15 @@ app.whenReady().then(() => {
         !termView.webContents.isFocused()) focusTerm()
   }, 150)
 
+  // The default session holds only the app's own panes, and nothing in it can be reused
+  // by a later launch (see the no-store note on the loopback server). Empty it: this is
+  // what gives back the copies earlier versions left behind on every launch. The live
+  // pages' session ('persist:wirecopy' — logins, site data, their cache) is not touched.
+  session.defaultSession.clearCache().catch(() => {})
+  session.defaultSession.clearCodeCaches({}).catch(() => {})
+
   // Control channel: up BEFORE the TUI spawns so the child can connect at boot.
+  sweepStaleChannelSockets()
   const socketPath = path.join(os.tmpdir(), `wirecopy-shell-${process.pid}.sock`)
   state.channelServer = channel.serve({
     socketPath,
@@ -1676,7 +1701,14 @@ app.whenReady().then(() => {
       : path.join(__dirname, rel)
     const rootOk = fp.startsWith(DEPS) || fp.startsWith(__dirname)
     if (!rootOk || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) { res.writeHead(404); res.end(); return }
-    res.writeHead(200, { 'content-type': MIME[path.extname(fp)] || 'application/octet-stream' })
+    // no-store: these are the app's own files, read off the local disk. The port — and
+    // so the address — is new on every launch, so a cached copy can never be used again;
+    // without this each launch left another full set (xterm.js alone is half a megabyte)
+    // in the browser cache until the cache hit its ceiling.
+    res.writeHead(200, {
+      'content-type': MIME[path.extname(fp)] || 'application/octet-stream',
+      'cache-control': 'no-store'
+    })
     fs.createReadStream(fp).pipe(res)
   })
   termSrv.listen(0, '127.0.0.1', () => {
@@ -1860,6 +1892,25 @@ app.whenReady().then(() => {
 
   focusTerm()
 })
+
+// The socket's name carries this process's id, and it is removed on a normal quit. After
+// a crash or a kill nothing removes it, and the next launch — another id — never looks at
+// it again. Take away the ones whose process is gone.
+function sweepStaleChannelSockets () {
+  try {
+    for (const name of fs.readdirSync(os.tmpdir())) {
+      const m = /^wirecopy-shell-(\d+)\.sock$/.exec(name)
+      if (!m || Number(m[1]) === process.pid) continue
+      try {
+        process.kill(Number(m[1]), 0) // signal 0: only asks whether the process exists
+        continue                      // it does — that socket is someone's, leave it
+      } catch (err) {
+        if (err.code !== 'ESRCH') continue // exists but not ours to signal: leave it
+      }
+      try { fs.unlinkSync(path.join(os.tmpdir(), name)) } catch {}
+    }
+  } catch { /* housekeeping must never take the shell down */ }
+}
 
 app.on('window-all-closed', () => {
   try { if (state.ptyProc) state.ptyProc.kill() } catch {}
