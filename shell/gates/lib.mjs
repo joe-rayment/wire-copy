@@ -209,19 +209,25 @@ export async function attach (port, urlPart, label = urlPart) {
   return Cdp.connect(t.webSocketDebuggerUrl)
 }
 // The live page starts HIDDEN (the story list gets the whole window), so a gate that
-// needs the docked split asks for it the way a person does: the dock key. Pressed ONCE —
-// the first press summons the page (launch + navigate, which can be slow under load), and
-// a second press would not retry it, it would hide the pane again. Returns the shell
-// state once the pane is out (or the last state seen, for the caller's check to report).
+// needs the docked split asks for it the way a person does: the dock key. A press is
+// repeated only if NOTHING happened — under load a keypress in the focus-settle gap right
+// after a view appears can be swallowed before it reaches the TUI (the 4991eca2 de-flake
+// pattern gate-o-pane documents for 'o'); a person presses again. A press that lands
+// flips the shell's state in well under a second, so waiting 6s before repeating cannot
+// un-toggle it. This is SETUP: assert on the returned state (the shell state once the
+// pane is out, or the last state seen), never on how many presses it took.
 export async function showLivePage (env, term, timeoutMs = 30000) {
-  env.activate(); await sleep(300)
-  env.type('|')
   const t0 = Date.now()
   let st = null
   while (Date.now() - t0 < timeoutMs) {
-    st = await term.eval('window.__wc.state()').catch(() => null)
-    if (st?.revealed) return st
-    await sleep(300)
+    env.activate(); await sleep(300)
+    env.type('|')
+    const pressed = Date.now()
+    while (Date.now() - pressed < 6000) {
+      st = await term.eval('window.__wc.state()').catch(() => null)
+      if (st?.revealed) return st
+      await sleep(300)
+    }
   }
   return st
 }
