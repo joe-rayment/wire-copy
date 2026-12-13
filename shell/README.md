@@ -19,8 +19,11 @@ Env knobs: `WIRECOPY_SHELL_CDP_PORT` (default 9223, loopback CDP for the .NET dr
 
 ## Design contracts (do not regress)
 
-- **Reader-primary**: boots full-window TUI; the page pane is revealed on demand (`|` semantics
-  arrive with the control channel) at a fixed minority fraction — never dominant.
+- **Reader-primary**: boots full-window TUI and the page pane **starts hidden** — a story list
+  no longer reveals it. It comes out only when asked (`|`, or a click on the rail) at a fixed
+  minority fraction — never dominant — and from then on stays the person's choice. When a page
+  needs them (login, robot check, block) the app does not open the pane itself: it **cues** the
+  `|` hint (see *Key cue* below).
 - **Focus doctrine, three layers** (empirically derived — see `docs/qa/electron-shell-spike/`):
   bounce, enforcement loop, and **key forwarding** (a keystroke that lands on a page in reader
   mode is re-sent to the terminal, never dropped). Click into the pane = deliberate → browser
@@ -61,6 +64,10 @@ same-state call — so a shell-local flip makes the next `|` a silent no-op, lea
 and this pane's own `⇉ docked` badge lying, stops the spotlight following the selection, and lets
 the next background preload slam the drawer shut again.
 
+The rail is up whenever `|` would do something: the lens holds a page, the TUI says the page on
+screen can be summoned (`railState.summonable` — true from the first list on, before the lens
+has ever loaded), or a cue names its key.
+
 Two further rules the handle does not share with its siblings:
 
 - Its focus/key handlers are **mode-guarded**, unlike `launcher/` and `linktree/`. Those two can
@@ -90,6 +97,33 @@ other and the pane silently disagrees with the TUI:
 
 `gate-linktree-html.mjs` pins all of it against the running app — including that no card is
 clipped (A11, D*d) and that the C# px estimate still tracks the real pane (A12).
+
+## Key cue (`launcher/cue.css`, `launcher/cue.js`)
+
+A **key cue** is how the app says "you probably need this shortcut now": the key is drawn as a
+solid block in the highlight colour (`--tr-cue`, amber) with a slow pulse, next to a few words
+of why. It is the one element allowed to ask for attention, so it is reserved for moments the
+app cannot get past by itself. Today there is one: a page that needs the person in the live
+page — robot check, login, cookie banner, 2FA code, paywall, redirect loop — cues `|`.
+
+- **Who decides**: the TUI (`BrowserOrchestrator.LivePageCue`). It sends `railState
+  { summonable, cue: { key, action, reason } | null }` and carries the same cue on
+  `linkTreeState.cue`. The shell never invents one. No cue while the live page is already out
+  (the request has been answered), none for a region block (the live page cannot fix it), none
+  for an unclassified background failure (its fix is `Shift+R`).
+- **Where it draws**: the rail (`body[data-cue]`), the link-tree footer (`.f-cue`), and the
+  terminal itself — the status-line alert and the gate box. The TUI marks cued cells with
+  **SGR 53 (overline)**, which it uses for nothing else; `term.html` restyles
+  `.xterm-overline` as the cue. In a plain terminal the same cells are simply a solid
+  warning-colour block, no pulse.
+- **One beat**: `.wc-cue-host` animates the inherited custom property `--wc-cue-beat` (0→1→0
+  every `--wc-cue-period`); `.wc-cue` children derive colour and bloom from it, and
+  `wcCue.host(el, on)` phase-locks the animation to the wall clock so three separate panes
+  pulse together. `prefers-reduced-motion` holds it at full strength, unanimated.
+- **Adding a cue for another key**: return a `KeyCue` with that key from the orchestrator; the
+  status line and footer draw any key, the rail only its own.
+
+`gate-d2-reveal.mjs` pins the hidden start and the cue end to end.
 
 ## Gates
 

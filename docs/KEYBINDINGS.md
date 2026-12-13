@@ -57,7 +57,7 @@ different screens (the **Overloaded keys** section lists those).
 | `A` | Save **all** visible links to a list | *(capital kept: in the `s`/`S` save family)* |
 | `g l` | Set up site layout (AI wizard) — also `:layout` | ⟳ *was `Ctrl+L`* |
 | `g s` | **Add to routine** — pick a routine (or `+ New routine`), then choose sections / positions in pick mode (see below) | |
-| `|` | Dock / undock the live browser sidecar | ⟳ *was `Shift+O`* |
+| `|` | Dock / undock the live browser sidecar — hidden to start; this hint pulses in the highlight colour when a page needs you there (login, robot check, block) | ⟳ *was `Shift+O`* |
 | `y` | Adopt the sidecar's current page into the app | |
 | `Shift+R` | Force refresh (bypass cache) | |
 | `Shift+I` | Interactive refresh (log in by hand in the browser) | |

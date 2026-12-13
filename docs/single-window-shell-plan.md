@@ -103,8 +103,9 @@ construction, and the plain-terminal mode remains a supported product surface th
 1. **P1 Shell skeleton in-repo** — window, term pane, pty of the Release TUI, resize, lifecycle,
    single-instance lock. Gate: launcher renders + typing + reflow (ported spike gates A/B).
 2. **P2 Control channel** — revive `WireCopy.DisplayChannel` UDS JSON; CDP-port handshake;
-   `O`-peek reveal/hide driven by `BrowserOrchestrator` (boot-full, first-list reveal-once
-   semantics). Gate: O-peek parity headful.
+   `O`-peek reveal/hide driven by `BrowserOrchestrator` (boot-full; the original first-list
+   reveal-once was later dropped — the pane starts hidden, `|` shows it, and a page that
+   needs the person cues the `|` hint instead). Gate: O-peek parity headful.
 3. **P3 BrowserSession attach mode** — `ConnectOverCDPAsync` to the shell; visible pane = lens;
    fetch/prefetch as hidden WebContents via channel; profile = persistent partition; UA policy.
    Gate: sidecar-e2e equivalent (navigate → reader + live pane + spotlight follows selection).

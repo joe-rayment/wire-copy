@@ -51,7 +51,7 @@ See [docs/SETUP.md](docs/SETUP.md) for full setup, including credential configur
 
 - **Launcher** — Bookmark grid with numbered quick-jump shortcuts, a URL bar, and a one-key Setup screen (`c`)
 - **Link Tree** — Browse a page's links in a categorized, collapsible tree (content, navigation, external, footer), with aggregator-aware classification
-- **Live browser sidecar** — A real browser docks beside the terminal showing the page zoomed out, in its desktop layout, so a whole run of stories is in view; it follows your selection, and the highlight travels from story to story as you move; `y` adopts whatever page you navigated it to
+- **Live browser sidecar** — A real browser docks beside the terminal showing the page zoomed out, in its desktop layout, so a whole run of stories is in view; it follows your selection, and the highlight travels from story to story as you move; `y` adopts whatever page you navigated it to. It starts hidden — `|` brings it out — and when a page needs you there (login, robot check, cookie wall) the `|` hint pulses in the highlight colour
 - **AI site setup** (`g l`) — A preview-first wizard infers a durable, reusable layout per site; what you confirm is the real rendered tree, not a description of it
 - **Private documents** — Drop a PDF, Word or PowerPoint file to read it as clean text, held in memory only (`g d` lists the ones open)
 - **Reader View** — Distraction-free article reading with adjustable width, search, speed-reading, and a visual layout tuner (`Shift+E`) for stubborn sites
