@@ -148,6 +148,11 @@ runtime deps, and runs electron-builder. The package:
 
 - bundles the API under `resources/api` (no .NET on the machine), spawned as its own apphost;
 - needs **no Playwright browser download** — shell mode attaches to the app's own Chromium;
+- ships **no second Node**: the page driver runs on the app's own executable started as
+  plain Node (`driver-node.sh`, put where the driver's 116 MB Node was). Dev runs the
+  same way (the shell sets `PLAYWRIGHT_NODEJS_PATH`). The build runs the driver from
+  where it landed and fails if it cannot find the app. Needs Electron's RunAsNode fuse,
+  which is on by default; a build that turns it off must ship the driver's Node again;
 - keeps the **Chromium sandbox ON** (a bare launch in a sandbox-less container aborts; the
   `--no-sandbox` argv is strictly container/CI launch input, never baked);
 - writes logs + TUI state under the OS userData dir instead of the repo.

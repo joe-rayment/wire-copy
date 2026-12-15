@@ -52,6 +52,26 @@ echo "build-desktop: publishing self-contained WireCopy.API ($RID)..."
 "$ROOT/dotnet" publish "$ROOT/src/WireCopy.API/WireCopy.API.csproj" -c Release -r "$RID" \
   --self-contained true -p:PublishReadyToRun=true -o "$STAGE/app/stage-api" --nologo -v q
 
+# The page driver runs on the app's own Node (driver-node.sh: Electron started as plain
+# Node), so the copy of Node the driver package ships, about 116 MB, is replaced by that
+# script. Filled in: the way from where it lands (resources/api/.playwright/node/<platform>/)
+# to the app's executable, five folders up: the app's root on Linux, Contents/ on macOS.
+APP_NAME="$(node -p "require('$HERE/package.json').name")"
+PRODUCT_NAME="$(node -p "require('$HERE/package.json').build.productName")"
+case "$RID" in
+  osx-*) APP_FROM_DRIVER="../../../../../MacOS/$PRODUCT_NAME" ;;
+  *)     APP_FROM_DRIVER="../../../../../$APP_NAME" ;;
+esac
+DRIVER_NODES=("$STAGE/app/stage-api/.playwright/node"/*/node)
+if [ ! -f "${DRIVER_NODES[0]}" ]; then
+  echo "build-desktop: the publish has no page-driver Node to replace" >&2
+  exit 1
+fi
+for n in "${DRIVER_NODES[@]}"; do
+  sed "s|^PACKAGED_APP=''\$|PACKAGED_APP='$APP_FROM_DRIVER'|" "$HERE/driver-node.sh" > "$n"
+  chmod 755 "$n"
+done
+
 echo "build-desktop: staging shell sources..."
 mkdir -p "$STAGE/app/fonts"
 for f in main.js menu.js preload.js popup-preload.js overlay-preload.js lens-preload.js drop.js channel.js term.html overlay.html package.json; do
@@ -84,6 +104,22 @@ if [ "$DIR_ONLY" = "1" ]; then
   (cd "$STAGE/app" && "$EB" "${EB_FLAGS[@]}" --dir)
 else
   (cd "$STAGE/app" && "$EB" "${EB_FLAGS[@]}")
+fi
+
+# The page driver has to find the app from where it landed. Run it there on its own (no
+# shell to name the app, as for an unattended verb) and have it report its version.
+DRIVERS_CHECKED=0
+while IFS= read -r drv; do
+  if ! ver="$(env -u WIRECOPY_SHELL_NODE "$drv" "$(dirname "$drv")/../../package/cli.js" --version)"; then
+    echo "build-desktop: the page driver at $drv does not run" >&2
+    exit 1
+  fi
+  echo "build-desktop: page driver runs on the app's own Node ($ver)"
+  DRIVERS_CHECKED=$((DRIVERS_CHECKED + 1))
+done < <(find "$STAGE/app/dist" -path '*/.playwright/node/*/node' -type f)
+if [ "$DRIVERS_CHECKED" = 0 ]; then
+  echo "build-desktop: no page driver found in the package" >&2
+  exit 1
 fi
 
 echo "$STAGE" > "$HERE/.last-desktop-build"

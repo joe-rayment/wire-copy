@@ -1294,7 +1294,16 @@ function spawnTui () {
     TERM: 'xterm-256color',
     COLORTERM: 'truecolor',
     WIRECOPY_SHELL: '1',
-    WIRECOPY_SHELL_CHANNEL: state.channelServer ? state.channelServer.socketPath : ''
+    WIRECOPY_SHELL_CHANNEL: state.channelServer ? state.channelServer.socketPath : '',
+    // The page driver runs on this executable started as plain Node (driver-node.sh), not
+    // on the 116 MB copy of Node the driver package ships, which the package leaves out.
+    WIRECOPY_SHELL_NODE: process.execPath
+  }
+  // In the package the script already sits where the driver looks for its Node
+  // (build-desktop.sh). In dev the build output still has the shipped copy, so point the
+  // driver at the script here: dev runs on the same Node the package does.
+  if (!PACKAGED && process.platform !== 'win32') {
+    env.PLAYWRIGHT_NODEJS_PATH = path.join(__dirname, 'driver-node.sh')
   }
   // The pty is ONE stream: node-pty hands the child the slave for stdout AND stderr,
   // so any stderr from the TUI's process tree (a node-driver DeprecationWarning, dotnet
