@@ -34,6 +34,7 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
     private readonly ConcurrentQueue<string> _documents = new();
     private readonly object _endpointGate = new();
     private Task<string?>? _endpointTask;
+    private string? _pageToRead;
     private long _nextId;
     private volatile bool _dead;
 
@@ -50,6 +51,9 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
 
     /// <inheritdoc />
     public event Action? DocumentsWaiting;
+
+    /// <inheritdoc />
+    public event Action? PageToReadWaiting;
 
     /// <inheritdoc />
     public bool IsConnected => !_dead;
@@ -93,6 +97,13 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
 
         path = string.Empty;
         return false;
+    }
+
+    /// <inheritdoc />
+    public bool TryTakePageToRead(out string url)
+    {
+        url = Interlocked.Exchange(ref _pageToRead, null) ?? string.Empty;
+        return url.Length > 0;
     }
 
     /// <inheritdoc />
@@ -247,6 +258,9 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
         _writeLock.Dispose();
     }
 
+    private static bool IsWebAddress(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
     private async Task<JsonElement?> RequestAsync(
         string method, object payload, bool waitIndefinitely = false, CancellationToken cancellationToken = default)
     {
@@ -392,6 +406,12 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
             {
                 DocumentsWaiting?.Invoke();
             }
+        }
+        else if (name == "readPage" && p.TryGetProperty("url", out var urlEl) && IsWebAddress(urlEl.GetString()))
+        {
+            // A page to read aloud. Never logged: what someone reads is their business.
+            Interlocked.Exchange(ref _pageToRead, urlEl.GetString());
+            PageToReadWaiting?.Invoke();
         }
     }
 

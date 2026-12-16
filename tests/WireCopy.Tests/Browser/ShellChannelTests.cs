@@ -251,6 +251,35 @@ public sealed class ShellChannelTests : IAsyncLifetime
         Assert.Equal("browser", await tcs.Task);
     }
 
+    [Fact]
+    public async Task ReadPageEvent_HoldsTheNewestWebAddress_AndRefusesAnythingElse()
+    {
+        _server = await MiniShellServer.StartAsync(_socketPath);
+        await using var channel = ShellChannel.TryConnect(_socketPath, NullLogger.Instance);
+        var raised = 0;
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        channel!.PageToReadWaiting += () =>
+        {
+            if (Interlocked.Increment(ref raised) == 2)
+            {
+                tcs.TrySetResult();
+            }
+        };
+        await channel.GetCdpEndpointAsync();
+
+        await _server.BroadcastAsync("""{"event":"readPage","params":{"url":"file:///etc/passwd"}}""");
+        await _server.BroadcastAsync("""{"event":"readPage","params":{"url":"javascript:alert(1)"}}""");
+        await _server.BroadcastAsync("""{"event":"readPage","params":{"url":"https://example.com/a"}}""");
+        await _server.BroadcastAsync("""{"event":"readPage","params":{"url":"https://example.com/b#part"}}""");
+
+        var done = await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.Same(tcs.Task, done);
+        Assert.True(channel.TryTakePageToRead(out var url));
+        Assert.Equal("https://example.com/b#part", url);
+        Assert.False(channel.TryTakePageToRead(out _));
+        Assert.Equal(2, raised);
+    }
+
     /// <summary>Miniature shell-side server: accepts one client, answers the protocol.</summary>
     private sealed class MiniShellServer : IAsyncDisposable
     {

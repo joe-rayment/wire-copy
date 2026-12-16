@@ -15,6 +15,7 @@ A quiet, keyboard-driven reader for the web — one screen, no ads, no popovers,
 - **Let AI lay out a site for you** — press `g l` once per site and the setup wizard reads the page, asks only the questions it genuinely can't answer (each option lights up on the live page — you can click the answer in the browser window), and previews the resulting layout *as the actual link tree* before anything is saved.
 - **Read articles in a focused reader view** — pick a comfortable width, search inside the page, tune the extraction visually when a site misbehaves, and turn on speed-reading when you want to skim.
 - **Have an article read to you, now** — `Shift+F` in the reader and the computer's own voice reads from where you are, the marker following it paragraph by paragraph. Nothing is generated ahead of time and nothing is kept. See [Read aloud](#read-aloud-shiftf).
+- **Have a web page read to you while you follow along in your browser** — drag the page's address from your browser onto Wire Copy and its voice reads the body of the page, headings included, skipping the navigation, sidebars, adverts and comments, like a deck read out while you turn the slides. See [Read a page aloud](#read-a-page-aloud-drop-its-address).
 - **Save articles to reading lists** for later, with read / unread tracking and per-item caching so everything still works after you've closed the tab.
 - **Send what you are reading to audio** — press `p` on a story, a marked handful, the article you are in, or a whole reading list, and carry on reading: it is narrated behind the page into an M4B with chapter markers and (when set up) published to your podcast feed. The page you are on says how far it is and when it is ready.
 - **Schedule recurring episodes** — recipes pull named sections from your sites on a schedule (unattended), assemble an episode, and publish it, with a quality floor so you never get a near-empty one.
@@ -56,6 +57,7 @@ See [docs/SETUP.md](docs/SETUP.md) for full setup, including credential configur
 - **Private documents** — Drop a PDF, Word or PowerPoint file to read it as clean text, held in memory only (`g d` lists the ones open)
 - **Reader View** — Distraction-free article reading with adjustable width, search, speed-reading, and a visual layout tuner (`Shift+E`) for stubborn sites
 - **Read aloud** (`Shift+F`) — the computer's own voice reads the article in the reader, in real time; on a Mac, with the best voice installed
+- **Read a page aloud** — drop a web address (or a `.webloc`) on the app: the page's body, found by how the page is laid out, is read aloud from its first line
 - **Collections** — Save articles to reading lists with read/unread tracking and per-item caching
 - **Save from iPhone** (`g p`) — pages sealed on the phone are handed over by AirDrop, filed in the Reading List, and deleted from the phone
 - **Send to audio** — `p` turns a story, a selection, an article or a reading list into a narrated M4B with chapter markers; it never takes the screen, sends line up one behind another, and `Shift+P` opens the audio page
@@ -178,6 +180,26 @@ A quick voice for what you are reading now. It is not the podcast: nothing is ge
 - Windows has no speech program wired up: the key answers with one line.
 
 Checked by `shell/gates/probe-speak.mjs` (`--read`, `--none`, `--mac`, `--document`, `--speed`; add `--offline` to pull the network cable): it drives the real app with a real speech program, records what comes out of a sound server, and turns the recording back into words to compare with the paragraph the marker is on (`bash scripts/sandbox-x-env.sh --audio` installs what it needs).
+
+## Read a page aloud (drop its address)
+
+For reading along in your own browser: Wire Copy's voice reads the page while you look at it where you already are, the way a deck is read out while you turn the slides.
+
+- **Drag the address onto the window.** In Safari, Chrome or Firefox, drag the little icon at the left of the address bar (or any link) onto Wire Copy. While it is over the window the app says *Drop to read aloud*.
+- **Or drop a saved address.** Dragging an address to the desktop or a Finder window makes a `.webloc` file. Drop it on the window, on the Dock icon of the packaged app, or on the `./run` droplet, or run `./run page.webloc`.
+- The page opens in the reader and the voice starts with its headline. An address that points at a section (`…/page#install`) starts there. The keys are those of [Read aloud](#read-aloud-shiftf): `Space` or `Shift+F` stops, `j` / `k` skip, `<` / `>` change the rate.
+- The live page stays hidden: you follow along in your own browser. When the page stops at a sign-in, a robot check or a cookie wall, the reader says so and the `|` key pulses; deal with it in the live page and the reading starts by itself as soon as the page gets through.
+
+**What is read.** Wire Copy loads the page fresh in its own browser, scrolls through it once so text that only appears as you scroll is there, and finds the body the way your eye does: by where the text sits on the page. The column holding most of the running text is the body. Read: the paragraphs, section headings (as they are reached), lists, quotes and table rows (each row's cells with a pause between them). Left out: navigation, menus, page headers and footers, sidebars, breadcrumbs, adverts, sharing buttons, related stories, cookie and newsletter boxes, dialogs, code blocks, captions, and comments, unless the page is a discussion, when the comments are the body. The same finder stands in when the article finder finds nothing on a page you open in the reader.
+
+**Limits**
+
+- Wire Copy reads its own copy of the page. Being signed in to the site in your browser does not sign Wire Copy in: sign in once in the live page (`|`), as for any site.
+- Wire Copy does not take the keyboard when something is dropped on it, so you stay where you were. To use the keys, click its window first.
+- Dragging a browser *tab* does nothing: browsers only let a tab move between their own windows. Drag the address instead.
+- The Dock icon takes `.webloc` files, not an address dragged straight onto it; and none of this has been tried on a Mac yet (there is none where this is built).
+
+Checked by `shell/gates/probe-layout-body.mjs`, which runs the finder in Chromium on fixture pages shaped like a news article, a documentation page, a wiki article, a forum thread, a product page and an article behind a cookie wall, and compares what it finds with `shell/gates/fixtures/layout-body/expect.json`; and by `shell/gates/probe-read-page.mjs` (`--drop`, `--fragment`, `--webloc`, `--gate`), which drags a link from another app onto the real app with real pointer events and compares, passage by passage, what a stand-in speech program was asked to say with that body.
 
 ## Audio / Podcast Mode
 

@@ -34,6 +34,25 @@ public interface IShellChannel
         return false;
     }
 
+    /// <summary>
+    /// Raised when the shell hands over a web page to read aloud: an address dragged onto
+    /// the window from a browser, or a saved address (.webloc) dropped on the window or the
+    /// app icon. The address waits in the channel until <see cref="TryTakePageToRead"/>
+    /// takes it; only the newest waits.
+    /// </summary>
+    event Action? PageToReadWaiting
+    {
+        add { }
+        remove { }
+    }
+
+    /// <summary>Takes the address of the page waiting to be read aloud. False when none waits.</summary>
+    bool TryTakePageToRead(out string url)
+    {
+        url = string.Empty;
+        return false;
+    }
+
     /// <summary>True when a live shell connection exists (running under the desktop shell).</summary>
     bool IsConnected { get; }
 

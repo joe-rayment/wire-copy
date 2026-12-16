@@ -7,5 +7,14 @@
 </style>
 <div id="tile" draggable="true">drag me: a file</div>
 <script>
-  document.getElementById('tile').addEventListener('dragstart', e => { e.preventDefault(); window.dragSource.start() })
+  const link = new URLSearchParams(location.search).get('link')
+  const tile = document.getElementById('tile')
+  if (link) {
+    // A link: Chromium drags it itself, as a browser does.
+    tile.removeAttribute('draggable')
+    tile.innerHTML = '<a id="link" style="color:#9cf;display:block;padding:50px 20px;text-align:center">a link</a>'
+    document.getElementById('link').href = link
+  } else {
+    tile.addEventListener('dragstart', e => { e.preventDefault(); window.dragSource.start() })
+  }
 </script>

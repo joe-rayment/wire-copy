@@ -199,8 +199,11 @@ public partial class BrowserOrchestrator
         try
         {
             _pageCache.Remove(url);
+
+            // A page to be read aloud is taken from the browser, scrolled through, as it was first asked for.
+            var reading = IsToBeRead(url);
             var result = await _pageLoader.LoadAsync(
-                new PageLoadRequest { Url = url, ForceRefresh = true },
+                new PageLoadRequest { Url = url, ForceRefresh = true, ForceBrowser = reading, ReadThrough = reading },
                 cancellationToken).ConfigureAwait(false);
             return result.Success ? result : null;
         }
@@ -278,13 +281,13 @@ public partial class BrowserOrchestrator
 
         try
         {
-            var (page, _) = await _pipeline.BuildPageAsync(result, url, cancellationToken).ConfigureAwait(false);
+            var (page, _) = await _pipeline.BuildPageAsync(result, url, IsToBeRead(url), cancellationToken).ConfigureAwait(false);
             _pageGate = null; // the gate cleared; its cue goes out with it
             _navigationService.ReplaceCurrent(page);
 
             // Auto-switch to reader view for articles (mirrors
             // CompleteBackgroundLoadAsync).
-            if (page.Classification == Domain.Enums.Browser.PageClassification.Article && page.HasReadableContent())
+            if (OpensInReader(page, url))
             {
                 _navigationService.SetViewMode(ViewMode.Readable);
             }
@@ -305,6 +308,8 @@ public partial class BrowserOrchestrator
             _logger.LogInformation(
                 "Human-action watcher: auto-loaded resolved content for {Url}",
                 url);
+
+            await ReadIfAskedAsync(url, options, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

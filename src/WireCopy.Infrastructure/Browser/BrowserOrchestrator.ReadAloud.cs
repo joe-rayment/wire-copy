@@ -69,6 +69,24 @@ public partial class BrowserOrchestrator
         });
     }
 
+    /// <summary>
+    /// The paragraph span a paragraph of the content is drawn as: blank paragraphs are
+    /// drawn as nothing and have no span.
+    /// </summary>
+    private static int SpanOfParagraph(ReadableContent content, int paragraph)
+    {
+        var span = 0;
+        for (var i = 0; i < paragraph && i < content.Paragraphs.Count; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(content.Paragraphs[i]))
+            {
+                span++;
+            }
+        }
+
+        return span;
+    }
+
     private async Task ToggleReadAloudAsync(RenderOptions options, CancellationToken cancellationToken)
     {
         if (_readAloud is not null)
@@ -79,6 +97,15 @@ public partial class BrowserOrchestrator
             return;
         }
 
+        await StartReadAloudAsync(options, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Starts the voice: from where the reader is, or, given <paramref name="fromParagraph"/>,
+    /// from that paragraph of the content (0: the headline first).
+    /// </summary>
+    private async Task StartReadAloudAsync(RenderOptions options, CancellationToken cancellationToken, int? fromParagraph = null)
+    {
         var page = _navigationService.CurrentPage;
         if (_navigationService.CurrentContext.ViewMode != ViewMode.Readable || page?.HasReadableContent() != true)
         {
@@ -113,9 +140,10 @@ public partial class BrowserOrchestrator
         // when the reader has not left the top.
         // The paragraphs go in as they are shown: each is made sayable when its turn
         // comes, so a long article starts as soon as a short one.
+        // The headline as the reader shows it.
         var cursor = _navigationService.ReaderCursorLine;
-        var title = page.Metadata.Title;
-        var saysTitle = cursor < spans[0].StartLine && SpokenText.For(title).Length > 0;
+        var title = page.ReadableContent?.Title ?? page.Metadata.Title;
+        var saysTitle = (fromParagraph is { } asked ? asked == 0 : cursor < spans[0].StartLine) && SpokenText.For(title).Length > 0;
         var passages = new List<string>(texts.Count + 1);
         if (saysTitle)
         {
@@ -124,7 +152,11 @@ public partial class BrowserOrchestrator
 
         passages.AddRange(texts);
         var from = 0;
-        if (!saysTitle)
+        if (fromParagraph is { } paragraph && !saysTitle)
+        {
+            from = Math.Clamp(SpanOfParagraph(page.ReadableContent!, paragraph), 0, spans.Count - 1);
+        }
+        else if (!saysTitle)
         {
             var under = 0;
             while (under < spans.Count - 1 && cursor > spans[under].EndLine)

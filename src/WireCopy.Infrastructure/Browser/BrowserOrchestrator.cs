@@ -190,6 +190,7 @@ public partial class BrowserOrchestrator : IBrowserService
         if (_shellChannel != null)
         {
             _shellChannel.DocumentsWaiting += OnDocumentsWaiting;
+            _shellChannel.PageToReadWaiting += OnPageToReadWaiting;
         }
 
         _dockSpotlight.StatusMessageSink = message => _navigationService.SetStatusMessage(message);
@@ -273,7 +274,15 @@ public partial class BrowserOrchestrator : IBrowserService
         };
     }
 
-    public async Task<Page> LoadPageAsync(string url, CancellationToken cancellationToken = default)
+    public Task<Page> LoadPageAsync(string url, CancellationToken cancellationToken = default)
+        => LoadPageAsync(url, forReading: false, cancellationToken);
+
+    /// <summary>Loads a page; <paramref name="forReading"/> when it is to be read aloud (always fresh, its laid-out body).</summary>
+    /// <param name="url">The page's address.</param>
+    /// <param name="forReading">The page is to be read aloud.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The page.</returns>
+    public async Task<Page> LoadPageAsync(string url, bool forReading, CancellationToken cancellationToken)
     {
         var loadTimer = System.Diagnostics.Stopwatch.StartNew();
         var lastStageMs = 0L;
@@ -300,7 +309,7 @@ public partial class BrowserOrchestrator : IBrowserService
             };
         }
 
-        var result = await _pipeline.LoadAsync(url, ReportStage, cancellationToken).ConfigureAwait(false);
+        var result = await _pipeline.LoadAsync(url, ReportStage, forReading, cancellationToken).ConfigureAwait(false);
         if (ProfileLoadStages)
         {
             _logger.LogInformation(
@@ -594,6 +603,12 @@ public partial class BrowserOrchestrator : IBrowserService
                 // workspace-80vp3: a document dropped on the app (window, icon, ./run <file>)
                 // opens here, where no modal screen owns the terminal.
                 if (await OpenWaitingDocumentsAsync(options, cancellationToken).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
+                // A web address dropped on the app: its page is loaded and read aloud.
+                if (ReadWaitingPage(options, cancellationToken))
                 {
                     continue;
                 }
@@ -977,6 +992,9 @@ public partial class BrowserOrchestrator : IBrowserService
         {
             return;
         }
+
+        // The person went somewhere else: a page that was waiting to be read aloud no longer is.
+        _readWhenLoaded = null;
 
         // Cancel any existing background load and quality retry
         CancelBackgroundLoad();

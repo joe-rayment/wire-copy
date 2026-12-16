@@ -59,6 +59,7 @@ public partial class BrowserOrchestrator
         // workspace-5i3dy: ask whether this site's name can be looked up.
         // workspace-39bia: and start the load once that is known, so it never begins on a dead lookup.
         var availability = CheckAvailabilityFor(url);
+        var forReading = IsToBeRead(url);
 
         _backgroundPageLoad = Task.Run(
             async () =>
@@ -66,7 +67,7 @@ public partial class BrowserOrchestrator
                 try
                 {
                     await availability.WaitAsync(token).ConfigureAwait(false);
-                    return await LoadPageAsync(url, token).ConfigureAwait(false);
+                    return await LoadPageAsync(url, forReading, token).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -161,7 +162,7 @@ public partial class BrowserOrchestrator
             _navigationService.ReplaceCurrent(page);
 
             // Auto-switch to reader view for article pages with readable content
-            if (page.Classification == PageClassification.Article && page.HasReadableContent())
+            if (OpensInReader(page, url))
             {
                 _navigationService.SetViewMode(ViewMode.Readable);
             }
@@ -181,6 +182,8 @@ public partial class BrowserOrchestrator
             // workspace-exbz: background loads (full cache miss → skeleton → load)
             // complete here, not in CompleteNavigation — engage the sidecar too.
             await EnsureSidecarEngagedAsync(cancellationToken).ConfigureAwait(false);
+
+            await ReadIfAskedAsync(url, loadOptions, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

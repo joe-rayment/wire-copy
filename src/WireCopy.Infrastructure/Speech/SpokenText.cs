@@ -25,6 +25,9 @@ internal static partial class SpokenText
         var text = WebAddress().Replace(paragraph, " link ");
         text = FootnoteMark().Replace(text, " ");
         text = LeadingMark().Replace(text, string.Empty);
+
+        // A table row's cells, and a byline's parts, are joined with " · ": said as a pause.
+        text = text.Replace(" · ", ", ", StringComparison.Ordinal);
         text = Spaces().Replace(text, " ").Trim();
         return text.Any(char.IsLetterOrDigit) ? text : string.Empty;
     }
