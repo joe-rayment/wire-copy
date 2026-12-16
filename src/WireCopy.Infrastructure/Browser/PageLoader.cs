@@ -760,6 +760,9 @@ public class PageLoader : IPageLoader
             // static-HTML extraction pass downstream can see visual prominence.
             await StampLinkGeometryAsync(page, _logger).ConfigureAwait(false);
 
+            // The page's body as it is laid out, marked for the reader (LayoutBody).
+            await LayoutBody.MarkAsync(page, request.ReadThrough, _logger).ConfigureAwait(false);
+
             var finalUrl = page.Url;
             var html = await page.ContentAsync().ConfigureAwait(false);
 

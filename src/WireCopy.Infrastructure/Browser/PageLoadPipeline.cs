@@ -102,10 +102,29 @@ public class PageLoadPipeline
     /// <param name="reportStage">Optional callback to report loading stage progress.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Pipeline result with the assembled page, fetch method, and build cache.</returns>
-    public async Task<PageLoadPipelineResult> LoadAsync(
+    public Task<PageLoadPipelineResult> LoadAsync(
         string url,
         Action<string>? reportStage,
         CancellationToken cancellationToken = default)
+        => LoadAsync(url, reportStage, forReading: false, cancellationToken);
+
+    /// <summary>
+    /// Runs the page-loading pipeline for a URL. <paramref name="forReading"/>: the page is
+    /// to be read aloud (a web address dropped on the app), so it is loaded fresh, in the
+    /// browser, scrolled through once so late text is there, and its body taken as it is
+    /// laid out (<see cref="LayoutBody"/>), headings and all. No cache is asked and no
+    /// quality retry runs behind it: a retry would swap the page under the voice.
+    /// </summary>
+    /// <param name="url">URL to load.</param>
+    /// <param name="reportStage">Optional callback to report loading stage progress.</param>
+    /// <param name="forReading">The page is to be read aloud.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Pipeline result with the assembled page, fetch method, and build cache.</returns>
+    public async Task<PageLoadPipelineResult> LoadAsync(
+        string url,
+        Action<string>? reportStage,
+        bool forReading,
+        CancellationToken cancellationToken)
     {
         _logger.LogInformation("Loading page: {Url}", url);
 
@@ -116,7 +135,7 @@ public class PageLoadPipeline
         // Article content cache bridge: when navigating from a collection (Reading List),
         // check the persistent article cache before doing any network I/O.
         // This avoids re-fetching articles that were already extracted for podcast generation.
-        if (_navigationService.HasCollectionReturnPoint)
+        if (!forReading && _navigationService.HasCollectionReturnPoint)
         {
             var articleCache = ResolveArticleContentCache();
             if (articleCache != null)
@@ -166,7 +185,7 @@ public class PageLoadPipeline
         // Fast path: if we have cached build results (extracted links, hierarchy, content),
         // rebuild the page from those without re-parsing HTML or re-running AI analysis.
         _logger.LogInformation("LoadAsync: checking build cache for {Url}", url);
-        var buildCache = _pageCache.TryGetBuildCache(url);
+        var buildCache = forReading ? null : _pageCache.TryGetBuildCache(url);
         if (buildCache != null)
         {
             // Quality gate: reject build caches with stale classification logic.
@@ -225,9 +244,9 @@ public class PageLoadPipeline
             }
         }
 
-        var htmlCached = _pageCache.Contains(url);
+        var htmlCached = !forReading && _pageCache.Contains(url);
         _logger.LogInformation("LoadAsync: HTML cache {Result} for {Url}", htmlCached ? "HIT" : "MISS", url);
-        if (!htmlCached)
+        if (!htmlCached && !forReading)
         {
             reportStage?.Invoke("Checking pre-load...");
 
@@ -260,7 +279,7 @@ public class PageLoadPipeline
         reportStage?.Invoke("Loading via browser...");
 
         var loadResult = await _pageLoader.LoadAsync(
-            new PageLoadRequest { Url = url, ForceBrowser = true },
+            new PageLoadRequest { Url = url, ForceBrowser = true, ForceRefresh = forReading, ReadThrough = forReading },
             cancellationToken).ConfigureAwait(false);
 
         _logger.LogDebug(
@@ -289,7 +308,7 @@ public class PageLoadPipeline
         reportStage?.Invoke("Extracting content...");
         PageBuildCache? lastBuildResult;
         Page page;
-        (page, lastBuildResult) = await BuildPageAsync(loadResult, url, cancellationToken).ConfigureAwait(false);
+        (page, lastBuildResult) = await BuildPageAsync(loadResult, url, forReading, cancellationToken).ConfigureAwait(false);
 
         // Bot challenge handling: if browser returned a challenge page in headed mode,
         // wait for the user to solve it in the visible browser window (interactive, must be synchronous)
@@ -299,7 +318,7 @@ public class PageLoadPipeline
             fetchMethod = challengeResult.FetchMethod;
             loadResult = challengeResult;
             _pageCache.Put(url, challengeResult);
-            (page, lastBuildResult) = await BuildPageAsync(challengeResult, url, cancellationToken).ConfigureAwait(false);
+            (page, lastBuildResult) = await BuildPageAsync(challengeResult, url, forReading, cancellationToken).ConfigureAwait(false);
         }
 
         // Content-quality fallback: if no content at all from HTTP/cached page, retry with browser
@@ -333,7 +352,7 @@ public class PageLoadPipeline
         // If so, return the current page immediately and schedule retries in the background.
         // The user can interact with the (possibly truncated) content while retries run.
         Task<PageLoadPipelineResult>? qualityRetryTask = null;
-        var needsQualityRetry = NeedsQualityRetry(page, fetchMethod, browserAvailable);
+        var needsQualityRetry = !forReading && NeedsQualityRetry(page, fetchMethod, browserAvailable);
 
         if (needsQualityRetry)
         {
@@ -364,9 +383,29 @@ public class PageLoadPipeline
     /// Returns both the page and the build cache snapshot for later storage.
     /// Used by ForceRefreshAsync and InteractiveRefreshAsync in BrowserOrchestrator.
     /// </summary>
+    /// <param name="loadResult">The loaded page.</param>
+    /// <param name="requestedUrl">The URL that was asked for.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The page and its build cache snapshot.</returns>
+    public Task<(Page Page, PageBuildCache? BuildResult)> BuildPageAsync(
+        PageLoadResult loadResult,
+        string requestedUrl,
+        CancellationToken cancellationToken)
+        => BuildPageAsync(loadResult, requestedUrl, forReading: false, cancellationToken);
+
+    /// <summary>
+    /// Builds a Page entity from a PageLoadResult; <paramref name="forReading"/> when the
+    /// page is to be read aloud (see <see cref="ChooseBody"/>).
+    /// </summary>
+    /// <param name="loadResult">The loaded page.</param>
+    /// <param name="requestedUrl">The URL that was asked for.</param>
+    /// <param name="forReading">The page is to be read aloud.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The page and its build cache snapshot.</returns>
     public async Task<(Page Page, PageBuildCache? BuildResult)> BuildPageAsync(
         PageLoadResult loadResult,
         string requestedUrl,
+        bool forReading,
         CancellationToken cancellationToken)
     {
         var metadata = loadResult.Metadata ?? new PageMetadata { Title = "Untitled" };
@@ -463,9 +502,11 @@ public class PageLoadPipeline
 
         page.SetLinkTree(tree);
 
-        // Skip content extraction for link list pages -- only the link tree matters.
+        // Skip content extraction for link list pages -- only the link tree matters --
+        // unless the page is to be read aloud and its laid-out body was found.
         ReadableContent? readable = null;
-        if (classification != PageClassification.LinkList)
+        var laidOut = LayoutBody.Read(loadResult.Html);
+        if (classification != PageClassification.LinkList || (forReading && laidOut != null))
         {
             // workspace-8qyo: a SAVED per-domain layout (user-tuned via 'L' or an
             // AI config that passed its self-test) is AUTHORITATIVE — apply it
@@ -473,7 +514,8 @@ public class PageLoadPipeline
             // heuristics it was tuned to fix. Misses fall through unchanged.
             // The saved-layout-then-heuristic steps live in ArticleHtmlExtraction so the
             // browser-extension capture parses a page exactly as this pipeline does.
-            (readable, _) = await ArticleHtmlExtraction.ExtractReadableAsync(
+            string source;
+            (readable, source) = await ArticleHtmlExtraction.ExtractReadableAsync(
                 loadResult.Html,
                 loadResult.Url ?? requestedUrl,
                 _contentExtractor,
@@ -494,7 +536,9 @@ public class PageLoadPipeline
             // paragraphs. We retry via the AI path; if AI returns nothing
             // useful, we keep the heuristic's low-quality content rather than
             // showing the user a blank reader.
+            // A page to be read aloud whose laid-out body was found needs no AI to find it.
             var needsAiEscalation = !string.IsNullOrEmpty(loadResult.Html)
+                && !(forReading && laidOut is { Words: >= LayoutBody.FallbackWords })
                 && PageClassifier.IsArticleUrlPattern(finalUrl)
                 && (readable == null || !ReadableContentExtractor.ValidateContentQuality(readable.Paragraphs));
 
@@ -511,6 +555,13 @@ public class PageLoadPipeline
                     readable = aiReadable;
                 }
             }
+
+            readable = ChooseBody(
+                readable,
+                source == ArticleHtmlExtraction.SourceSiteLayout,
+                laidOut,
+                metadata.Title,
+                forReading);
 
             if (readable != null)
             {
@@ -759,6 +810,42 @@ public class PageLoadPipeline
             cancellationToken).ConfigureAwait(false);
 
         return retryResult.Success ? retryResult : null;
+    }
+
+    /// <summary>
+    /// Picks the body to read from what the article extractor found and what the body
+    /// finder marked. To be read aloud, the body as laid out wins (it keeps the headings
+    /// and knows where the address points), unless a layout the user tuned for the site
+    /// exists or the laid-out body is much shorter than the extractor's (it took a side
+    /// column for the body). Otherwise the extractor's, with the laid-out body standing in
+    /// only when the extractor found nothing.
+    /// </summary>
+    /// <param name="extracted">What the article extractor found, or null.</param>
+    /// <param name="fromTunedLayout">The extractor used a layout saved for this site.</param>
+    /// <param name="laidOut">What the body finder marked, or null.</param>
+    /// <param name="pageTitle">The page's title, for a body with no headline.</param>
+    /// <param name="forReading">The page is to be read aloud.</param>
+    /// <returns>The content to show, or null.</returns>
+    internal static ReadableContent? ChooseBody(
+        ReadableContent? extracted,
+        bool fromTunedLayout,
+        LayoutBodyText? laidOut,
+        string? pageTitle,
+        bool forReading)
+    {
+        if (laidOut == null || laidOut.Paragraphs.Count == 0)
+        {
+            return extracted;
+        }
+
+        if (forReading)
+        {
+            return extracted != null && (fromTunedLayout || laidOut.Words < extracted.WordCount * 0.6)
+                ? extracted
+                : laidOut.ToContent(pageTitle, extracted);
+        }
+
+        return extracted ?? (laidOut.Words >= LayoutBody.FallbackWords ? laidOut.ToContent(pageTitle, null) : null);
     }
 
     /// <summary>

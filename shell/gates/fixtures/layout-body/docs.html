@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Configuring the sync daemon — Tidepool docs</title>
+<link rel="stylesheet" href="_site.css"><style>.docs{display:flex}.toc{width:240px;flex:0 0 240px;font:14px sans-serif;padding:24px;background:#f6f6f6}.content{flex:1;padding:24px 48px;max-width:760px}code{background:#eee}</style></head><body>
+<header class="topbar"><a href="/">Tidepool</a> <a href="/docs">Docs</a> <a href="/api">API</a> <a href="/blog">Blog</a> <input placeholder="Search the docs"></header>
+<div class="docs">
+<nav class="toc" aria-label="Documentation"><p><b>Getting started</b></p><ul><li><a href="/docs/install">Installing Tidepool on your computer</a></li><li><a href="/docs/first">Your first synchronised folder</a></li></ul><p><b>Configuration</b></p><ul><li><a href="/docs/sync">Configuring the sync daemon</a></li><li><a href="/docs/ignore">Ignoring files and folders</a></li></ul></nav>
+<div class="content" role="main">
+<nav class="breadcrumbs"><a href="/docs">Docs</a> › <a href="/docs/config">Configuration</a> › Sync daemon</nav>
+<h1>Configuring the sync daemon</h1>
+<p>The sync daemon runs in the background and keeps your folders in step. It reads its settings from a single file when it starts, and again whenever that file changes.</p>
+<h2 id="location"><a class="anchor" href="#location">#</a> Where the settings live</h2>
+<p>On a Mac the file is in your Library folder; on Linux it is in the configuration folder in your home directory. If the file does not exist, the daemon makes one with the defaults the first time it runs.</p>
+<pre><code>[daemon]
+interval = 30
+</code></pre>
+<h2 id="interval"><a class="anchor" href="#interval">#</a> How often it checks</h2>
+<p>The interval setting is how many seconds the daemon waits between checks for changes. Lower numbers notice changes sooner but use more battery on a laptop.</p>
+<table><thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>interval</td><td>30</td><td>Seconds between checks</td></tr>
+<tr><td>retries</td><td>5</td><td>Attempts before a sync is given up</td></tr></tbody></table>
+<h2 id="logs"><a class="anchor" href="#logs">#</a> Reading the logs</h2>
+<p>Every sync writes one line to the log, with the time, the folder and what changed. When something goes wrong the line says why, in plain words, so start there.</p>
+<div class="pagination"><a href="/docs/first">‹ Your first synchronised folder</a> <a href="/docs/ignore">Ignoring files and folders ›</a></div>
+</div></div>
+<footer class="foot">Tidepool is open source. <a href="/gh">Edit this page on GitHub</a></footer>
+</body></html>

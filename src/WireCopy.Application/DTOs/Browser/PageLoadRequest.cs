@@ -45,4 +45,10 @@ public record PageLoadRequest
     /// Unlike <see cref="ForceBrowser"/>, this still allows HTTP as a fallback.
     /// </summary>
     public bool PreferBrowser { get; init; }
+
+    /// <summary>
+    /// The page is loaded to be read aloud: the browser scrolls through it once before its
+    /// text is taken, so text that only arrives as it is scrolled into view is there.
+    /// </summary>
+    public bool ReadThrough { get; init; }
 }

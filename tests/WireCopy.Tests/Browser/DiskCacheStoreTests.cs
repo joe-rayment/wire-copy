@@ -242,6 +242,33 @@ public class DiskCacheStoreTests : IDisposable
     }
 
     [Fact]
+    public void WriteBuildCache_KeepsSectionHeadings()
+    {
+        var url = "https://example.com/docs/sync";
+        var buildCache = new PageBuildCache
+        {
+            Links = new List<LinkInfo>(),
+            Metadata = new PageMetadata { Title = "Sync" },
+            FinalUrl = url,
+            Classification = PageClassification.Article,
+            ClassificationVersion = 1,
+            CachedAt = DateTime.UtcNow,
+            ReadableContent = Domain.Entities.Browser.ReadableContent.CreateWithHeadings(
+                "Configuring sync",
+                new List<string> { "Intro text here.", "Where it lives", "In your Library folder." },
+                new[] { 1 },
+                "Ana"),
+        };
+
+        _store.WriteBuildCache(url, buildCache);
+
+        var loaded = _store.LoadAllBuildCaches()[UrlNormalizer.Normalize(url)].ReadableContent!;
+        loaded.Paragraphs.Should().Equal("Intro text here.", "Where it lives", "In your Library folder.");
+        loaded.HeadingIndexes.Should().BeEquivalentTo(new[] { 1 });
+        loaded.Author.Should().Be("Ana");
+    }
+
+    [Fact]
     public void WriteBuildCache_RoundTripsExtractionVersionAndLinkSignals()
     {
         // workspace-romy.9: ExtractionVersion gates stale caches, and the

@@ -1,0 +1,9 @@
+body { margin: 0; font: 17px/1.6 Georgia, serif; color: #222; }
+.topbar { background: #123; color: #fff; padding: 12px 24px; display: flex; gap: 18px; font: 14px sans-serif; }
+.topbar a { color: #fff; }
+.wrap { display: flex; gap: 40px; max-width: 1100px; margin: 0 auto; padding: 24px; }
+.main { flex: 1 1 680px; min-width: 0; }
+.side { flex: 0 0 280px; font: 14px/1.5 sans-serif; }
+.foot { background: #eee; padding: 24px; font: 13px sans-serif; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+h1 { font-size: 36px; line-height: 1.2; }

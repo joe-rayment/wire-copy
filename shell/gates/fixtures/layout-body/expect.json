@@ -1,0 +1,90 @@
+{
+  "article.html": {
+    "title": "The Quiet Return of the River Otter",
+    "body": [
+      "For most of the last century the river otter was a rumour on the lower Wend, a shape glimpsed at dusk that nobody could prove. This spring, for the first time in seventy years, a family of five was filmed on the gravel bar below the mill.",
+      "The return did not happen by accident. Twenty years of work on the water's quality, a ban on the worst of the traps, and a long argument with the farms upstream all had to come first.",
+      "H2 What changed on the water",
+      "Fish came back before the otters did. Surveys in 2015 counted trout in reaches that had held none since the 1970s, and where the fish went, the otters followed within a few seasons.",
+      "Volunteers walk the banks every month, looking for spraint and the five-toed prints in the mud. Their notebooks, now scanned, are the best record anyone has of how quickly a river can heal.",
+      "\"We stopped asking whether they would come back and started asking where they would turn up next,\" said one of the volunteers, who has walked the same stretch since 2004.",
+      "H2 What comes next",
+      "• A second survey of the upper reaches this autumn.",
+      "• New underpasses where the road crosses the river at Holm.",
+      "• A public count, open to anyone, next March.",
+      "None of it is guaranteed. A single bad summer of low water could undo a decade, and the farms upstream are still arguing about the buffer strips that keep the silt out."
+    ]
+  },
+  "docs.html": {
+    "title": "Configuring the sync daemon",
+    "body": [
+      "The sync daemon runs in the background and keeps your folders in step. It reads its settings from a single file when it starts, and again whenever that file changes.",
+      "H2 Where the settings live",
+      "On a Mac the file is in your Library folder; on Linux it is in the configuration folder in your home directory. If the file does not exist, the daemon makes one with the defaults the first time it runs.",
+      "H2 How often it checks",
+      "The interval setting is how many seconds the daemon waits between checks for changes. Lower numbers notice changes sooner but use more battery on a laptop.",
+      "Setting · Default · Meaning",
+      "interval · 30 · Seconds between checks",
+      "retries · 5 · Attempts before a sync is given up",
+      "H2 Reading the logs",
+      "Every sync writes one line to the log, with the time, the folder and what changed. When something goes wrong the line says why, in plain words, so start there."
+    ]
+  },
+  "docs.html#interval": {
+    "title": "Configuring the sync daemon",
+    "body": [
+      "The sync daemon runs in the background and keeps your folders in step. It reads its settings from a single file when it starts, and again whenever that file changes.",
+      "H2 Where the settings live",
+      "On a Mac the file is in your Library folder; on Linux it is in the configuration folder in your home directory. If the file does not exist, the daemon makes one with the defaults the first time it runs.",
+      ">> H2 How often it checks",
+      "The interval setting is how many seconds the daemon waits between checks for changes. Lower numbers notice changes sooner but use more battery on a laptop.",
+      "Setting · Default · Meaning",
+      "interval · 30 · Seconds between checks",
+      "retries · 5 · Attempts before a sync is given up",
+      "H2 Reading the logs",
+      "Every sync writes one line to the log, with the time, the folder and what changed. When something goes wrong the line says why, in plain words, so start there."
+    ]
+  },
+  "wiki.html": {
+    "title": "Lighthouse of Varn",
+    "body": [
+      "The Lighthouse of Varn is a stone tower on the northern headland of Varn Island, first lit in 1842. It guided ships through the narrow sound between the island and the mainland for more than a century.",
+      "H2 History",
+      "Work on the tower began in 1838 after three ships were lost on the headland in a single winter. The stone was quarried on the island itself and carried up the cliff on a railway built for the purpose.",
+      "The light was automated in 1961, and the last keeper left the island the following spring. The keepers' cottages are now a small museum, open in the summer months.",
+      "H2 Design",
+      "The tower is round, tapering from nine metres across at its base to five at the gallery. Its light can be seen for twenty nautical miles in clear weather."
+    ]
+  },
+  "forum.html": {
+    "title": "Best way to store sourdough starter while travelling?",
+    "body": [
+      "mara · 3 days ago",
+      "I am away for three weeks in June and do not want to lose a starter I have kept for six years. Has anyone dried theirs, or is the fridge enough for that long?",
+      "tomasz · 3 days ago",
+      "Dry some as insurance. Spread a thin layer on baking paper, leave it a day or two, then crumble it into a jar. It wakes up in a few days with fresh flour and water.",
+      "lee · 2 days ago",
+      "Three weeks in the fridge is fine in my experience. Feed it a stiff meal just before you go, so it has plenty to eat while it waits for you."
+    ]
+  },
+  "product.html": {
+    "title": "Harbor Kettle 1.7 L",
+    "body": [
+      "A steel kettle with a wide spout and a lid that opens all the way, so it is easy to fill and easy to clean. It boils a full jug in under four minutes.",
+      "H2 Details",
+      "• Capacity of one point seven litres, about seven cups.",
+      "• Brushed steel body with a cool-touch handle.",
+      "• Switches itself off when it boils or runs dry.",
+      "H2 Reviews",
+      "Quiet, quick and it looks good on the counter. The lid is the best part, no more burnt fingers when I fill it."
+    ]
+  },
+  "cookie-wall.html": {
+    "title": "Night trains are back in Europe",
+    "body": [
+      "Ten years ago the sleeper train looked finished, a romantic relic kept alive on a handful of routes. Now new lines open every season, and some sell out months ahead.",
+      "The reasons are partly practical. A train that leaves at nine in the evening and arrives at eight in the morning saves a night in a hotel as well as a flight.",
+      "They are also partly about how people want to travel. Many passengers say they simply like waking up somewhere new, with the whole day still ahead of them."
+    ]
+  }
+}

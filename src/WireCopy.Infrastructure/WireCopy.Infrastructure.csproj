@@ -17,6 +17,8 @@
     <!-- workspace-20vcl: what goes to the phone - the script that seals a page, and the guide that hands it over. -->
     <EmbeddedResource Include="Phone\seal.js" LogicalName="WireCopy.Phone.seal.js" />
     <EmbeddedResource Include="Phone\guide.html" LogicalName="WireCopy.Phone.guide.html" />
+    <!-- The body finder run in each page the browser loads: what of the page is its substance, in reading order. -->
+    <EmbeddedResource Include="Browser\layout-body.js" LogicalName="WireCopy.Browser.layout-body.js" />
   </ItemGroup>
 
   <ItemGroup>

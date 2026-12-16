@@ -54,6 +54,12 @@ public class ReadableContent
     /// </summary>
     public IReadOnlySet<int> HeadingIndexes { get; private set; } = new HashSet<int>();
 
+    /// <summary>
+    /// The paragraph reading aloud starts at when the page was opened to be read: the one
+    /// the page's address points at (its #fragment). 0, the top, for everything else.
+    /// </summary>
+    public int StartParagraph { get; private set; }
+
     /// <summary>True when the paragraph at <paramref name="index"/> is a section heading.</summary>
     public bool IsHeading(int index) => HeadingIndexes.Contains(index);
 
@@ -106,12 +112,20 @@ public class ReadableContent
     /// Creates readable content whose paragraphs include section headings, at the given
     /// indexes. Headings are not counted as body words.
     /// </summary>
-    public static ReadableContent CreateWithHeadings(string title, List<string> paragraphs, IEnumerable<int> headingIndexes)
+    public static ReadableContent CreateWithHeadings(
+        string title,
+        List<string> paragraphs,
+        IEnumerable<int> headingIndexes,
+        string? author = null,
+        DateTime? publishedDate = null,
+        bool isPaywalled = false,
+        int startParagraph = 0)
     {
         var headings = new HashSet<int>(headingIndexes ?? Array.Empty<int>());
         var body = paragraphs?.Where((_, i) => !headings.Contains(i)).ToList() ?? new List<string>();
-        var content = Create(title, string.Join("\n\n", body.Count > 0 ? body : paragraphs ?? new List<string>()), paragraphs!);
+        var content = Create(title, string.Join("\n\n", body.Count > 0 ? body : paragraphs ?? new List<string>()), paragraphs!, author, publishedDate, isPaywalled);
         content.HeadingIndexes = headings;
+        content.StartParagraph = Math.Clamp(startParagraph, 0, Math.Max(0, content.Paragraphs.Count - 1));
         return content;
     }
 

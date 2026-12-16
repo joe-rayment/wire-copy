@@ -355,6 +355,9 @@ internal sealed class DiskCacheStore
                 persisted.ReadableCleanedText = buildCache.ReadableContent.CleanedText;
                 persisted.ReadableParagraphs = buildCache.ReadableContent.Paragraphs.ToList();
                 persisted.ReadableIsPaywalled = buildCache.ReadableContent.IsPaywalled;
+                persisted.ReadableHeadingIndexes = buildCache.ReadableContent.HeadingIndexes.Count > 0
+                    ? buildCache.ReadableContent.HeadingIndexes.Order().ToList()
+                    : null;
             }
 
             if (buildCache.HierarchyConfig != null)
@@ -493,13 +496,22 @@ internal sealed class DiskCacheStore
                 if (!string.IsNullOrEmpty(persisted.ReadableCleanedText)
                     && persisted.ReadableParagraphs is { Count: > 0 })
                 {
-                    readableContent = ReadableContent.Create(
-                        persisted.ReadableTitle ?? metadata.Title ?? "Untitled",
-                        persisted.ReadableCleanedText,
-                        persisted.ReadableParagraphs,
-                        persisted.ReadableAuthor,
-                        persisted.ReadablePublishedDate,
-                        persisted.ReadableIsPaywalled);
+                    // Section headings found in the page as it was laid out stay headings.
+                    readableContent = persisted.ReadableHeadingIndexes is { Count: > 0 } headings
+                        ? ReadableContent.CreateWithHeadings(
+                            persisted.ReadableTitle ?? metadata.Title ?? "Untitled",
+                            persisted.ReadableParagraphs,
+                            headings,
+                            persisted.ReadableAuthor,
+                            persisted.ReadablePublishedDate,
+                            persisted.ReadableIsPaywalled)
+                        : ReadableContent.Create(
+                            persisted.ReadableTitle ?? metadata.Title ?? "Untitled",
+                            persisted.ReadableCleanedText,
+                            persisted.ReadableParagraphs,
+                            persisted.ReadableAuthor,
+                            persisted.ReadablePublishedDate,
+                            persisted.ReadableIsPaywalled);
                 }
 
                 var buildCache = new PageBuildCache
@@ -733,6 +745,9 @@ internal sealed class DiskCacheStore
         public List<string>? ReadableParagraphs { get; set; }
 
         public bool ReadableIsPaywalled { get; set; }
+
+        // Which paragraphs are section headings; absent when none are.
+        public List<int>? ReadableHeadingIndexes { get; set; }
     }
 
     internal sealed class PersistedLinkInfo
