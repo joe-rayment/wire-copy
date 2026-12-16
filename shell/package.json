@@ -34,6 +34,7 @@
       "lens-preload.js",
       "drop.js",
       "channel.js",
+      "link-file.js",
       "term.html",
       "overlay.html",
       "launcher/**",
@@ -98,6 +99,12 @@
         "role": "Viewer",
         "rank": "Alternate",
         "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      },
+      {
+        "ext": "webloc",
+        "name": "Web address",
+        "role": "Viewer",
+        "rank": "Alternate"
       }
     ]
   }

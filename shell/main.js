@@ -17,6 +17,7 @@ const path = require('path')
 const os = require('os')
 const fs = require('fs')
 const channel = require('./channel')
+const linkFile = require('./link-file')
 
 // Shell deps are PER-PLATFORM (this repo dir is shared across machines; Electron and
 // node-pty binaries are platform-specific). Prefer deps/<platform>-<arch>/node_modules;
@@ -183,7 +184,13 @@ function flushDocuments () {
 function openDocuments (paths) {
   const existing = []
   for (const p of paths || []) {
-    try { if (typeof p === 'string' && p && fs.existsSync(p)) existing.push(path.resolve(p)) } catch {}
+    try {
+      if (typeof p !== 'string' || !p || !fs.existsSync(p)) continue
+      // A saved web address (a .webloc, as a browser makes when its address is dragged to
+      // the desktop) is not a document: its page is read aloud.
+      if (linkFile.isLinkFile(p)) { readPageAloud(linkFile.webAddressIn(p)); continue }
+      existing.push(path.resolve(p))
+    } catch {}
   }
   if (!existing.length) return
   if (state.win && !state.win.isDestroyed()) {
@@ -257,16 +264,50 @@ app.on('web-contents-created', (_e, wc) => {
 // The hint shown in the app's own panes while a file is over the window. drop.js sends a
 // heartbeat while the drag is over any page; the hint goes when the beats stop.
 let dropHintTimer = null
-let dropHintOn = false
-function showDropHint (on) {
-  if (on === dropHintOn) return
-  dropHintOn = on
+let dropHintOn = null
+function showDropHint (on, kind) {
+  const want = on ? (kind === 'link' ? 'link' : 'file') : null
+  if (want === dropHintOn) return
+  dropHintOn = want
   for (const v of [state.termView, state.launcherView, state.linkView]) {
-    try { if (v && !v.webContents.isDestroyed()) v.webContents.send('doc:hint', on) } catch {}
+    try { if (v && !v.webContents.isDestroyed()) v.webContents.send('doc:hint', !!want, want) } catch {}
   }
 }
-ipcMain.on('doc:drag', () => {
-  showDropHint(true)
+// ── Pages read aloud ────────────────────────────────────────────────────────────────
+// A web address dropped on the window, or a .webloc dropped on the window or the icon:
+// the reader loads the page and reads it aloud from where its text starts. The live
+// pane stays as it was: the person follows along in their own browser. Only the newest
+// address waits for the TUI; the address is never logged.
+const pagesToRead = { waiting: null, handedAt: 0, handed: '' }
+function webAddress (url) {
+  try {
+    const u = new URL(String(url || ''))
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null
+  } catch { return null }
+}
+function readPageAloud (url) {
+  const href = webAddress(url)
+  if (!href) return
+  // The same address handed over twice in a moment (a drop and a .webloc of it, a double
+  // report) is read once.
+  const now = Date.now()
+  if (href === pagesToRead.handed && now - pagesToRead.handedAt < 1500) return
+  pagesToRead.handed = href
+  pagesToRead.handedAt = now
+  // The reader takes the keyboard back if the page had it, so stop/skip/speed keys work.
+  if (state.termView && state.mode === 'browser') setMode('reader')
+  pagesToRead.waiting = href
+  flushPagesToRead()
+}
+function flushPagesToRead () {
+  if (!documents.tuiReady || !state.channelServer || !pagesToRead.waiting) return
+  const url = pagesToRead.waiting
+  pagesToRead.waiting = null
+  state.channelServer.broadcast('readPage', { url })
+}
+
+ipcMain.on('doc:drag', (_e, kind) => {
+  showDropHint(true, kind)
   clearTimeout(dropHintTimer)
   dropHintTimer = setTimeout(() => showDropHint(false), 900)
 })
@@ -275,6 +316,25 @@ ipcMain.on('doc:drop', (_e, paths) => {
   showDropHint(false)
   if (Array.isArray(paths)) openDocuments(paths)
 })
+// A web address dropped on the window from outside the app: the page is read aloud.
+ipcMain.on('page:drop', (_e, url) => {
+  clearTimeout(dropHintTimer)
+  showDropHint(false)
+  readPageAloud(url)
+})
+// drop.js in every pane says when a drag starts or ends in it; every pane is told, so a
+// link dragged out of a site in the live pane is never taken as one dropped from outside.
+// A drag whose end was never reported (its page went away mid-drag) stops counting after
+// a few minutes.
+let dragInsideTimer = null
+function tellDragInside (on) {
+  clearTimeout(dragInsideTimer)
+  if (on) dragInsideTimer = setTimeout(() => tellDragInside(false), 5 * 60 * 1000)
+  for (const wc of webContents.getAllWebContents()) {
+    try { if (!wc.isDestroyed()) wc.send('drag:inside', !!on) } catch {}
+  }
+}
+ipcMain.on('drag:inside', (_e, on) => tellDragInside(on))
 
 // One instance only: the TUI owns a shared browser profile + wirecopy.db.
 // app.exit (not quit): quit() is async and pre-ready it can leave the process lingering.
@@ -1596,7 +1656,8 @@ app.whenReady().then(() => {
         // The TUI is listening: hand over any document that arrived while it was starting.
         documents.tuiReady = true
         setImmediate(flushDocuments)
-        return { cdpEndpoint: `http://127.0.0.1:${CDP_PORT}`, caps: { pickPath: true, documents: true } }
+        setImmediate(flushPagesToRead)
+        return { cdpEndpoint: `http://127.0.0.1:${CDP_PORT}`, caps: { pickPath: true, documents: true, readPage: true } }
       },
       pickPath: p => pickPath(p || {}),
       // workspace-5i3dy: can the browser the pages load in look this name up? The TUI's

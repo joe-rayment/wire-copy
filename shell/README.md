@@ -155,7 +155,11 @@ runtime deps, and runs electron-builder. The package:
   which is on by default; a build that turns it off must ship the driver's Node again;
 - keeps the **Chromium sandbox ON** (a bare launch in a sandbox-less container aborts; the
   `--no-sandbox` argv is strictly container/CI launch input, never baked);
-- writes logs + TUI state under the OS userData dir instead of the repo.
+- writes logs + TUI state under the OS userData dir instead of the repo;
+- declares PDF, Word, PowerPoint and `.webloc` files, so the Dock icon / file manager hands
+  them over; a `.webloc` is read by `link-file.js` (XML and binary property lists) and its
+  page is read aloud (`readPage` on the control channel, as a web address dropped on the
+  window is; drop.js tells a link dragged in from outside from one dragged inside the app).
 
 macOS artifacts (zip, arm64/x64, unsigned per the v1 install plan) build with the same
 script **on a mac host** — cross-building from linux can't produce the native node-pty
