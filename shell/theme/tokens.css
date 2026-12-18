@@ -110,6 +110,10 @@ html[data-screen="launcher"] {
   --tr-glow-rgb: 0, 215, 255;
 }
 
+/* The second face of the stack ships too: it has the marks JetBrains Mono lacks (▱ ◐ ★ ♪ ✔
+   ✦ ↻), so they are the same glyphs on every platform, in the panes and in the terminal. */
+@font-face { font-family: 'DejaVu Sans Mono'; src: url('../fonts/DejaVuSansMono.woff2') format('woff2'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'DejaVu Sans Mono'; src: url('../fonts/DejaVuSansMono-Bold.woff2') format('woff2'); font-weight: 700; font-style: normal; }
 @font-face {
   font-family: 'JetBrains Mono';
   src: url('../fonts/JetBrainsMono-Regular.woff2') format('woff2');

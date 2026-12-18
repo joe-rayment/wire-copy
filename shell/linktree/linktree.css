@@ -101,7 +101,14 @@
   overflow: hidden;
   color: var(--tr-dim);
 }
-.section.selected .s-name { color: var(--tr-white); }
+/* The lit header's name is lit the way a lit row is: the selection's own ground under the
+   selection's own text colour, so it reads in every theme. */
+.section.selected .s-name,
+.section.included.selected .s-name {
+  color: var(--tr-white);
+  background: var(--tr-sel-bg);
+  box-shadow: 0 0 0 3px var(--tr-sel-bg);
+}
 
 /* ── Footer ─────────────────────────────────────────────────────────────── */
 /* A message (state.footerHint) keeps to the footer's one line: see hintHtml. */
@@ -149,7 +156,6 @@
   border-color: var(--tr-routine, var(--tr-green));
   font-weight: 700;
 }
-.section.included.selected .s-name { color: var(--tr-white); }
 
 /* A story picked as a position carries a slot badge, a pill on the headline's own line like
    the header's chip; the headline turns muted so it reads as a placeholder. The row's height

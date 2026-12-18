@@ -1018,15 +1018,23 @@ internal class StatusBarRenderer
                 segments.Add(new StatusSegment(" ", StatusStyle.Dim));
             }
 
-            segments.Add(new StatusSegment(hints[i].Key, StatusStyle.Accent));
-
-            // Design statusbar spec (workspace-7t0a.4): ':action' reads in med
-            // green SecondaryText — Dim (#005f00) was near-invisible.
-            segments.Add(new StatusSegment($":{hints[i].Action}", StatusStyle.Secondary));
+            segments.AddRange(KeyHint(hints[i].Key, hints[i].Action, StatusStyle.Secondary));
         }
 
         return segments.ToArray();
     }
+
+    /// <summary>
+    /// One key hint, written as the panes write it (workspace-knw9x.6): the key in brackets,
+    /// then what it does — "[Enter]:open". The key is the accent; the brackets are quiet.
+    /// </summary>
+    private static StatusSegment[] KeyHint(string key, string action, StatusStyle actionStyle) =>
+    [
+        new StatusSegment("[", StatusStyle.Dim),
+        new StatusSegment(key, StatusStyle.Accent),
+        new StatusSegment("]", StatusStyle.Dim),
+        new StatusSegment($":{action}", actionStyle),
+    ];
 
     private static StatusItem BuildHelpItem(NavigationContext context)
     {
@@ -1037,15 +1045,7 @@ internal class StatusBarRenderer
                 Channel = StatusChannel.Hint,
                 Variants = new[]
                 {
-                    new[]
-                    {
-                        new StatusSegment("\u25c0/\u25b6", StatusStyle.Accent),
-                        new StatusSegment(":cycle ", StatusStyle.Dim),
-                        new StatusSegment("Enter", StatusStyle.Accent),
-                        new StatusSegment(":save ", StatusStyle.Dim),
-                        new StatusSegment("Esc", StatusStyle.Accent),
-                        new StatusSegment(":cancel", StatusStyle.Dim),
-                    },
+                    FormatHintSegments([("\u25c0/\u25b6", "cycle"), ("Enter", "save"), ("Esc", "cancel")]),
                     new[]
                     {
                         new StatusSegment("\u25c0/\u25b6", StatusStyle.Accent),
@@ -1063,11 +1063,7 @@ internal class StatusBarRenderer
             Channel = StatusChannel.Hint,
             Variants = new[]
             {
-                new[]
-                {
-                    new StatusSegment("?", StatusStyle.Accent),
-                    new StatusSegment(":help", StatusStyle.Dim),
-                },
+                KeyHint("?", "help", StatusStyle.Dim),
                 new[] { new StatusSegment("?", StatusStyle.Accent) },
             },
         };
@@ -1208,8 +1204,7 @@ internal class StatusBarRenderer
     private static string FormatHints(ThemePalette p, (string Key, string Action)[] hints)
     {
         // Design statusbar spec (workspace-7t0a.4): key cyan, ':action' med green.
-        return string.Join(" ", hints.Select(h =>
-            $"{p.GetAccentFg().AnsiFg}{h.Key}{Reset}{p.SecondaryText.AnsiFg}:{h.Action}{Reset}"));
+        return PaintSegments(FormatHintSegments(hints), p);
     }
 
     private static string GetActionVerb(HumanActionVariant variant)

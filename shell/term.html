@@ -1,21 +1,14 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Wire Copy</title>
+<link rel="stylesheet" href="theme/tokens.css">
 <style>
-  /* Styling WE own — no user terminal dictates any of this. */
-  /* Bundled brand font (workspace-vcpf): identical cell metrics + glyph coverage on
-     every platform — braille spinners U+28xx, box drawing, ▌★⇒ all ship with the app;
-     color emoji (🎧) intentionally falls through to the platform emoji font. */
-  /* WOFF2, not TTF (workspace-o8wex): the explicit document.fonts.load gate below holds
-     term:ready — and therefore the corrective pty resize and the first correct frame —
-     until both faces have downloaded, so their size is on the boot path. 677KB of raw
-     TrueType becomes 292KB of WOFF2. The conversion is lossless and was verified as such
-     rather than assumed: identical cmap (3322/3261 entries), identical glyph order,
-     identical advance widths and head/hhea metrics, and ZERO differing glyph outlines,
-     so the cell box xterm measures cannot move. */
-  @font-face { font-family: 'WireCopy Mono'; src: url('fonts/DejaVuSansMono.woff2') format('woff2'); font-weight: normal; font-style: normal; }
-  @font-face { font-family: 'WireCopy Mono'; src: url('fonts/DejaVuSansMono-Bold.woff2') format('woff2'); font-weight: bold; font-style: normal; }
-  html, body { margin: 0; height: 100%; background: #000000; overflow: hidden; }
+  /* Styling WE own — no user terminal dictates any of this. The typeface is the theme's
+     (theme/tokens.css, --tr-font-mono): the same variable the panes are set in, so what is
+     still drawn as terminal text (the reader, the logs) reads as the same app. Both faces
+     ship with the app as WOFF2, and term:ready waits for them (the document.fonts.load gate
+     below), so their size is on the boot path. */
+  html, body { margin: 0; height: 100%; background: var(--tr-bg-pure, #000000); overflow: hidden; }
   #pad  { height: 100%; box-sizing: border-box; padding: 16px 8px 8px 16px; }
   #term { height: 100%; }
   .xterm .xterm-viewport { background: transparent !important; }
@@ -95,12 +88,12 @@
   // fallback only (e.g. while the bundled files are missing in a broken install).
   const params = new URLSearchParams(location.search)
   const plat = params.get('plat') || 'linux'
-  const FALLBACKS = plat === 'darwin'
-    ? "'SF Mono', Menlo, Monaco, monospace"
-    : plat === 'win32'
-      ? "'Cascadia Mono', Consolas, monospace"
-      : "'DejaVu Sans Mono', 'Noto Sans Mono', 'Liberation Mono', monospace"
-  const FONT_STACK = `'WireCopy Mono', ${FALLBACKS}`
+  // The theme's typeface, then the platform's own monospace for anything neither bundled
+  // face has (colour emoji falls through to the platform's emoji font).
+  const THEME_FONT = getComputedStyle(document.documentElement).getPropertyValue('--tr-font-mono').trim()
+  const PLATFORM_FONT = plat === 'darwin' ? "'SF Mono', Menlo, Monaco" : plat === 'win32' ? "'Cascadia Mono', Consolas" : "'Noto Sans Mono', 'Liberation Mono'"
+  const FONT_STACK = `${THEME_FONT || 'monospace'}, ${PLATFORM_FONT}, monospace`
+  const FONT_FACES = FONT_STACK.split(',').slice(0, 2).map(f => f.trim())
   const FONT_PX = Number(params.get('font')) || 18
   const term = new Terminal({
     fontFamily: FONT_STACK,
@@ -148,10 +141,10 @@
   term.loadAddon(fit)
   // The bundled font MUST be resolved before xterm measures its cell box — measuring
   // against the fallback caches wrong metrics and the first paint renders off-grid.
-  Promise.all([
-    document.fonts.load(`${FONT_PX}px 'WireCopy Mono'`),
-    document.fonts.load(`bold ${FONT_PX}px 'WireCopy Mono'`)
-  ]).catch(() => {}).then(() => {
+  Promise.all(FONT_FACES.flatMap(face => [
+    document.fonts.load(`${FONT_PX}px ${face}`),
+    document.fonts.load(`bold ${FONT_PX}px ${face}`)
+  ])).catch(() => {}).then(() => {
   term.open(document.getElementById('term'))
   // OSC 52 (ESC ] 52 ; c ; <base64> BEL): the TUI's copy-to-clipboard (log viewer 'c').
   // xterm.js ignores it by default, so the copy silently went nowhere; hand it to Electron.
@@ -237,11 +230,19 @@
   }
 
   // Gate/debug hooks (read-only introspection of the pane).
-  // Routine colour mode (workspace-wyvga.2): foreground only. Background, cursor and the
-  // ANSI 0-15 table stay as built; the TUI emits explicit 256-colour codes for everything else.
-  window.__uiMode = (mode, variant) => {
-    const fg = mode !== 'routine' ? '#00d700' : (variant === 'cyan' ? '#00d7ff' : '#ffaf00')
-    term.options.theme = { ...term.options.theme, foreground: fg }
+  // The colours the terminal itself supplies: its ground, the colour of text the app did
+  // not colour, and the cursor. Routine mode changes the text colour only; a theme
+  // (workspace-knw9x.6: palette = the theme's colours by token name, or null) may change all
+  // three. The ANSI 0-15 table stays as built; the app emits 256-colour codes for the rest.
+  window.__uiMode = (mode, variant, palette) => {
+    const p = palette || {}
+    const routineFg = variant === 'cyan' ? '#00d7ff' : '#ffaf00'
+    term.options.theme = {
+      ...term.options.theme,
+      background: p['bg-pure'] || '#000000',
+      foreground: mode === 'routine' ? routineFg : (p.green || '#00d700'),
+      cursor: p.bright || '#ff87d7'
+    }
     document.documentElement.dataset.mode = mode === 'routine' ? 'routine' : 'normal'
     document.documentElement.dataset.variant = variant === 'cyan' ? 'cyan' : 'amber'
   }

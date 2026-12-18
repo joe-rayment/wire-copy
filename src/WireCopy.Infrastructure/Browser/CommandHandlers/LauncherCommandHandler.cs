@@ -256,6 +256,11 @@ internal static class LauncherCommandHandler
                 await HandleGoToUrl(ctx, options, ct).ConfigureAwait(false);
                 break;
 
+            case CommandType.CycleTheme:
+                // The launcher's own keys said Ctrl+P cycles the theme; it did nothing here.
+                await ViewCommandHandler.HandleCycleTheme(ctx, options, ct).ConfigureAwait(false);
+                break;
+
             case CommandType.OpenCommandLine:
             {
                 var input = await PaneAsk.LineAsync(ctx, ":", ct).ConfigureAwait(false);

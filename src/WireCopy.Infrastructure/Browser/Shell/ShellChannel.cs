@@ -146,6 +146,10 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
         => await RequestAsync("uiMode", new { mode, modeVariant }).ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task SendThemeAsync(IReadOnlyDictionary<string, string>? palette, CancellationToken cancellationToken = default)
+        => await RequestAsync("theme", new { palette }).ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task SendLauncherStateAsync(bool visible, LauncherViewState? state, CancellationToken cancellationToken = default)
         => await RequestAsync("launcherState", new { visible, state }).ConfigureAwait(false);
 

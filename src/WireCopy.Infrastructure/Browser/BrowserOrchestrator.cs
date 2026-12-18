@@ -486,6 +486,7 @@ public partial class BrowserOrchestrator : IBrowserService
             var routine = modeService.Current == UiMode.Routine;
             var variant = _themeProvider.BaseTheme == Domain.Enums.Browser.ThemeName.Amber ? "cyan" : "amber";
             _ = _shellChannel?.SendUiModeAsync(routine ? "routine" : "normal", variant);
+            _ = _shellChannel?.SendThemeAsync(Themes.PanePalette.For(_themeProvider.CurrentTheme));
         }
 
         modeService.Changed += () =>

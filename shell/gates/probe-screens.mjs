@@ -141,6 +141,20 @@ const taller = (pane, css) => pane.eval(`(() => { const s = document.createEleme
 const undo = pane => pane.eval(`(() => { const s = document.getElementById('probe-css'); if (s) s.remove(); document.documentElement.style.setProperty('--probe', String(Date.now())); return 1 })()`)
 
 const TOURS = {
+  // Ctrl+P: the theme, on a pane, on the story list and in the reader (terminal text).
+  themes: [
+    ['theme-phosphor-launcher'],
+    ['theme-amber-launcher', 'ctrl+p', 1200],
+    ['-', T('1'), 'Return', 6000],
+    ['theme-amber-stories'],
+    ['theme-amber-reader', 'Tab', 2500],
+    ['theme-dracula-reader', 'ctrl+p', 1200],
+    ['theme-dracula-stories', 'Tab', 2000],
+    ['theme-light-stories', 'ctrl+p', 1200],
+    ['theme-light-reader', 'Tab', 2000],
+    ['theme-phosphor-reader', 'ctrl+p', 1200],
+    ['theme-phosphor-stories', 'Tab', 2000]
+  ],
   // The site-layout chooser (g l) over a story list.
   wizard: [
     ['-', T('1'), 'Return', 6000],

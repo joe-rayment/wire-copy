@@ -97,6 +97,17 @@ public interface IShellChannel
     Task SendUiModeAsync(string mode, string modeVariant, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Tells the shell which theme's colours to draw everything in (workspace-knw9x.6): each
+    /// colour by its name in the shell's stylesheet, or null for the stylesheet's own.
+    /// Fire-and-forget; never throws. A channel without a shell does nothing, the default.
+    /// </summary>
+    /// <param name="palette">The colours, or null.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task that completes once the shell has been told.</returns>
+    Task SendThemeAsync(IReadOnlyDictionary<string, string>? palette, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    /// <summary>
     /// Pushes the launcher's view-model to the shell so it can render the launcher as an HTML
     /// pane (workspace-0jxo). <paramref name="visible"/> is true on every launcher render/state
     /// change (carrying <paramref name="state"/>), and false — with a null <paramref name="state"/> —

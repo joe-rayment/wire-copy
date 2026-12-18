@@ -368,6 +368,7 @@ const state = {
   pageView: null,     // the visible "lens" pane
   launcherView: null, // display-only launcher pane (workspace-wak1s) — never focused, mirrors the TUI launcher screen
   uiMode: { mode: 'normal', modeVariant: 'amber' }, // last uiMode from the TUI (routine colour mode); replayed to late-loading views
+  palette: null, // the theme's colours by token name (Ctrl+P), or null for the stylesheet's own; replayed like uiMode
   launcherMsg: null,  // last launcherState params from the TUI (visibility + opaque state), forwarded verbatim
   linkView: null,     // display-only link-tree pane (workspace-vingi) — same doctrine, tracks the terminal region
   linkTreeMsg: null,  // last linkTreeState params from the TUI, forwarded verbatim
@@ -653,10 +654,30 @@ function applyUiMode (only) {
     if (!view || view.webContents.isDestroyed() || view.webContents.isLoading()) return
     view.webContents.executeJavaScript(js).catch(() => {})
   }
-  const set = `document.documentElement.dataset.mode=${JSON.stringify(m)};document.documentElement.dataset.variant=${JSON.stringify(v)}`
-  if (!only || only === 'term') run(state.termView, `window.__uiMode&&window.__uiMode(${JSON.stringify(m)},${JSON.stringify(v)})`)
+  // The theme's colours are the stylesheet's variables set on <html> (theme/tokens.css), the
+  // same way in every view; with no palette they are taken off and the stylesheet's own show.
+  const pal = JSON.stringify(state.palette)
+  const paint = `(()=>{const s=document.documentElement.style,p=${pal};for(const k of ${JSON.stringify(PALETTE_KEYS)}){if(p&&p[k])s.setProperty('--tr-'+k,p[k]);else s.removeProperty('--tr-'+k)}})()`
+  const set = `document.documentElement.dataset.mode=${JSON.stringify(m)};document.documentElement.dataset.variant=${JSON.stringify(v)};${paint}`
+  if (!only || only === 'term') run(state.termView, `${paint};window.__uiMode&&window.__uiMode(${JSON.stringify(m)},${JSON.stringify(v)},${pal})`)
   if (!only || only === 'overlay') run(state.overlayView, set)
   if (!only || only === 'handle') run(state.handleView, set)
+  // The two panes take the mode from their own state; the theme's colours come this way.
+  if (!only || only === 'launcher') run(state.launcherView, paint)
+  if (!only || only === 'linktree') run(state.linkView, paint)
+}
+
+// The colours a theme may set, by their names in theme/tokens.css, and what a value may
+// look like: anything else in a palette is dropped before it reaches a page.
+const PALETTE_KEYS = ['green', 'med', 'bright', 'muted', 'dim', 'cyan', 'white', 'sel-bg', 'success', 'amber', 'red',
+  'hi-bg', 'hi-fg', 'bg', 'bg-pure', 'glow-rgb']
+function cleanPalette (p) {
+  if (!p || typeof p !== 'object') return null
+  const out = {}
+  for (const k of PALETTE_KEYS) {
+    if (typeof p[k] === 'string' && /^(#[0-9a-f]{6}|\d{1,3}, \d{1,3}, \d{1,3})$/i.test(p[k])) out[k] = p[k]
+  }
+  return Object.keys(out).length ? out : null
 }
 
 function applyHandleVisibility () {
@@ -1583,6 +1604,8 @@ app.whenReady().then(() => {
     forwardToTerm(input)
   })
   state.launcherView.webContents.on('focus', () => setTimeout(() => focusTerm(), 30))
+  state.launcherView.webContents.on('did-finish-load', () => applyUiMode('launcher'))
+  state.linkView.webContents.on('did-finish-load', () => applyUiMode('linktree'))
   // Link-tree pane: identical display-only treatment (workspace-vingi) — every key
   // forwards to the pty so j/k/Enter/s/Tab keep driving the TUI underneath.
   state.linkView.webContents.on('before-input-event', (e, input) => {
@@ -1725,6 +1748,13 @@ app.whenReady().then(() => {
       // Cached so a view that (re)loads later is coloured on load.
       uiMode: p => {
         state.uiMode = { mode: p.mode === 'routine' ? 'routine' : 'normal', modeVariant: p.modeVariant === 'cyan' ? 'cyan' : 'amber' }
+        applyUiMode()
+        return {}
+      },
+      // The theme's colours (workspace-knw9x.6): {palette: {green: '#ffaf00', …} | null}.
+      // Cached like uiMode, and painted into every view.
+      theme: p => {
+        state.palette = cleanPalette(p.palette)
         applyUiMode()
         return {}
       },

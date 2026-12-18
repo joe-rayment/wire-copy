@@ -117,17 +117,19 @@ internal static class ViewCommandHandler
                 : $"Theme: {ctx.ThemeProvider.CurrentTheme}",
             new[] { new StatusKeyHint(KeyFor(CommandType.CycleTheme), "next") });
         ctx.LineCacheManager.InvalidateLineCache();
-        if (routineShowing)
+        using var scope = ctx.ScopeFactory.CreateScope();
+        if (scope.ServiceProvider.GetService<IShellChannel>() is { } shell)
         {
-            // The routine variant follows the saved base (cyan when the base is Amber), so a
-            // Ctrl+P in routine mode can flip it: tell the shell (xterm, overlay, handle) too.
-            using var scope = ctx.ScopeFactory.CreateScope();
-            var shell = scope.ServiceProvider.GetService<IShellChannel>();
-            if (shell is not null)
+            if (routineShowing)
             {
+                // The routine variant follows the saved base (cyan when the base is Amber), so a
+                // Ctrl+P in routine mode can flip it: tell the shell (xterm, overlay, handle) too.
                 var variant = ctx.ThemeProvider.CurrentTheme == Domain.Enums.Browser.ThemeName.RoutineCyan ? "cyan" : "amber";
                 await shell.SendUiModeAsync("routine", variant, ct).ConfigureAwait(false);
             }
+
+            // The panes, the rail and the terminal's ground take the theme's colours as well.
+            await shell.SendThemeAsync(Themes.PanePalette.For(ctx.ThemeProvider.CurrentTheme), ct).ConfigureAwait(false);
         }
 
         await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
