@@ -239,8 +239,16 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
                 }
 
                 stall.Report(stageKey + " loading");
+                var waitingKey = stageKey;
                 var (status, matchCount, diagnostic, todaysHeading) =
-                    await ResolveStepAsync(step, assembled, seen, pages, stall, ct).ConfigureAwait(false);
+                    await ResolveStepAsync(
+                        step,
+                        assembled,
+                        seen,
+                        pages,
+                        stall,
+                        (hint, detail) => _tracker?.SetStage(recipe.Id, waitingKey, RoutineRunStageState.Waiting, hint, detail),
+                        ct).ConfigureAwait(false);
                 stall.Report(stageKey + " " + status);
                 _logger.LogInformation(
                     "{Section:l}: {Status:l}, {Count} stories{Diagnostic:l}",
@@ -383,6 +391,27 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
             out var seconds) && seconds >= 0
             ? TimeSpan.FromSeconds(seconds)
             : TimeSpan.FromMinutes(60);
+
+    /// <summary>
+    /// workspace-px75e: how long a run waits between looks at a page that lists an earlier print
+    /// edition; <c>WIRECOPY_ROUTINE_EDITION_RECHECK_SECONDS</c> overrides it.
+    /// </summary>
+    private static TimeSpan EditionRecheckEvery() => SecondsSetting("WIRECOPY_ROUTINE_EDITION_RECHECK_SECONDS", TimeSpan.FromMinutes(20), atLeast: 1);
+
+    /// <summary>
+    /// workspace-px75e: how long a run waits in all for today's print edition;
+    /// <c>WIRECOPY_ROUTINE_EDITION_WAIT_SECONDS</c> overrides it, 0 never waits.
+    /// </summary>
+    private static TimeSpan EditionWaitBudget() => SecondsSetting("WIRECOPY_ROUTINE_EDITION_WAIT_SECONDS", TimeSpan.FromHours(6), atLeast: 0);
+
+    private static TimeSpan SecondsSetting(string variable, TimeSpan fallback, double atLeast) =>
+        double.TryParse(
+            Environment.GetEnvironmentVariable(variable),
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var seconds) && seconds >= atLeast
+            ? TimeSpan.FromSeconds(seconds)
+            : fallback;
 
     /// <summary>The pause between tries of a page that would not load; <c>WIRECOPY_ROUTINE_LOAD_RETRY_SECONDS</c> overrides it.</summary>
     private static TimeSpan LoadRetryDelay() =>
@@ -570,7 +599,11 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
     /// up yet) is tried again a few times before the step is given up (workspace-wxll0.3).
     /// </summary>
     private async Task<UnattendedSectionLoad> LoadPageOnceAsync(
-        string url, Dictionary<string, UnattendedSectionLoad> pages, RunStallWatchdog stall, CancellationToken cancellationToken)
+        string url,
+        Dictionary<string, UnattendedSectionLoad> pages,
+        RunStallWatchdog stall,
+        Action<string, string> saysWaiting,
+        CancellationToken cancellationToken)
     {
         if (pages.TryGetValue(url, out var kept))
         {
@@ -600,9 +633,100 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
 
         if (load.Outcome == LoadOutcome.Ok)
         {
+            load = await WaitForTodaysEditionAsync(url, load, saysWaiting, stall, cancellationToken).ConfigureAwait(false);
+        }
+
+        // A page that stayed on an old edition is kept too: the other sections on it must not wait again.
+        if (load.Outcome == LoadOutcome.Ok || load.StaleEdition is not null)
+        {
             pages[url] = load;
         }
 
+        return load;
+    }
+
+    /// <summary>
+    /// workspace-px75e: a page that names its print edition ("The Times in Print For") is read only
+    /// once that edition is today's, New York time. Until then the run waits
+    /// <see cref="EditionRecheckEvery"/> and loads the page again, for at most
+    /// <see cref="EditionWaitBudget"/>; past that, the page is not read at all, so the episode never
+    /// carries yesterday's paper as today's. A page with no edition date is read as it is.
+    /// </summary>
+    private async Task<UnattendedSectionLoad> WaitForTodaysEditionAsync(
+        string url, UnattendedSectionLoad load, Action<string, string> saysWaiting, RunStallWatchdog stall, CancellationToken cancellationToken)
+    {
+        var edition = PrintEdition.Read(load.Html);
+        var today = PrintEdition.Today(DateTimeOffset.Now);
+        if (edition is null)
+        {
+            if (url.Contains("todayspaper", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning(
+                    "{Host:l} doesn't say which print edition it lists (no \"The Times in Print For\" date): reading it as it is",
+                    HostOf(url));
+            }
+
+            return load;
+        }
+
+        if (edition.Value >= today)
+        {
+            _logger.LogInformation("{Host:l} lists the print edition for {Edition:l}: today's", HostOf(url), PrintEdition.Words(edition.Value));
+            return load;
+        }
+
+        var every = EditionRecheckEvery();
+        var left = EditionWaitBudget();
+        var until = DateTime.Now + left;
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        var tries = 0;
+        while (edition is { } listed && listed < today && left > TimeSpan.Zero)
+        {
+            var pause = left < every ? left : every;
+            _logger.LogWarning(
+                "{Host:l} still lists the print edition for {Edition:l}, not today's ({Today:l}): checking again in {Pause:l}, until {Until:HH:mm} at the latest",
+                HostOf(url),
+                PrintEdition.Words(listed),
+                PrintEdition.Words(today),
+                PrintEdition.Span(pause),
+                until);
+            saysWaiting(
+                "for today's paper",
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"The paper still lists {PrintEdition.Words(listed)}'s edition. The run checks again every {PrintEdition.Span(every)} until {until:HH:mm}."));
+
+            // The picture changes with every try, and may stand for the whole pause.
+            stall.Report($"waiting for today's edition {url} {++tries}", pause + stall.Patience);
+            await Task.Delay(pause, cancellationToken).ConfigureAwait(false);
+            left -= pause;
+
+            var again = await _loader.LoadLinksAndConfigAsync(url, cancellationToken).ConfigureAwait(false);
+            if (again.Outcome != LoadOutcome.Ok)
+            {
+                _logger.LogInformation("Couldn't load {Host:l} to look at its edition again: {Reason:l}", HostOf(url), again.FailureReason ?? again.Outcome.ToString());
+                continue;
+            }
+
+            load = again;
+            edition = PrintEdition.Read(load.Html) ?? edition;
+            today = PrintEdition.Today(DateTimeOffset.Now);
+        }
+
+        if (edition is { } final && final < today)
+        {
+            var reason = string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"{HostOf(url)} still listed {PrintEdition.Words(final)}'s paper after waiting {PrintEdition.Span(waited.Elapsed)} for today's, so the run didn't read it.");
+            _logger.LogWarning("{Reason:l}", reason);
+            return new UnattendedSectionLoad { Outcome = LoadOutcome.LoadFailed, FailureReason = reason, StaleEdition = final };
+        }
+
+        _logger.LogInformation(
+            "{Host:l} lists today's print edition ({Edition:l}) after {Waited:l}: the run carries on",
+            HostOf(url),
+            PrintEdition.Words(edition!.Value),
+            PrintEdition.Span(waited.Elapsed));
         return load;
     }
 
@@ -663,9 +787,10 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
         HashSet<string> seen,
         Dictionary<string, UnattendedSectionLoad> pages,
         RunStallWatchdog stall,
+        Action<string, string> saysWaiting,
         CancellationToken cancellationToken)
     {
-        var load = await LoadPageOnceAsync(step.SourceUrl, pages, stall, cancellationToken).ConfigureAwait(false);
+        var load = await LoadPageOnceAsync(step.SourceUrl, pages, stall, saysWaiting, cancellationToken).ConfigureAwait(false);
         if (load.Outcome != LoadOutcome.Ok)
         {
             // workspace-frpl.11 (B8): a Blocked load is a logged-out/paywalled session,
@@ -673,7 +798,11 @@ internal sealed class RecipeRunPipeline : IRecipeRunPipeline
             // (surfaced by B11) instead of producing a silent empty episode. We never
             // attempt unattended re-auth; the user refreshes by browsing the site once.
             string diagnostic;
-            if (load.Outcome == LoadOutcome.Blocked)
+            if (load.StaleEdition is not null)
+            {
+                diagnostic = load.FailureReason!;
+            }
+            else if (load.Outcome == LoadOutcome.Blocked)
             {
                 diagnostic = $"{HostOf(step.SourceUrl)}: appears logged-out or paywalled — open it in WireCopy and sign in to refresh your session. " +
                     "The routine run skipped this step rather than publish an empty episode.";

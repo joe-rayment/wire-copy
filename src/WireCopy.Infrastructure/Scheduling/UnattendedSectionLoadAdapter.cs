@@ -75,6 +75,7 @@ internal sealed class UnattendedSectionLoadAdapter : IUnattendedSectionLoader
             Links = links,
             Config = config,
             FinalUrl = finalUrl,
+            Html = load.Html,
         };
     }
 }

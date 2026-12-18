@@ -35,4 +35,13 @@ public sealed record UnattendedSectionLoad
 
     /// <summary>Short human reason when the load was not Ok.</summary>
     public string? FailureReason { get; init; }
+
+    /// <summary>workspace-px75e: the rendered HTML the links came from (null when the load failed).</summary>
+    public string? Html { get; init; }
+
+    /// <summary>
+    /// workspace-px75e: set when the page kept listing an earlier print edition than today's for as
+    /// long as the run waits for it; the load is then not Ok and <see cref="FailureReason"/> says so.
+    /// </summary>
+    public DateOnly? StaleEdition { get; init; }
 }
