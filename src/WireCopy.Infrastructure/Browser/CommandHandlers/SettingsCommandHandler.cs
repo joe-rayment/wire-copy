@@ -130,570 +130,13 @@ internal static class SettingsCommandHandler
         CancellationToken ct,
         bool showWelcomeBanner = false)
     {
-        var selectedIndex = 0;
-        BrowserExtensionCard.WarmUp();
-        await ReadAloudSettings.WarmUpAsync(ct).ConfigureAwait(false);
-
-        // workspace-c3ec4.3: audio-engine status is probed once up front and again only
-        // after a row that can change it — render reads the cached value, never the network.
-        NarratorStatus? narratorStatus = null;
-        var narratorStatusFresh = false;
-
-        // workspace-hkwv4: whether audio-engine would publish, and what is missing when it would
-        // not. audio-engine may test its bucket to answer, so it is asked behind the screen: the
-        // row says "checking…" until the answer is in, and the screen never waits for it.
-        NarrationPublishing? publishing = null;
-        var publishingKnown = false;
-        Task<NarrationPublishing?>? publishingAsk = null;
-        string? paintedFeedText = null;
-
-        // What Enter on the Podcast feed row last said (what was opened, and what to do there).
-        string? publishingSaid = null;
-
-        // workspace-08e4u: the status words last painted on the Audio engine row, so the 3 s
-        // refresh repaints "starting…" → "ready ✓" / "not running" even when the probe looks the same.
-        string? paintedNarratorText = null;
-
-        // workspace-c3ec4.6: the input wait outlives a status-driven repaint so a keystroke
-        // that lands mid-repaint is still consumed by the next iteration, never dropped.
-        Task<NavigationCommand>? pendingInput = null;
-
-        // workspace-rzz8o.1: first body line on screen. Lives outside the loop so the view
-        // stays put across the 3 s status repaints and only moves when the selection leaves it.
-        var bodyOffset = 0;
-
-        while (!ct.IsCancellationRequested)
+        try
         {
-            using var scope = ctx.ScopeFactory.CreateScope();
-            var settingsStore = scope.ServiceProvider.GetRequiredService<IUserSettingsStore>();
-            var launcher = scope.ServiceProvider.GetRequiredService<IAudioEngineLauncher>();
-            if (!narratorStatusFresh)
-            {
-                narratorStatus = await ProbeNarratorAsync(scope, ct).ConfigureAwait(false);
-                publishingKnown = false;
-                publishingAsk = narratorStatus?.Reachable == true
-                    ? PublishingSetup.ProbeAsync(ctx.ScopeFactory, PublishingSetup.ScreenPatience, ct)
-                    : null;
-                narratorStatusFresh = true;
-
-                // workspace-08e4u: nothing answers at a local URL — start audio-engine for the user
-                // (one automatic attempt per URL per session; the row shows "starting…" meanwhile).
-                if (narratorStatus?.ErrorKind == NarrationErrorKind.Unreachable && AudioEngineLauncher.IsLocal(narratorStatus.Url))
-                {
-                    _ = launcher.BeginStart(narratorStatus.Url);
-                }
-            }
-
-            var rows = BuildSetupRows();
-            selectedIndex = Math.Min(selectedIndex, rows.Length - 1);
-            var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
-            var helpers = new RenderHelpers { TerminalHeight = options.TerminalHeight };
-
-            // This screen is painted straight into the terminal, never through a
-            // Render* method, so the shell's HTML launcher / link-tree pane would
-            // keep covering it. Hide the panes (a no-op once hidden or in terminal
-            // mode); the render on exit shows the right pane again.
-            ctx.Renderer.LeaveHtmlPanes();
-            helpers.Clear();
-
-            var width = Math.Max(20, options.TerminalWidth - 2);
-
-            // Header box
-            helpers.WriteLine();
-            helpers.WriteLine($"{palette.HeaderBorderFg.AnsiFg}╭{new string('─', width - 2)}╮{Reset}");
-            var title = RenderHelpers.TruncateText("Settings", width - 4);
-            helpers.WriteLine(
-                $"{palette.HeaderBorderFg.AnsiFg}│ {palette.HeaderTitleFg.AnsiFg}" +
-                $"{title.PadRight(width - 4)}{palette.HeaderBorderFg.AnsiFg} │{Reset}");
-            helpers.WriteLine($"{palette.HeaderBorderFg.AnsiFg}╰{new string('─', width - 2)}╯{Reset}");
-            helpers.WriteLine();
-
-            if (showWelcomeBanner)
-            {
-                helpers.WriteLine(
-                    $"  {palette.GetAccentFg().AnsiFg}Welcome — set up Wire Copy{Reset}");
-                helpers.WriteLine(
-                    $"  {palette.SecondaryText.AnsiFg}Configure as much or as little as you like. Esc skips for now.{Reset}");
-                helpers.WriteLine();
-            }
-
-            // Resolve current values
-            var hasOpenAi = !string.IsNullOrWhiteSpace(settingsStore.Get(KeyOpenAiApiKey));
-            var outputFolder = settingsStore.Get(KeyPodcastOutputFolder)
-                               ?? ResolveDefaultOutputFolder();
-            var purgeHours = ResolvePurgeHours(scope, settingsStore);
-            var costGateAlwaysShow = bool.TryParse(
-                settingsStore.Get(KeyPodcastCostGateAlwaysShow), out var alwaysShowParsed)
-                && alwaysShowParsed;
-
-            // workspace-r8on: layout-judge model — OpenAI (default) or a local Ollama.
-            var layoutEndpoint = settingsStore.Get(KeyLayoutEndpoint);
-            var layoutIsLocal = !string.IsNullOrWhiteSpace(layoutEndpoint);
-            var layoutModelName = settingsStore.Get(KeyLayoutModel) ?? "gpt-5-nano";
-            var layoutDisplay = layoutIsLocal ? $"Local · {layoutModelName}" : $"OpenAI · {layoutModelName}";
-
-            var audioEngineUrl = settingsStore.Get(KeyAudioEngineUrl) ?? AudioEngineUrlFromEnv() ?? ResolveTtsDefault(scope, c => c.Url, "http://127.0.0.1:8080");
-
-            // workspace-c3ec4.6: the key row mirrors AudioEngineSettings.Resolve — a saved key
-            // first, else the AUDIO_ENGINE_API_KEY environment variable — so an env-supplied
-            // key never reads "not set" while narration is in fact authorised.
-            var storedAudioEngineKey = !string.IsNullOrWhiteSpace(settingsStore.Get(KeyAudioEngineApiKey));
-            var envAudioEngineKey = !storedAudioEngineKey
-                && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AudioEngineSettings.ApiKeyEnvVar));
-            var hasAudioEngineKey = storedAudioEngineKey || envAudioEngineKey;
-            var audioEngineKeyValue = "not set";
-            if (storedAudioEngineKey)
-            {
-                audioEngineKeyValue = "configured";
-            }
-            else if (envAudioEngineKey)
-            {
-                audioEngineKeyValue = $"from {AudioEngineSettings.ApiKeyEnvVar}";
-            }
-
-            var audioEngineReady = narratorStatus?.Ready == true;
-            paintedNarratorText = DescribeNarratorStatus(narratorStatus, narratorStatus is not null && launcher.IsStarting(narratorStatus.Url));
-            var audioEngineValue = $"{audioEngineUrl} · {paintedNarratorText}";
-
-            // workspace-08e4u: the program WireCopy starts when nothing answers at the URL above.
-            var programDiscovery = launcher.Discover();
-            var programFound = programDiscovery.Program is not null;
-            var programValue = programFound ? programDiscovery.Program!.Display : "not found";
-
-            // workspace-rzz8o.1: the sections below are captured, not painted — there are more
-            // rows than a short terminal has lines, so a window of them is painted after the
-            // last row, scrolled to keep the selected row on screen.
-            helpers.BeginCapture();
-
-            // ---- Credentials (single OpenAI key powers both TTS and AI Curated) ----
-            helpers.WriteLine($"  {palette.SecondaryText.AnsiFg}Credentials{Reset}");
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.OpenAiKey,
-                hasOpenAi ? "●" : "○",
-                hasOpenAi ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "OpenAI API key",
-                hasOpenAi ? "configured" : "not set",
-                hasOpenAi ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                hasOpenAi ? "Change" : "Set up",
-                helperText: "Powers AI layout and article extraction · narration uses audio-engine's own keys");
-
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.LayoutModel,
-                layoutIsLocal ? "◐" : "●",
-                palette.PromptFg.AnsiFg,
-                "Layout model",
-                layoutDisplay,
-                palette.PromptFg.AnsiFg,
-                "Change",
-                helperText: "Judge for AI link layout · Local runs a small VLM via Ollama (capable machines only)");
-
-            // ---- Podcast narration (workspace-2xej.7) ----
-            helpers.WriteLine();
-            helpers.WriteLine($"  {palette.SecondaryText.AnsiFg}Podcast — narration{Reset}");
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.AudioEngine,
-                audioEngineReady ? "●" : "○",
-                audioEngineReady ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Audio engine",
-                audioEngineValue,
-                audioEngineReady ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Change",
-                helperText: "audio-engine makes the audio. Run it locally (see its README) — default http://127.0.0.1:8080",
-                isWarning: !audioEngineReady);
-
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.AudioEngineProgram,
-                programFound ? "●" : "○",
-                programFound ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Audio engine program",
-                programValue,
-                programFound ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                programFound ? "Change" : "Set",
-                helperText: "Started for you when nothing answers at the URL above · folder or executable");
-
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.AudioEngineKey,
-                hasAudioEngineKey ? "●" : "○",
-                hasAudioEngineKey ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Audio engine key",
-                audioEngineKeyValue,
-                hasAudioEngineKey ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                hasAudioEngineKey ? "Change" : "Set",
-                helperText: "Only needed when audio-engine was started with an API key");
-
-            var engineAnswered = narratorStatus?.Reachable == true;
-            var narrationValue = "audio-engine isn't running";
-            if (narratorStatus is null)
-            {
-                narrationValue = "checking…";
-            }
-            else if (engineAnswered)
-            {
-                var engineName = string.IsNullOrWhiteSpace(narratorStatus.EngineName) ? "audio-engine's engine" : narratorStatus.EngineName;
-                narrationValue = $"{engineName} (chosen in audio-engine)";
-            }
-
-            if (publishingAsk is { IsCompleted: true })
-            {
-                publishing = await publishingAsk.ConfigureAwait(false);
-                publishingKnown = true;
-                publishingAsk = null;
-            }
-
-            paintedFeedText = DescribePublishing(narratorStatus, publishing, publishingKnown);
-
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.Narration,
-                engineAnswered ? "●" : "○",
-                engineAnswered ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Narration",
-                narrationValue,
-                engineAnswered ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Open",
-                helperText: "Engine and voice are chosen in audio-engine. Enter opens audio-engine.");
-
-            var willPublish = engineAnswered && publishingKnown && publishing is { WillPublish: true };
-            var notPublishing = engineAnswered && publishingKnown && publishing is { WillPublish: false };
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.Publishing,
-                willPublish ? "●" : "○",
-                willPublish ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Podcast feed",
-                paintedFeedText,
-                willPublish ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                willPublish ? "Open" : "Set up",
-                helperText: "Set in audio-engine (bucket, key, Default feed). Enter opens that page.",
-                isWarning: notPublishing);
-            if (publishingSaid is not null)
-            {
-                // What Enter last did, wrapped under the row: this screen has no status line.
-                foreach (var line in RenderHelpers.WrapText(publishingSaid, Math.Max(20, width - 8)))
-                {
-                    helpers.WriteLine($"      {palette.PrimaryText.AnsiFg}{line}{Reset}");
-                }
-
-                if (rows[selectedIndex] == SetupRow.Publishing && helpers.CapturedFocus is { } focus)
-                {
-                    helpers.CapturedFocus = (focus.Start, helpers.CapturedLineCount - 1);
-                }
-            }
-
-            // ---- Podcast output ----
-            helpers.WriteLine();
-            helpers.WriteLine($"  {palette.SecondaryText.AnsiFg}Podcast — output{Reset}");
-            var folderDisplay = TruncateMiddle(outputFolder, Math.Max(20, width - 40));
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.OutputFolder,
-                "●",
-                palette.PromptFg.AnsiFg,
-                "Output folder",
-                folderDisplay,
-                palette.PromptFg.AnsiFg,
-                "Change");
-
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.AutoPurgeHours,
-                "●",
-                palette.PromptFg.AnsiFg,
-                "Auto-purge window",
-                $"{purgeHours}h",
-                palette.PromptFg.AnsiFg,
-                "Change",
-                helperText: "Output files older than this are auto-deleted on app start");
-
-            // workspace-sakf: surface the hidden PodcastCostGateAlwaysShow toggle
-            // so users can find it without hand-editing settings.json. Prior to
-            // this row it was an undiscoverable knob set during test scaffolding.
-            // Label kept ≤24 chars to fit SettingsRowRenderer's label column.
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.CostGateAlwaysShow,
-                "●",
-                palette.PromptFg.AnsiFg,
-                "Always confirm cost",
-                costGateAlwaysShow ? "on" : "off",
-                costGateAlwaysShow ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Toggle",
-                helperText: "p asks about the cost before every send to audio, not only costly ones");
-
-            // ---- Reading aloud (workspace-76pwr) ----
-            helpers.WriteLine();
-            helpers.WriteLine($"  {palette.SecondaryText.AnsiFg}Reading aloud{Reset}");
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.ReadAloudVoice,
-                ReadAloudSettings.Available ? "●" : "○",
-                ReadAloudSettings.Available ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Read-aloud voice",
-                ReadAloudSettings.Describe(settingsStore),
-                ReadAloudSettings.Available ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Next",
-                helperText: ReadAloudSettings.Helper);
-
-            // ---- Browser (workspace-m7aml.3) ----
-            helpers.WriteLine();
-            helpers.WriteLine($"  {palette.SecondaryText.AnsiFg}Browser{Reset}");
-            var extensionValue = BrowserExtensionCard.RowSummary(
-                BrowserExtensionCard.CachedRegistrations ?? Array.Empty<BrowserExtension.BrowserRegistration>(),
-                BrowserExtension.BrowserConnections.Read(BrowserExtension.BrowserExtensionPaths.ConnectionsPath()));
-            var extensionConnected = extensionValue != "Not set up";
-            RenderRow(
-                helpers,
-                palette,
-                width,
-                rows,
-                selectedIndex,
-                SetupRow.BrowserExtension,
-                extensionConnected ? "●" : "○",
-                extensionConnected ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Browser extension",
-                extensionValue,
-                extensionConnected ? palette.PromptFg.AnsiFg : palette.SecondaryText.AnsiFg,
-                "Set up",
-                helperText: "Save the article you're reading to your Reading List from Chrome, Vivaldi, Brave or Edge");
-
-            // workspace-rzz8o.1: paint the captured body through a window that leaves room for
-            // the footer (blank + hint bar = 2 lines). A "▲ more" / "▼ more" marker takes a
-            // line at whichever edge has hidden rows; the offset is settled in a few passes
-            // because the marker set depends on the offset it produces.
-            var body = helpers.EndCapture();
-            var budget = Math.Max(1, options.TerminalHeight - helpers.LinesWritten - 2);
-            var total = body.Count;
-            if (total <= budget)
-            {
-                bodyOffset = 0;
-                foreach (var line in body)
-                {
-                    helpers.WriteLine(line);
-                }
-            }
-            else
-            {
-                var focus = helpers.CapturedFocus;
-                var window = budget;
-                var offset = Math.Clamp(bodyOffset, 0, Math.Max(0, total - window));
-                var topMarker = false;
-                var bottomMarker = false;
-                for (var pass = 0; pass < 3; pass++)
-                {
-                    topMarker = offset > 0;
-                    bottomMarker = offset + window < total;
-                    window = Math.Max(1, budget - (topMarker ? 1 : 0) - (bottomMarker ? 1 : 0));
-                    if (focus is { } f)
-                    {
-                        if (f.Start < offset)
-                        {
-                            // Keep one line of context (usually the section header) above the
-                            // row, and snap to the very top when only a line or two would hide.
-                            offset = f.Start - 1 <= 2 ? 0 : f.Start - 1;
-                        }
-                        else if (f.End >= offset + window)
-                        {
-                            offset = f.End - window + 1;
-                        }
-                    }
-
-                    offset = Math.Clamp(offset, 0, Math.Max(0, total - window));
-                }
-
-                bodyOffset = offset;
-                var dim = palette.GetDimFg().AnsiFg;
-                if (topMarker)
-                {
-                    helpers.WriteLine($"  {dim}▲ more{Reset}");
-                }
-
-                var end = Math.Min(total, offset + window);
-                for (var i = offset; i < end; i++)
-                {
-                    helpers.WriteLine(body[i]);
-                }
-
-                if (bottomMarker)
-                {
-                    helpers.WriteLine($"  {dim}▼ more{Reset}");
-                }
-            }
-
-            // Bottom hint bar
-            helpers.WriteLine();
-            helpers.WriteLine(
-                $"  {palette.GetAccentFg().AnsiFg}↑↓{Reset}{palette.GetDimFg().AnsiFg}:navigate   " +
-                $"{palette.GetAccentFg().AnsiFg}Enter{Reset}{palette.GetDimFg().AnsiFg}:edit   " +
-                $"{palette.GetAccentFg().AnsiFg}Esc{Reset}{palette.GetDimFg().AnsiFg}:back   " +
-                $"{palette.GetAccentFg().AnsiFg}:{Reset}{palette.GetDimFg().AnsiFg}:run command{Reset}");
-            helpers.ClearRemainingLines();
-
-            // workspace-c3ec4.6: while the screen idles, re-probe audio-engine every
-            // NarratorStatusRefresh so starting or stopping it shows up without a keypress.
-            pendingInput ??= ctx.InputHandler.WaitForInputAsync(ct);
-            var statusChanged = false;
-            while (!pendingInput.IsCompleted && !ct.IsCancellationRequested)
-            {
-                var waits = new List<Task> { pendingInput, Task.Delay(NarratorStatusRefresh, ct) };
-                if (publishingAsk is not null)
-                {
-                    waits.Add(publishingAsk);
-                }
-
-                var finished = await Task.WhenAny(waits).ConfigureAwait(false);
-                if (finished == pendingInput)
-                {
-                    break;
-                }
-
-                if (publishingAsk is { IsCompleted: true })
-                {
-                    publishing = await publishingAsk.ConfigureAwait(false);
-                    publishingKnown = true;
-                    publishingAsk = null;
-                    if (DescribePublishing(narratorStatus, publishing, publishingKnown) != paintedFeedText)
-                    {
-                        statusChanged = true;
-                        break;
-                    }
-
-                    continue;
-                }
-
-                var probed = await ProbeNarratorAsync(scope, ct).ConfigureAwait(false);
-                if (probed is null)
-                {
-                    continue;
-                }
-
-                if (probed.Reachable)
-                {
-                    // Asked again on every refresh, so a feed set up in audio-engine shows here by itself.
-                    publishingAsk ??= PublishingSetup.ProbeAsync(ctx.ScopeFactory, PublishingSetup.ScreenPatience, ct);
-                }
-
-                if (DescribeNarratorStatus(probed, launcher.IsStarting(probed.Url)) != paintedNarratorText
-                    || DescribePublishing(probed, publishing, publishingKnown) != paintedFeedText)
-                {
-                    narratorStatus = probed;
-                    statusChanged = true;
-                    break;
-                }
-            }
-
-            if (statusChanged)
-            {
-                continue;
-            }
-
-            var command = await pendingInput.ConfigureAwait(false);
-            pendingInput = null;
-
-            if (command.Type == CommandType.TerminalResized)
-            {
-                options = ctx.GetCurrentRenderOptions();
-                continue;
-            }
-
-            if (command.Type is CommandType.GoBack or CommandType.Quit)
-            {
-                break;
-            }
-
-            if (command.Type == CommandType.MoveDown)
-            {
-                selectedIndex = (selectedIndex + 1) % rows.Length;
-                continue;
-            }
-
-            if (command.Type == CommandType.MoveUp)
-            {
-                selectedIndex = (selectedIndex - 1 + rows.Length) % rows.Length;
-                continue;
-            }
-
-            if (command.Type == CommandType.OpenCommandLine)
-            {
-                var input = await ctx.InputHandler.PromptForInputAsync(":", ct).ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(input))
-                {
-                    await SearchCommandHandler.HandleCommandLineInput(ctx, input.Trim(), options, ct).ConfigureAwait(false);
-                }
-
-                continue;
-            }
-
-            if (command.Type == CommandType.ActivateLink)
-            {
-                // After the first interactive edit the welcome banner has done its
-                // job — drop it so the screen reads as a regular settings page.
-                showWelcomeBanner = false;
-                var dispatched = rows[selectedIndex];
-                if (dispatched == SetupRow.Publishing)
-                {
-                    // Says on the row itself what was opened: this screen has no status line.
-                    publishingSaid = await PublishingSetup.OpenAsync(ctx, null, ct).ConfigureAwait(false);
-                    continue;
-                }
-
-                await DispatchRowAsync(ctx, options, dispatched, ct).ConfigureAwait(false);
-
-                if (dispatched is SetupRow.AudioEngine or SetupRow.AudioEngineProgram or SetupRow.AudioEngineKey)
-                {
-                    narratorStatusFresh = false;
-                }
-
-                continue;
-            }
+            await RunConfigScreenAsync(ctx, options, showWelcomeBanner, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            ctx.SetScreenPainter(null);
         }
 
         await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
@@ -797,6 +240,168 @@ internal static class SettingsCommandHandler
     }
 
     /// <summary>
+    /// Every row of the Setup screen with what it is set to now, in the order of
+    /// <see cref="BuildSetupRows"/>. Both drawings of the screen are made from these: the
+    /// terminal's lines and the shell's page (<see cref="SettingsPage"/>).
+    /// </summary>
+    /// <param name="scope">The service scope of this paint.</param>
+    /// <param name="settingsStore">The settings store.</param>
+    /// <param name="launcher">What starts audio-engine.</param>
+    /// <param name="narratorStatus">The last answer from audio-engine; null while none is in.</param>
+    /// <param name="publishing">Whether audio-engine would publish; null while unknown.</param>
+    /// <param name="publishingKnown">Whether <paramref name="publishing"/> has been answered.</param>
+    /// <param name="publishingSaid">What Enter on the Podcast feed row last said.</param>
+    /// <returns>The rows.</returns>
+    internal static IReadOnlyList<SettingsRow> BuildRows(
+        IServiceScope scope,
+        IUserSettingsStore settingsStore,
+        IAudioEngineLauncher launcher,
+        NarratorStatus? narratorStatus,
+        NarrationPublishing? publishing,
+        bool publishingKnown,
+        string? publishingSaid)
+    {
+        var hasOpenAi = !string.IsNullOrWhiteSpace(settingsStore.Get(KeyOpenAiApiKey));
+        var outputFolder = settingsStore.Get(KeyPodcastOutputFolder)
+                           ?? ResolveDefaultOutputFolder();
+        var purgeHours = ResolvePurgeHours(scope, settingsStore);
+        var costGateAlwaysShow = bool.TryParse(
+            settingsStore.Get(KeyPodcastCostGateAlwaysShow), out var alwaysShowParsed)
+            && alwaysShowParsed;
+
+        // workspace-r8on: layout-judge model — OpenAI (default) or a local Ollama.
+        var layoutEndpoint = settingsStore.Get(KeyLayoutEndpoint);
+        var layoutIsLocal = !string.IsNullOrWhiteSpace(layoutEndpoint);
+        var layoutModelName = settingsStore.Get(KeyLayoutModel) ?? "gpt-5-nano";
+        var layoutDisplay = layoutIsLocal ? $"Local · {layoutModelName}" : $"OpenAI · {layoutModelName}";
+
+        var audioEngineUrl = settingsStore.Get(KeyAudioEngineUrl) ?? AudioEngineUrlFromEnv() ?? ResolveTtsDefault(scope, c => c.Url, "http://127.0.0.1:8080");
+
+        // workspace-c3ec4.6: the key row mirrors AudioEngineSettings.Resolve — a saved key
+        // first, else the AUDIO_ENGINE_API_KEY environment variable — so an env-supplied
+        // key never reads "not set" while narration is in fact authorised.
+        var storedAudioEngineKey = !string.IsNullOrWhiteSpace(settingsStore.Get(KeyAudioEngineApiKey));
+        var envAudioEngineKey = !storedAudioEngineKey
+            && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AudioEngineSettings.ApiKeyEnvVar));
+        var hasAudioEngineKey = storedAudioEngineKey || envAudioEngineKey;
+        var audioEngineKeyValue = "not set";
+        if (storedAudioEngineKey)
+        {
+            audioEngineKeyValue = "configured";
+        }
+        else if (envAudioEngineKey)
+        {
+            audioEngineKeyValue = $"from {AudioEngineSettings.ApiKeyEnvVar}";
+        }
+
+        var audioEngineReady = narratorStatus?.Ready == true;
+        var narratorText = DescribeNarratorStatus(narratorStatus, narratorStatus is not null && launcher.IsStarting(narratorStatus.Url));
+        var audioEngineValue = $"{audioEngineUrl} · {narratorText}";
+
+        // workspace-08e4u: the program WireCopy starts when nothing answers at the URL above.
+        var programDiscovery = launcher.Discover();
+        var programFound = programDiscovery.Program is not null;
+        var programValue = programFound ? programDiscovery.Program!.Display : "not found";
+
+        var engineAnswered = narratorStatus?.Reachable == true;
+        var narrationValue = "audio-engine isn't running";
+        if (narratorStatus is null)
+        {
+            narrationValue = "checking…";
+        }
+        else if (engineAnswered)
+        {
+            var engineName = string.IsNullOrWhiteSpace(narratorStatus.EngineName) ? "audio-engine's engine" : narratorStatus.EngineName;
+            narrationValue = $"{engineName} (chosen in audio-engine)";
+        }
+
+        var willPublish = engineAnswered && publishingKnown && publishing is { WillPublish: true };
+        var notPublishing = engineAnswered && publishingKnown && publishing is { WillPublish: false };
+
+        var extensionValue = BrowserExtensionCard.RowSummary(
+            BrowserExtensionCard.CachedRegistrations ?? Array.Empty<BrowserExtension.BrowserRegistration>(),
+            BrowserExtension.BrowserConnections.Read(BrowserExtension.BrowserExtensionPaths.ConnectionsPath()));
+        var extensionConnected = extensionValue != "Not set up";
+
+        const string credentials = "Credentials";
+        const string narration = "Podcast — narration";
+        const string output = "Podcast — output";
+        return
+        [
+
+            // A single OpenAI key powers both AI layout and article extraction.
+            new SettingsRow(SetupRow.OpenAiKey, credentials, "OpenAI API key", hasOpenAi ? "configured" : "not set", hasOpenAi ? "Change" : "Set up")
+            {
+                Set = hasOpenAi,
+                Helper = "AI layout and article extraction · narration uses audio-engine's keys",
+            },
+            new SettingsRow(SetupRow.LayoutModel, credentials, "Layout model", layoutDisplay, "Change")
+            {
+                Dot = layoutIsLocal ? "◐" : null,
+                Helper = "Judges AI link layout · Local runs a small model via Ollama",
+            },
+
+            // workspace-2xej.7: narration is audio-engine's.
+            new SettingsRow(SetupRow.AudioEngine, narration, "Audio engine", audioEngineValue, "Change")
+            {
+                Set = audioEngineReady,
+                Warning = !audioEngineReady,
+                Helper = "audio-engine makes the audio · run it locally (see its README)",
+            },
+            new SettingsRow(SetupRow.AudioEngineProgram, narration, "Audio engine program", programValue, programFound ? "Change" : "Set")
+            {
+                Set = programFound,
+                Helper = "Started for you when nothing answers at that URL · folder or program",
+            },
+            new SettingsRow(SetupRow.AudioEngineKey, narration, "Audio engine key", audioEngineKeyValue, hasAudioEngineKey ? "Change" : "Set")
+            {
+                Set = hasAudioEngineKey,
+                Helper = "Only needed when audio-engine was started with an API key",
+            },
+            new SettingsRow(SetupRow.Narration, narration, "Narration", narrationValue, "Open")
+            {
+                Set = engineAnswered,
+                Helper = "Engine and voice are chosen in audio-engine. Enter opens audio-engine.",
+            },
+            new SettingsRow(
+                SetupRow.Publishing, narration, "Podcast feed", DescribePublishing(narratorStatus, publishing, publishingKnown), willPublish ? "Open" : "Set up")
+            {
+                Set = willPublish,
+                Warning = notPublishing,
+                Helper = "Set in audio-engine (bucket, key, Default feed). Enter opens that page.",
+                Said = publishingSaid,
+            },
+            new SettingsRow(SetupRow.OutputFolder, output, "Output folder", outputFolder, "Change") { IsPath = true },
+            new SettingsRow(SetupRow.AutoPurgeHours, output, "Auto-purge window", $"{purgeHours}h", "Change")
+            {
+                Helper = "Output files older than this are auto-deleted on app start",
+            },
+
+            // workspace-sakf: the cost-gate toggle, findable without hand-editing settings.json.
+            // Label kept ≤24 chars to fit the terminal's label column.
+            new SettingsRow(SetupRow.CostGateAlwaysShow, output, "Always confirm cost", costGateAlwaysShow ? "on" : "off", "Toggle")
+            {
+                ValueSet = costGateAlwaysShow,
+                Helper = "p asks about the cost before every send to audio, not only costly ones",
+            },
+
+            // workspace-76pwr: the voice that reads aloud in the reader.
+            new SettingsRow(SetupRow.ReadAloudVoice, "Reading aloud", "Read-aloud voice", ReadAloudSettings.Describe(settingsStore), "Next")
+            {
+                Set = ReadAloudSettings.Available,
+                Helper = ReadAloudSettings.Helper,
+            },
+
+            // workspace-m7aml.3: the install guide for the browser extension.
+            new SettingsRow(SetupRow.BrowserExtension, "Browser", "Browser extension", extensionValue, "Set up")
+            {
+                Set = extensionConnected,
+                Helper = "Saves the article you're reading, from Chrome, Vivaldi, Brave or Edge",
+            },
+        ];
+    }
+
+    /// <summary>
     /// Short status word for the Audio engine row (workspace-c3ec4.3).
     /// </summary>
     /// <param name="status">The last probe; null while none has completed.</param>
@@ -888,6 +493,236 @@ internal static class SettingsCommandHandler
         }
 
         return null;
+    }
+
+    private static async Task RunConfigScreenAsync(CommandContext ctx, RenderOptions options, bool showWelcomeBanner, CancellationToken ct)
+    {
+        var selectedIndex = 0;
+        BrowserExtensionCard.WarmUp();
+        await ReadAloudSettings.WarmUpAsync(ct).ConfigureAwait(false);
+
+        // workspace-c3ec4.3: audio-engine status is probed once up front and again only
+        // after a row that can change it — render reads the cached value, never the network.
+        NarratorStatus? narratorStatus = null;
+        var narratorStatusFresh = false;
+
+        // workspace-hkwv4: whether audio-engine would publish, and what is missing when it would
+        // not. audio-engine may test its bucket to answer, so it is asked behind the screen: the
+        // row says "checking…" until the answer is in, and the screen never waits for it.
+        NarrationPublishing? publishing = null;
+        var publishingKnown = false;
+        Task<NarrationPublishing?>? publishingAsk = null;
+        string? paintedFeedText = null;
+
+        // What Enter on the Podcast feed row last said (what was opened, and what to do there).
+        string? publishingSaid = null;
+
+        // workspace-08e4u: the status words last painted on the Audio engine row, so the 3 s
+        // refresh repaints "starting…" → "ready ✓" / "not running" even when the probe looks the same.
+        string? paintedNarratorText = null;
+
+        // workspace-c3ec4.6: the input wait outlives a status-driven repaint so a keystroke
+        // that lands mid-repaint is still consumed by the next iteration, never dropped.
+        Task<NavigationCommand>? pendingInput = null;
+
+        // workspace-rzz8o.1: first body line on screen. Lives outside the loop so the view
+        // stays put across the 3 s status repaints and only moves when the selection leaves it.
+        var bodyOffset = 0;
+
+        // workspace-knw9x.5: in the shell the rows are a page of the pane, and while this screen
+        // is open it is what "render the current page" paints, so what a row's own prompt
+        // reports (saving, checking a key) shows here and not on the page underneath.
+        var inPane = options.ShellPane;
+        IReadOnlyList<SettingsRow> view = [];
+        string? paintedStatus = null;
+        void PaintPane(RenderOptions paneOptions)
+        {
+            paintedStatus = paneOptions.StatusMessage;
+            ctx.Renderer.RenderTileScreen(
+                SettingsPage.Build(view, selectedIndex, showWelcomeBanner, paintedStatus ?? publishingSaid), paneOptions);
+        }
+
+        if (inPane)
+        {
+            ctx.SetScreenPainter(PaintPane);
+        }
+
+        while (!ct.IsCancellationRequested)
+        {
+            using var scope = ctx.ScopeFactory.CreateScope();
+            var settingsStore = scope.ServiceProvider.GetRequiredService<IUserSettingsStore>();
+            var launcher = scope.ServiceProvider.GetRequiredService<IAudioEngineLauncher>();
+            if (!narratorStatusFresh)
+            {
+                narratorStatus = await ProbeNarratorAsync(scope, ct).ConfigureAwait(false);
+                publishingKnown = false;
+                publishingAsk = narratorStatus?.Reachable == true
+                    ? PublishingSetup.ProbeAsync(ctx.ScopeFactory, PublishingSetup.ScreenPatience, ct)
+                    : null;
+                narratorStatusFresh = true;
+
+                // workspace-08e4u: nothing answers at a local URL — start audio-engine for the user
+                // (one automatic attempt per URL per session; the row shows "starting…" meanwhile).
+                if (narratorStatus?.ErrorKind == NarrationErrorKind.Unreachable && AudioEngineLauncher.IsLocal(narratorStatus.Url))
+                {
+                    _ = launcher.BeginStart(narratorStatus.Url);
+                }
+            }
+
+            var rows = BuildSetupRows();
+            selectedIndex = Math.Min(selectedIndex, rows.Length - 1);
+
+            if (publishingAsk is { IsCompleted: true })
+            {
+                publishing = await publishingAsk.ConfigureAwait(false);
+                publishingKnown = true;
+                publishingAsk = null;
+            }
+
+            paintedNarratorText = DescribeNarratorStatus(narratorStatus, narratorStatus is not null && launcher.IsStarting(narratorStatus.Url));
+            paintedFeedText = DescribePublishing(narratorStatus, publishing, publishingKnown);
+            view = BuildRows(scope, settingsStore, launcher, narratorStatus, publishing, publishingKnown, publishingSaid);
+            if (inPane)
+            {
+                PaintPane(ctx.GetCurrentRenderOptions());
+            }
+            else
+            {
+                bodyOffset = PaintTerminal(ctx, options, view, selectedIndex, showWelcomeBanner, bodyOffset);
+            }
+
+            // workspace-c3ec4.6: while the screen idles, re-probe audio-engine every
+            // NarratorStatusRefresh so starting or stopping it shows up without a keypress.
+            pendingInput ??= ctx.InputHandler.WaitForInputAsync(ct);
+            var statusChanged = false;
+            while (!pendingInput.IsCompleted && !ct.IsCancellationRequested)
+            {
+                var waits = new List<Task> { pendingInput, Task.Delay(NarratorStatusRefresh, ct) };
+                if (publishingAsk is not null)
+                {
+                    waits.Add(publishingAsk);
+                }
+
+                var finished = await Task.WhenAny(waits).ConfigureAwait(false);
+                if (finished == pendingInput)
+                {
+                    break;
+                }
+
+                if (publishingAsk is { IsCompleted: true })
+                {
+                    publishing = await publishingAsk.ConfigureAwait(false);
+                    publishingKnown = true;
+                    publishingAsk = null;
+                    if (DescribePublishing(narratorStatus, publishing, publishingKnown) != paintedFeedText)
+                    {
+                        statusChanged = true;
+                        break;
+                    }
+
+                    continue;
+                }
+
+                if (inPane && ctx.GetCurrentRenderOptions().StatusMessage != paintedStatus)
+                {
+                    statusChanged = true;
+                    break;
+                }
+
+                var probed = await ProbeNarratorAsync(scope, ct).ConfigureAwait(false);
+                if (probed is null)
+                {
+                    continue;
+                }
+
+                if (probed.Reachable)
+                {
+                    // Asked again on every refresh, so a feed set up in audio-engine shows here by itself.
+                    publishingAsk ??= PublishingSetup.ProbeAsync(ctx.ScopeFactory, PublishingSetup.ScreenPatience, ct);
+                }
+
+                if (DescribeNarratorStatus(probed, launcher.IsStarting(probed.Url)) != paintedNarratorText
+                    || DescribePublishing(probed, publishing, publishingKnown) != paintedFeedText)
+                {
+                    narratorStatus = probed;
+                    statusChanged = true;
+                    break;
+                }
+            }
+
+            if (statusChanged)
+            {
+                continue;
+            }
+
+            var command = await pendingInput.ConfigureAwait(false);
+            pendingInput = null;
+
+            if (command.Type == CommandType.TerminalResized)
+            {
+                options = ctx.GetCurrentRenderOptions();
+                continue;
+            }
+
+            if (command.Type is CommandType.GoBack or CommandType.Quit)
+            {
+                break;
+            }
+
+            if (inPane && command.Type is CommandType.MoveUp or CommandType.MoveDown or CommandType.MoveLeft
+                or CommandType.MoveRight or CommandType.ExpandNode or CommandType.CollapseNode)
+            {
+                // The pane's rows are a grid: the arrows move through it as on every other page.
+                selectedIndex = TileGrid.Move(SettingsPage.Build(view, selectedIndex, showWelcomeBanner, null), command.Type);
+                continue;
+            }
+
+            if (command.Type == CommandType.MoveDown)
+            {
+                selectedIndex = (selectedIndex + 1) % rows.Length;
+                continue;
+            }
+
+            if (command.Type == CommandType.MoveUp)
+            {
+                selectedIndex = (selectedIndex - 1 + rows.Length) % rows.Length;
+                continue;
+            }
+
+            if (command.Type == CommandType.OpenCommandLine)
+            {
+                var input = await PaneAsk.LineAsync(ctx, ":", ct).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(input))
+                {
+                    await SearchCommandHandler.HandleCommandLineInput(ctx, input.Trim(), options, ct).ConfigureAwait(false);
+                }
+
+                continue;
+            }
+
+            if (command.Type == CommandType.ActivateLink)
+            {
+                // After the first interactive edit the welcome banner has done its
+                // job — drop it so the screen reads as a regular settings page.
+                showWelcomeBanner = false;
+                var dispatched = rows[selectedIndex];
+                if (dispatched == SetupRow.Publishing)
+                {
+                    // Says on the row itself what was opened: this screen has no status line.
+                    publishingSaid = await PublishingSetup.OpenAsync(ctx, null, ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                await DispatchRowAsync(ctx, options, dispatched, ct).ConfigureAwait(false);
+
+                if (dispatched is SetupRow.AudioEngine or SetupRow.AudioEngineProgram or SetupRow.AudioEngineKey)
+                {
+                    narratorStatusFresh = false;
+                }
+
+                continue;
+            }
+        }
     }
 
     /// <summary>The Podcast feed row's value: where episodes go, or what audio-engine is missing to publish them.</summary>
@@ -997,42 +832,171 @@ internal static class SettingsCommandHandler
 
 #pragma warning disable SA1201, SA1202 // helpers grouped near their callers for readability
 
-    private static void RenderRow(
-        RenderHelpers helpers,
-        ThemePalette palette,
-        int width,
-        SetupRow[] rows,
-        int selectedIndex,
-        SetupRow rowId,
-        string statusIcon,
-        string statusColor,
-        string label,
-        string value,
-        string valueColor,
-        string actionLabel,
-        string? helperText = null,
-        string? warningText = null,
-        bool isWarning = false)
+    /// <summary>
+    /// The terminal's drawing of the Setup screen: a header box, the rows under their section
+    /// names, and the hint bar. There are more rows than a short terminal has lines, so they
+    /// are captured and a window of them is painted, scrolled to keep the selected row on
+    /// screen (workspace-rzz8o.1).
+    /// </summary>
+    /// <returns>The first body line on screen, for the next paint.</returns>
+    private static int PaintTerminal(
+        CommandContext ctx, RenderOptions options, IReadOnlyList<SettingsRow> view, int selectedIndex, bool showWelcomeBanner, int bodyOffset)
     {
-        var isSelected = rows[selectedIndex] == rowId;
+        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
+        var helpers = new RenderHelpers { TerminalHeight = options.TerminalHeight };
+
+        // This screen is painted straight into the terminal, never through a
+        // Render* method, so the shell's HTML launcher / link-tree pane would
+        // keep covering it. Hide the panes (a no-op once hidden or in terminal
+        // mode); the render on exit shows the right pane again.
+        ctx.Renderer.LeaveHtmlPanes();
+        helpers.Clear();
+
+        var width = Math.Max(20, options.TerminalWidth - 2);
+
+        // Header box
+        helpers.WriteLine();
+        helpers.WriteLine($"{palette.HeaderBorderFg.AnsiFg}╭{new string('─', width - 2)}╮{Reset}");
+        var title = RenderHelpers.TruncateText("Settings", width - 4);
+        helpers.WriteLine(
+            $"{palette.HeaderBorderFg.AnsiFg}│ {palette.HeaderTitleFg.AnsiFg}" +
+            $"{title.PadRight(width - 4)}{palette.HeaderBorderFg.AnsiFg} │{Reset}");
+        helpers.WriteLine($"{palette.HeaderBorderFg.AnsiFg}╰{new string('─', width - 2)}╯{Reset}");
+        helpers.WriteLine();
+
+        if (showWelcomeBanner)
+        {
+            helpers.WriteLine(
+                $"  {palette.GetAccentFg().AnsiFg}Welcome — set up Wire Copy{Reset}");
+            helpers.WriteLine(
+                $"  {palette.SecondaryText.AnsiFg}Configure as much or as little as you like. Esc skips for now.{Reset}");
+            helpers.WriteLine();
+        }
+
+        helpers.BeginCapture();
+        string? section = null;
+        for (var i = 0; i < view.Count; i++)
+        {
+            var row = view[i];
+            if (row.Section != section)
+            {
+                if (section is not null)
+                {
+                    helpers.WriteLine();
+                }
+
+                helpers.WriteLine($"  {palette.SecondaryText.AnsiFg}{row.Section}{Reset}");
+                section = row.Section;
+            }
+
+            RenderRow(helpers, palette, width, row, i == selectedIndex);
+        }
+
+        // workspace-rzz8o.1: paint the captured body through a window that leaves room for
+        // the footer (blank + hint bar = 2 lines). A "▲ more" / "▼ more" marker takes a
+        // line at whichever edge has hidden rows; the offset is settled in a few passes
+        // because the marker set depends on the offset it produces.
+        var body = helpers.EndCapture();
+        var budget = Math.Max(1, options.TerminalHeight - helpers.LinesWritten - 2);
+        var total = body.Count;
+        if (total <= budget)
+        {
+            bodyOffset = 0;
+            foreach (var line in body)
+            {
+                helpers.WriteLine(line);
+            }
+        }
+        else
+        {
+            var focus = helpers.CapturedFocus;
+            var window = budget;
+            var offset = Math.Clamp(bodyOffset, 0, Math.Max(0, total - window));
+            var topMarker = false;
+            var bottomMarker = false;
+            for (var pass = 0; pass < 3; pass++)
+            {
+                topMarker = offset > 0;
+                bottomMarker = offset + window < total;
+                window = Math.Max(1, budget - (topMarker ? 1 : 0) - (bottomMarker ? 1 : 0));
+                if (focus is { } f)
+                {
+                    if (f.Start < offset)
+                    {
+                        // Keep one line of context (usually the section header) above the
+                        // row, and snap to the very top when only a line or two would hide.
+                        offset = f.Start - 1 <= 2 ? 0 : f.Start - 1;
+                    }
+                    else if (f.End >= offset + window)
+                    {
+                        offset = f.End - window + 1;
+                    }
+                }
+
+                offset = Math.Clamp(offset, 0, Math.Max(0, total - window));
+            }
+
+            bodyOffset = offset;
+            var dim = palette.GetDimFg().AnsiFg;
+            if (topMarker)
+            {
+                helpers.WriteLine($"  {dim}▲ more{Reset}");
+            }
+
+            var end = Math.Min(total, offset + window);
+            for (var i = offset; i < end; i++)
+            {
+                helpers.WriteLine(body[i]);
+            }
+
+            if (bottomMarker)
+            {
+                helpers.WriteLine($"  {dim}▼ more{Reset}");
+            }
+        }
+
+        // Bottom hint bar
+        helpers.WriteLine();
+        helpers.WriteLine(
+            $"  {palette.GetAccentFg().AnsiFg}↑↓{Reset}{palette.GetDimFg().AnsiFg}:navigate   " +
+            $"{palette.GetAccentFg().AnsiFg}Enter{Reset}{palette.GetDimFg().AnsiFg}:edit   " +
+            $"{palette.GetAccentFg().AnsiFg}Esc{Reset}{palette.GetDimFg().AnsiFg}:back   " +
+            $"{palette.GetAccentFg().AnsiFg}:{Reset}{palette.GetDimFg().AnsiFg}:run command{Reset}");
+        helpers.ClearRemainingLines();
+        return bodyOffset;
+    }
+
+    private static void RenderRow(RenderHelpers helpers, ThemePalette palette, int width, SettingsRow row, bool isSelected)
+    {
+        var on = palette.PromptFg.AnsiFg;
+        var off = palette.SecondaryText.AnsiFg;
         var (mainLine, subLine) = SettingsRowRenderer.Build(
             palette,
             width,
             isSelected,
-            isWarning,
-            statusIcon,
-            statusColor,
-            label,
-            value,
-            valueColor,
-            actionLabel,
-            warningText,
-            helperText);
+            row.Warning,
+            row.DotGlyph,
+            row.Set ? on : off,
+            row.Label,
+            row.IsPath ? TruncateMiddle(row.Value, Math.Max(20, width - 40)) : row.Value,
+            (row.ValueSet ?? row.Set) ? on : off,
+            row.Action,
+            null,
+            row.Helper);
         var firstLine = helpers.CapturedLineCount;
         helpers.WriteLine(mainLine);
         if (subLine != null)
         {
             helpers.WriteLine(subLine);
+        }
+
+        if (row.Said is not null)
+        {
+            // What Enter last did, wrapped under the row: the terminal's screen has no status line.
+            foreach (var line in RenderHelpers.WrapText(row.Said, Math.Max(20, width - 8)))
+            {
+                helpers.WriteLine($"      {palette.PrimaryText.AnsiFg}{line}{Reset}");
+            }
         }
 
         if (isSelected)
@@ -1180,7 +1144,6 @@ internal static class SettingsCommandHandler
         string? subtitle,
         Func<Task>? resumeAfterSave)
     {
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
         var field = new FormFieldConfig
         {
             Label = "OpenAI API Key",
@@ -1193,7 +1156,7 @@ internal static class SettingsCommandHandler
 
         var startRow = Math.Max(1, (Console.WindowHeight / 2) - 3);
         var fieldWidth = Math.Min(UI.OverlayViewport.Width - 6, 60);
-        var apiKey = await FormField.PromptAsync(ctx.InputHandler, field, palette, startRow, fieldWidth, ct).ConfigureAwait(false);
+        var apiKey = await PaneAsk.FieldAsync(ctx, field, startRow, fieldWidth, ct).ConfigureAwait(false);
 
         if (apiKey == null)
         {
@@ -1259,8 +1222,7 @@ internal static class SettingsCommandHandler
             ? $"Layout judge — local Ollama model [{currentModel}] · 'openai' for the API · blank keeps: "
             : "Layout judge — a local Ollama model NAME (e.g. qwen2.5vl) for offline, or 'openai' for the API · blank keeps: ";
 
-        var input = await ctx.InputHandler.PromptForInputAsync(
-            prompt, ct, isSecret: false, initialInput: isLocal ? currentModel : string.Empty).ConfigureAwait(false);
+        var input = await PaneAsk.LineAsync(ctx, prompt, ct, initial: isLocal ? currentModel : string.Empty).ConfigureAwait(false);
         if (input == null)
         {
             await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
@@ -1326,9 +1288,8 @@ internal static class SettingsCommandHandler
         RenderOptions options,
         CancellationToken ct)
     {
-        var input = await ctx.InputHandler.PromptForInputAsync(
-            "Auto-purge window in hours (positive integer, default 36, 'reset' to revert): ",
-            ct).ConfigureAwait(false);
+        var input = await PaneAsk.LineAsync(
+            ctx, "Auto-purge window in hours (positive integer, default 36, 'reset' to revert): ", ct).ConfigureAwait(false);
 
         if (string.IsNullOrWhiteSpace(input))
         {
@@ -1389,7 +1350,6 @@ internal static class SettingsCommandHandler
         using var scope = ctx.ScopeFactory.CreateScope();
         var settingsStore = scope.ServiceProvider.GetRequiredService<IUserSettingsStore>();
         var current = settingsStore.Get(KeyAudioEngineUrl) ?? AudioEngineUrlFromEnv() ?? ResolveTtsDefault(scope, c => c.Url, "http://127.0.0.1:8080");
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
         var field = new FormFieldConfig
         {
             Label = "Audio engine URL",
@@ -1403,7 +1363,7 @@ internal static class SettingsCommandHandler
 
         var startRow = Math.Max(1, (Console.WindowHeight / 2) - 3);
         var fieldWidth = Math.Min(UI.OverlayViewport.Width - 6, 60);
-        var input = await FormField.PromptAsync(ctx.InputHandler, field, palette, startRow, fieldWidth, ct).ConfigureAwait(false);
+        var input = await PaneAsk.FieldAsync(ctx, field, startRow, fieldWidth, ct).ConfigureAwait(false);
         if (input is null)
         {
             await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
@@ -1525,10 +1485,9 @@ internal static class SettingsCommandHandler
                     : "No audio-engine there — choose the folder that holds AudioEngine.Server"),
         };
 
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
         var startRow = Math.Max(1, (Console.WindowHeight / 2) - 3);
         var fieldWidth = Math.Max(20, UI.OverlayViewport.Width - 6);
-        var input = await FormField.PromptAsync(ctx.InputHandler, field, palette, startRow, fieldWidth, ct).ConfigureAwait(false);
+        var input = await PaneAsk.FieldAsync(ctx, field, startRow, fieldWidth, ct).ConfigureAwait(false);
         if (input is null)
         {
             return (AudioEngineLocationOutcome.Cancelled, null);
@@ -1625,7 +1584,6 @@ internal static class SettingsCommandHandler
     {
         using var scope = ctx.ScopeFactory.CreateScope();
         var settingsStore = scope.ServiceProvider.GetRequiredService<IUserSettingsStore>();
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
         var field = new FormFieldConfig
         {
             Label = "Audio engine API key",
@@ -1637,7 +1595,7 @@ internal static class SettingsCommandHandler
 
         var startRow = Math.Max(1, (Console.WindowHeight / 2) - 3);
         var fieldWidth = Math.Min(UI.OverlayViewport.Width - 6, 60);
-        var input = await FormField.PromptAsync(ctx.InputHandler, field, palette, startRow, fieldWidth, ct).ConfigureAwait(false);
+        var input = await PaneAsk.FieldAsync(ctx, field, startRow, fieldWidth, ct).ConfigureAwait(false);
         if (input is null)
         {
             await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);

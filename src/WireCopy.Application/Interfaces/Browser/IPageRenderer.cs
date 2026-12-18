@@ -163,6 +163,12 @@ public interface IPageRenderer
     }
 
     /// <summary>
+    /// Gets a value indicating whether one of the desktop shell's HTML panes is what the
+    /// person is looking at (it covers the terminal). False in a plain terminal, the default.
+    /// </summary>
+    bool HtmlPaneShowing => false;
+
+    /// <summary>
     /// Clears the terminal screen.
     /// </summary>
     void Clear();

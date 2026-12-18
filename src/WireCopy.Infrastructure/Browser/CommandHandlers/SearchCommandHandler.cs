@@ -30,13 +30,8 @@ internal static class SearchCommandHandler
         // workspace-8fkv: start the search prompt at the docked content origin so a
         // left-docked browser doesn't sit over it. Only override the default column when a
         // left dock actually shifts the origin, so the undocked / right-dock call is unchanged.
-        // workspace-up3zx: with an HTML pane up the terminal-drawn prompt is invisible, so
-        // on the real terminal handler mirror the '/' prompt into the pane's state.
         var searchCol = options.ContentLeftOffset > 0 ? options.ContentLeftOffset : (int?)null;
-        var query = PromptLineMirror.CanMirror(ctx, out var searchInput)
-            ? await PromptLineMirror.RunAsync(
-                ctx.ExportPromptLine, "/", onChange => searchInput.PromptForInputMirroredAsync("/", null, ct, searchCol, onChange)).ConfigureAwait(false)
-            : await ctx.InputHandler.PromptForInputAsync("/", ct, col: searchCol).ConfigureAwait(false);
+        var query = await PaneAsk.LineAsync(ctx, "/", ct, col: searchCol).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(query))
         {
             ctx.NavigationService.SetSearchQuery(query);
@@ -81,24 +76,9 @@ internal static class SearchCommandHandler
         // workspace-8fkv: start the command line at the docked content origin so a
         // left-docked browser doesn't sit over it. Only override the default column when a
         // left dock actually shifts the origin, so the undocked / right-dock call is unchanged.
-        // workspace-syj1.3: on the real terminal handler, show a faint ' (:help)' ghost
-        // hint after the ':' so the command line is discoverable; substitutes fall back
-        // to the plain 7-arg prompt.
+        // workspace-syj1.3: a faint ' (:help)' after the ':' makes the command line discoverable.
         var promptCol = options.ContentLeftOffset > 0 ? options.ContentLeftOffset : (int?)null;
-
-        // workspace-up3zx: when an HTML pane is up, also mirror the typed ':' line into it.
-        string? input;
-        if (PromptLineMirror.CanMirror(ctx, out var mirrorInput))
-        {
-            input = await PromptLineMirror.RunAsync(
-                ctx.ExportPromptLine, ":", onChange => mirrorInput.PromptForInputMirroredAsync(":", " (:help)", ct, promptCol, onChange)).ConfigureAwait(false);
-        }
-        else
-        {
-            input = ctx.InputHandler is UI.TerminalInputHandler terminalInput
-                ? await terminalInput.PromptForInputWithHintAsync(":", " (:help)", ct, promptCol).ConfigureAwait(false)
-                : await ctx.InputHandler.PromptForInputAsync(":", ct, col: promptCol).ConfigureAwait(false);
-        }
+        var input = await PaneAsk.LineAsync(ctx, ":", ct, hint: " (:help)", col: promptCol).ConfigureAwait(false);
 
         if (!string.IsNullOrWhiteSpace(input))
         {
@@ -223,10 +203,10 @@ internal static class SearchCommandHandler
 
             case "add":
                 // Delegate to launcher handler's add bookmark
-                var name = await ctx.InputHandler.PromptForInputAsync("Bookmark name: ", ct).ConfigureAwait(false);
+                var name = await PaneAsk.LineAsync(ctx, "Bookmark name: ", ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(name))
                 {
-                    var bookmarkUrl = await ctx.InputHandler.PromptForInputAsync("URL: ", ct).ConfigureAwait(false);
+                    var bookmarkUrl = await PaneAsk.LineAsync(ctx, "URL: ", ct).ConfigureAwait(false);
                     if (!string.IsNullOrWhiteSpace(bookmarkUrl))
                     {
                         bookmarkUrl = NormalizeUrl(bookmarkUrl);
@@ -608,13 +588,7 @@ internal static class SearchCommandHandler
             }
             else
             {
-                var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
-                var confirmed = await ConfirmationDialog.ConfirmAsync(
-                    ctx.InputHandler,
-                    "Clear Cache",
-                    "Clear all cached pages?",
-                    palette,
-                    ct).ConfigureAwait(false);
+                var confirmed = await PaneAsk.YesNoAsync(ctx, "Clear Cache", "Clear all cached pages?", ct).ConfigureAwait(false);
                 if (confirmed)
                 {
                     var cleared = ctx.PageCache.Clear();

@@ -200,7 +200,7 @@ internal static class StrategyChooserHandler
     /// </summary>
     public static void ClearOverlay(CommandContext ctx)
     {
-        ctx.SetOverlayPainter(null);
+        WizardCardHost.Clear(ctx);
     }
 
     /// <summary>
@@ -330,7 +330,6 @@ internal static class StrategyChooserHandler
         RenderOptions options,
         CancellationToken ct)
     {
-        var palette = Themes.BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
         var field = new UI.Components.FormFieldConfig
         {
             Label = "Tell the AI what to change",
@@ -342,13 +341,7 @@ internal static class StrategyChooserHandler
         var fieldHeight = UI.Components.FormField.HeightFor(field);
         var startRow = Math.Max(0, options.TerminalHeight - fieldHeight - 1);
 
-        var input = await UI.Components.FormField.PromptAsync(
-            ctx.InputHandler,
-            field,
-            palette,
-            startRow,
-            fieldWidth,
-            ct).ConfigureAwait(false);
+        var input = await PaneAsk.FieldAsync(ctx, field, startRow, fieldWidth, ct).ConfigureAwait(false);
 
         return input;
     }
@@ -363,7 +356,6 @@ internal static class StrategyChooserHandler
         string currentName,
         CancellationToken ct)
     {
-        var palette = Themes.BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
         var field = new UI.Components.FormFieldConfig
         {
             Label = "Rename section",
@@ -375,13 +367,7 @@ internal static class StrategyChooserHandler
         var fieldHeight = UI.Components.FormField.HeightFor(field);
         var startRow = Math.Max(0, options.TerminalHeight - fieldHeight - 1);
 
-        return await UI.Components.FormField.PromptAsync(
-            ctx.InputHandler,
-            field,
-            palette,
-            startRow,
-            fieldWidth,
-            ct).ConfigureAwait(false);
+        return await PaneAsk.FieldAsync(ctx, field, startRow, fieldWidth, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -395,7 +381,6 @@ internal static class StrategyChooserHandler
         RenderOptions options,
         CancellationToken ct)
     {
-        var palette = Themes.BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
         var field = new UI.Components.FormFieldConfig
         {
             Label = "Paste a story's URL",
@@ -407,13 +392,7 @@ internal static class StrategyChooserHandler
         var fieldHeight = UI.Components.FormField.HeightFor(field);
         var startRow = Math.Max(0, options.TerminalHeight - fieldHeight - 1);
 
-        return await UI.Components.FormField.PromptAsync(
-            ctx.InputHandler,
-            field,
-            palette,
-            startRow,
-            fieldWidth,
-            ct).ConfigureAwait(false);
+        return await PaneAsk.FieldAsync(ctx, field, startRow, fieldWidth, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -662,14 +641,12 @@ internal static class StrategyChooserHandler
         var captureTask = CaptureScreenshotSafelyAsync(scope, BuildSetupMarks(links), ctx.Logger);
 
         var overlay = new UI.Components.SetupWizardOverlay.State();
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
 
         // workspace-t1ok.1: kept as a closure because the tree pick clears the
         // painter to show the bare list; every pick exit must re-arm it or the
         // wizard's next card renders into a null painter — an invisible menu
         // whose cursor still eats the arrow keys.
-        Action installWizardPainter = () => ctx.SetOverlayPainter(opts =>
-            UI.Components.SetupWizardOverlay.Render(overlay, palette, opts.TerminalWidth, opts.TerminalHeight));
+        Action installWizardPainter = () => WizardCardHost.Show(ctx, overlay, options);
         installWizardPainter();
 
         // workspace-6jk65: paint the wizard NOW so the screenshot wait (up to the
@@ -958,9 +935,7 @@ internal static class StrategyChooserHandler
         var aiAvailable = ChooserEntry.AiSetupAvailable(analyzer?.IsConfigured ?? false, contentCount);
 
         var overlay = new UI.Components.SetupWizardOverlay.State();
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
-        ctx.SetOverlayPainter(opts =>
-            UI.Components.SetupWizardOverlay.Render(overlay, palette, opts.TerminalWidth, opts.TerminalHeight));
+        WizardCardHost.Show(ctx, overlay, options);
 
         int choice;
         try
@@ -989,7 +964,7 @@ internal static class StrategyChooserHandler
                 Cursor = aiAvailable ? 0 : 1,
                 Hint = "↑/↓ choose · Enter select · Esc cancel",
             };
-            choice = await RunEntryCardAsync(ctx, overlay, card, options, ct).ConfigureAwait(false);
+            choice = await WizardCardHost.ChooseAsync(ctx, overlay, card, options, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -1034,9 +1009,7 @@ internal static class StrategyChooserHandler
         CancellationToken ct)
     {
         var overlay = new UI.Components.SetupWizardOverlay.State();
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
-        ctx.SetOverlayPainter(opts =>
-            UI.Components.SetupWizardOverlay.Render(overlay, palette, opts.TerminalWidth, opts.TerminalHeight));
+        WizardCardHost.Show(ctx, overlay, options);
 
         int choice;
         try
@@ -1063,7 +1036,7 @@ internal static class StrategyChooserHandler
                 Cursor = ConfigMigration.NeedsReanalysis(config) ? 0 : 1,
                 Hint = "↑/↓ choose · Enter select · Esc close",
             };
-            choice = await RunEntryCardAsync(ctx, overlay, card, options, ct).ConfigureAwait(false);
+            choice = await WizardCardHost.ChooseAsync(ctx, overlay, card, options, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -1173,45 +1146,6 @@ internal static class StrategyChooserHandler
             ? $"✔ {result.Summary}"
             : "⚠ Layout applied, but saving FAILED (disk?) — it won't survive a restart");
         await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>workspace-5oe9.9: ↑/↓/Enter loop over a single entry/summary card. Returns the chosen index or -1.</summary>
-    private static async Task<int> RunEntryCardAsync(
-        CommandContext ctx,
-        UI.Components.SetupWizardOverlay.State overlay,
-        UI.Components.SetupWizardOverlay.WizardCard card,
-        RenderOptions options,
-        CancellationToken ct)
-    {
-        overlay.Mode = UI.Components.SetupWizardOverlay.Mode.Card;
-        overlay.Card = card;
-        await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
-
-        var count = Math.Max(1, card.Options.Count);
-        while (!ct.IsCancellationRequested)
-        {
-            var command = await ctx.InputHandler.WaitForInputAsync(ct).ConfigureAwait(false);
-            switch (command.Type)
-            {
-                case CommandType.MoveDown or CommandType.ExpandNode:
-                    card.Cursor = (card.Cursor + 1) % count;
-                    await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
-                    break;
-                case CommandType.MoveUp or CommandType.CollapseNode:
-                    card.Cursor = (card.Cursor - 1 + count) % count;
-                    await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
-                    break;
-                case CommandType.ActivateLink:
-                    return card.Cursor;
-                case CommandType.GoBack or CommandType.Quit:
-                    return -1;
-                case CommandType.TerminalResized:
-                    await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
-                    break;
-            }
-        }
-
-        return -1;
     }
 
     /// <summary>

@@ -281,7 +281,7 @@ internal static class CredentialCommandHandler
             var domain = domainArg;
             if (string.IsNullOrWhiteSpace(domain))
             {
-                domain = await ctx.InputHandler.PromptForInputAsync("Domain to remove: ", ct).ConfigureAwait(false);
+                domain = await PaneAsk.LineAsync(ctx, "Domain to remove: ", ct).ConfigureAwait(false);
             }
 
             if (string.IsNullOrWhiteSpace(domain))
@@ -307,14 +307,8 @@ internal static class CredentialCommandHandler
             // workspace-xx61: deleting a saved login is destructive and was
             // irreversible on a single keystroke. Gate it like the much-less
             // destructive ':cache clear' already is.
-            var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
-            var confirmed = await ConfirmationDialog.ConfirmAsync(
-                ctx.InputHandler,
-                "Remove credential",
-                $"Remove the saved login for {domain}?",
-                palette,
-                ct,
-                isDestructive: true).ConfigureAwait(false);
+            var confirmed = await PaneAsk.YesNoAsync(
+                ctx, "Remove credential", $"Remove the saved login for {domain}?", ct, destructive: true).ConfigureAwait(false);
             if (!confirmed)
             {
                 ctx.NavigationService.SetStatusMessage("Keeping the credential");
@@ -345,7 +339,7 @@ internal static class CredentialCommandHandler
             var domain = domainArg;
             if (string.IsNullOrWhiteSpace(domain))
             {
-                domain = await ctx.InputHandler.PromptForInputAsync("Domain to test: ", ct).ConfigureAwait(false);
+                domain = await PaneAsk.LineAsync(ctx, "Domain to test: ", ct).ConfigureAwait(false);
             }
 
             if (string.IsNullOrWhiteSpace(domain))
@@ -408,7 +402,7 @@ internal static class CredentialCommandHandler
             var domain = domainArg;
             if (string.IsNullOrWhiteSpace(domain))
             {
-                domain = await ctx.InputHandler.PromptForInputAsync("Domain to edit: ", ct).ConfigureAwait(false);
+                domain = await PaneAsk.LineAsync(ctx, "Domain to edit: ", ct).ConfigureAwait(false);
             }
 
             if (string.IsNullOrWhiteSpace(domain))

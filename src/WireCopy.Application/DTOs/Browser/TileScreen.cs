@@ -67,7 +67,7 @@ public sealed record TileScreen
     public bool RoutineTiles { get; init; } = true;
 }
 
-/// <summary>A grid cell: one whole tile, OR a boxed pair of two half tiles with a legend, OR empty (all null).</summary>
+/// <summary>A grid cell: one whole tile (its legend, if any, names its group at the end of the name's line), OR a boxed pair of two half tiles with a legend, OR empty (all null).</summary>
 public sealed record TileCell
 {
     public Tile? Tile { get; init; }
@@ -93,4 +93,7 @@ public sealed record Tile
     public string? Alert { get; init; }
 
     public bool Disabled { get; init; }
+
+    /// <summary>Gets a value indicating whether the hint reads as a warning: something to look at.</summary>
+    public bool Warn { get; init; }
 }

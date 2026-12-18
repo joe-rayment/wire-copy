@@ -146,16 +146,18 @@ const KIND_CLASS = { newRoutine: 'new-routine', routine: 'routine', routines: 'r
 // past the ninth); slot.url is the full address and is deliberately not shown (slot.hint is).
 function rowHtml (slot, selected, base, oneLine) {
   const readingList = slot.kind === 'readingList'
-  const cls = [base, selected ? 'selected' : '', KIND_CLASS[slot.kind] || '', slot.disabled ? 'disabled' : '']
-    .filter(Boolean).join(' ')
+  const cls = [base, selected ? 'selected' : '', KIND_CLASS[slot.kind] || '', slot.disabled ? 'disabled' : '',
+    slot.warn ? 'warn' : ''].filter(Boolean).join(' ')
   const star = (slot.star || readingList) ? `<span class="rl-star"> ★</span>` : ''
   const key = (slot.badge != null && slot.badge !== '') ? `<span class="card-index">[${esc(slot.badge)}]</span>` : ''
+  // A whole row's legend is its group; a half's legend is its pair's, drawn on the frame.
+  const tag = (base === 'card' && slot.legend) ? `<span class="card-tag">${esc(slot.legend)}</span>` : ''
   // Only the Reading List's empty-state prompt is quiet; "N saved articles" reads like an address.
   const quiet = readingList && /^nothing saved yet/.test(slot.hint || '')
   return (
     `<div class="${cls}">` +
       (selected ? `<div class="card-rail"></div>` : '') +
-      `<div class="card-title-row"><span class="card-title">${esc(slot.title || '')}${star}</span>${key}</div>` +
+      `<div class="card-title-row"><span class="card-title">${esc(slot.title || '')}${star}</span>${key}${tag}</div>` +
       subLines(slot, oneLine, quiet) +
     `</div>`
   )

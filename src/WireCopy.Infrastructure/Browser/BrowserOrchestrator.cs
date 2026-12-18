@@ -138,6 +138,12 @@ public partial class BrowserOrchestrator : IBrowserService
     // Null when no overlay is active.
     private Action<RenderOptions>? _activeOverlayPainter;
 
+    // workspace-knw9x.5: a screen that owns the page while it is open (Settings).
+    private Action<RenderOptions>? _activeScreenPainter;
+
+    // workspace-knw9x.5: a wizard's card drawn by the story pane itself.
+    private Action<RenderOptions>? _activePaneOverlayPainter;
+
     public BrowserOrchestrator(
         IPageLoader pageLoader,
         ILinkExtractor linkExtractor,
@@ -268,6 +274,8 @@ public partial class BrowserOrchestrator : IBrowserService
                 }
             },
             RenderCurrentPageAsync = RenderCurrentPageAsync,
+            SetScreenPainter = painter => _activeScreenPainter = painter,
+            SetPaneOverlayPainter = painter => _activePaneOverlayPainter = painter,
             RefreshCollectionsAsync = RefreshCollectionsAsync,
             RefreshBookmarksAsync = RefreshBookmarksAsync,
             GetCurrentRenderOptions = GetCurrentRenderOptions,
@@ -1940,6 +1948,12 @@ public partial class BrowserOrchestrator : IBrowserService
 
             // Recompute options so view-mode-dependent values (e.g. reader width) are fresh
             options = GetCurrentRenderOptions();
+            if (_activeScreenPainter is { } screenPainter)
+            {
+                screenPainter(options);
+                return;
+            }
+
             var viewMode = _navigationService.CurrentContext.ViewMode;
 
             // workspace-olkxx: an active overlay painter (wizard / chooser / schedule
@@ -2002,6 +2016,8 @@ public partial class BrowserOrchestrator : IBrowserService
                 return;
             }
 
+            // The story pane's own box is brought up to date first, so the page is sent with it.
+            _activePaneOverlayPainter?.Invoke(options);
             await RenderAsync(page, viewMode, options, cancellationToken).ConfigureAwait(false);
 
             // workspace-ujxu: long-lived chooser overlay paints over the

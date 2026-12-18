@@ -438,11 +438,8 @@ internal static class PodcastSetupHelpers
         string currentValue,
         CancellationToken ct)
     {
-        var input = await ctx.InputHandler.PromptForInputAsync(
-            $"Output folder [{currentValue}] (empty to keep, 'reset' to revert to default): ",
-            ct,
-            isSecret: false,
-            initialInput: currentValue).ConfigureAwait(false);
+        var input = await PaneAsk.LineAsync(
+            ctx, $"Output folder [{currentValue}] (empty to keep, 'reset' to revert to default): ", ct, initial: currentValue).ConfigureAwait(false);
 
         if (input == null || string.IsNullOrWhiteSpace(input))
         {

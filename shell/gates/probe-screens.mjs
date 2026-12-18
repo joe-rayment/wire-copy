@@ -95,7 +95,12 @@ const PANE = `(() => { const d = document.documentElement; const g = document.qu
   const title = (document.querySelector('#apptitle') || document.querySelector('#pagetitle') || {}).textContent;
   return JSON.stringify({ screen: d.dataset.screen || null, mode: d.dataset.mode, title: (title || '').slice(0, 40), rows: rows.length, heights: hs.join('/'), clipped,
     gridScrolls: g ? g.scrollHeight > g.clientHeight + 1 : null, pageScrolls: document.querySelector('#stage').scrollHeight > document.querySelector('#stage').clientHeight + 1,
-    selected: sel ? sel.textContent.trim().slice(0, 40) : null }) })()`
+    selected: sel ? sel.textContent.trim().slice(0, 40) : null,
+    foot: ((document.querySelector('#footer-left') || {}).textContent || '').slice(0, 90) || undefined,
+    sub: ((document.querySelector('#grid .selected .card-url') || {}).textContent || '').slice(0, 60) || undefined,
+    asks: (document.querySelector('#footer.prompting #promptline') || {}).textContent || undefined,
+    status: ((document.querySelector('.hr-status') || {}).textContent || '').slice(0, 80) || undefined,
+    box: (b => b ? [b.querySelector('.chooser-title'), b.querySelector('.chooser-prompt'), b.querySelector('.chooser-row.selected')].map(e => e ? e.textContent.slice(0, 50) : '').join(' | ') + ' | ' + b.querySelectorAll('.chooser-row').length + ' options' : undefined)(document.querySelector('#chooser')) }) })()`
 async function panes (a) {
   const st = await a.term.eval('window.__wc && window.__wc.state ? window.__wc.state() : null').catch(() => null)
   const out = { launcherShown: st && st.launcherShown, linkTreeShown: st && st.linkTreeShown }
@@ -136,6 +141,49 @@ const taller = (pane, css) => pane.eval(`(() => { const s = document.createEleme
 const undo = pane => pane.eval(`(() => { const s = document.getElementById('probe-css'); if (s) s.remove(); document.documentElement.style.setProperty('--probe', String(Date.now())); return 1 })()`)
 
 const TOURS = {
+  // The site-layout chooser (g l) over a story list.
+  wizard: [
+    ['-', T('1'), 'Return', 6000],
+    ['wizard-open', T('g'), T('l'), 2500],
+    ['wizard-label', 'Return', 4000],
+    ['wizard-label-down', 'Down', 'Down', 'Down', 'Down', 'Down', 'Down', 'Down', 'Down', 'Down', 800],
+    ['wizard-label-left', 'Escape', 1500],
+    ['wizard-reopen', T('g'), T('l'), 2000],
+    ['wizard-every-link', 'Down', 'Return', 3000],
+    ['wizard-summary', T('g'), T('l'), 2000],
+    ['wizard-summary-left', 'Escape', 1200],
+    ['routine-chooser', T('g'), T('s'), 2000],
+    ['routine-chooser-left', 'Escape', 1200],
+    ['routine-new-asks', T('g'), T('s'), 1500, 'Return', 800],
+    ['routine-new-typed', T('Evening'), 400],
+    ['routine-new-made', 'Return', 2500],
+    ['-', 'Escape', 1500]
+  ],
+  // Settings as a page of the pane: move through the grid, change a value by typing in the
+  // footer, toggle one, start typing a secret, leave. Then add a bookmark from the launcher.
+  settings: [
+    ['settings', T('c'), 1500],
+    ['settings-moved', 'Down', 'Down', 'Down', 'Down', 400],
+    ['settings-purge-asks', 'Return', 600],
+    ['settings-purge-typed', T('48'), 400],
+    ['settings-purge-saved', 'Return', 1200],
+    ['settings-toggle-on', 'Right', 'Return', 1000],
+    ['settings-toggle-off', 'Return', 1000],
+    ['settings-key-asks', 'Up', 'Up', 'Up', 'Up', 'Left', 'Return', 600],
+    ['settings-key-typed', T('abc'), 400],
+    ['settings-key-left', 'Escape', 800],
+    ['settings-command', T(':'), T('he'), 400],
+    ['-', 'Escape', 600],
+    ['settings-voice', 'Down', 'Down', 'Down', 'Down', 'Down', 'Return', 1000],
+    ['settings-closed', 'Escape', 1500],
+    ['bookmark-name-asks', T('a'), 800],
+    ['bookmark-name-typed', T('Example'), 300],
+    ['bookmark-url-asks', 'Return', 600],
+    ['bookmark-added', T('example.org'), 'Return', 1800],
+    ['cache-clear-asks', T(':'), T('cache clear'), 'Return', 800],
+    ['cache-clear-no', T('n'), 800],
+    ['cache-clear-yes', T(':'), T('cache clear'), 'Return', 800, T('y'), 1200]
+  ],
   launcher: [
     ['launcher'],
     ['launcher-url-typing', T('o'), T('exam')],
@@ -182,6 +230,10 @@ const TOURS = {
     ['stories'],
     ['stories-help', T('?')],
     ['-', 'Escape'],
+    ['reader', 'Tab', 2500],
+    ['reader-help', T('?'), 1200],
+    ['reader-help-left', 'Escape', 1200],
+    ['-', 'Tab', 2000],
     ['stories-search', T('/'), T('port')],
     ['-', 'Escape'],
     ['-', T('j'), T('s'), T('j'), T('s'), T('j'), T('s'), 800],
@@ -226,6 +278,10 @@ const TOURS = {
     ['reading-list-long-up-12', T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k')],
     ['reading-list-help', T('?')],
     ['reading-list-help-left', 'Escape', 1200],
+    ['reading-list-clear-asks-word', T('X'), 800],
+    ['reading-list-clear-wrong-word', T('nope'), 'Return', 1500],
+    ['reading-list-clear-typed', T('X'), T('DELETE'), 600],
+    ['reading-list-cleared', 'Return', 2000],
     ['-', 'Escape']
   ]
 }

@@ -178,9 +178,8 @@ internal static class ArticleTunerHandler
         // actually exists.
         var lensAvailable = await LensAvailableAsync(session).ConfigureAwait(false);
 
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
         var overlay = new SetupWizardOverlay.State { Mode = SetupWizardOverlay.Mode.Card };
-        ctx.SetOverlayPainter(opts => SetupWizardOverlay.Render(overlay, palette, opts.TerminalWidth, opts.TerminalHeight));
+        WizardCardHost.Show(ctx, overlay, options);
 
         try
         {
@@ -309,7 +308,7 @@ internal static class ArticleTunerHandler
         }
         finally
         {
-            ctx.SetOverlayPainter(null);
+            WizardCardHost.Clear(ctx);
             await ClearLensHighlightAsync(session).ConfigureAwait(false);
             await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
         }

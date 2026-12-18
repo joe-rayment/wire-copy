@@ -50,13 +50,9 @@ internal static class ScheduleCommandHandler
 
         using var scope = ctx.ScopeFactory.CreateScope();
         var store = scope.ServiceProvider.GetRequiredService<IScheduleStore>();
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
 
         var overlay = new SetupWizardOverlay.State();
-        if (!options.ShellPane)
-        {
-            ctx.SetOverlayPainter(opts => SetupWizardOverlay.Render(overlay, palette, opts.TerminalWidth, opts.TerminalHeight));
-        }
+        WizardCardHost.Show(ctx, overlay, options);
 
         Guid? routineId = null;
         var routineName = string.Empty;
@@ -74,10 +70,9 @@ internal static class ScheduleCommandHandler
             }
             else if (pick == recipes.Count)
             {
-                ctx.SetOverlayPainter(null);
-                await ctx.Renderer.SetLinkTreeChooserAsync(null).ConfigureAwait(false);
+                WizardCardHost.Clear(ctx);
                 await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
-                var created = await CreateAsync(ctx, options, store, recipes, palette, ct).ConfigureAwait(false);
+                var created = await CreateAsync(ctx, options, store, recipes, ct).ConfigureAwait(false);
                 if (created != null)
                 {
                     routineId = created.Id;
@@ -87,8 +82,7 @@ internal static class ScheduleCommandHandler
         }
         finally
         {
-            ctx.SetOverlayPainter(null);
-            await ctx.Renderer.SetLinkTreeChooserAsync(null).ConfigureAwait(false);
+            WizardCardHost.Clear(ctx);
         }
 
         if (routineId == null)
@@ -132,7 +126,7 @@ internal static class ScheduleCommandHandler
     }
 
     private static async Task<ScheduleRecipe?> CreateAsync(
-        CommandContext ctx, RenderOptions options, IScheduleStore store, List<ScheduleRecipe> recipes, ThemePalette palette, CancellationToken ct)
+        CommandContext ctx, RenderOptions options, IScheduleStore store, List<ScheduleRecipe> recipes, CancellationToken ct)
     {
         var field = new FormFieldConfig
         {
@@ -140,19 +134,9 @@ internal static class ScheduleCommandHandler
             Subtitle = "Name your routine · Esc cancels",
             Placeholder = "e.g. Morning briefing",
         };
-        string? name;
-        if (options.ShellPane && PromptLineMirror.CanMirror(ctx, out var nameInput))
-        {
-            // The pane hides the terminal, so the name is asked on the pane's prompt line.
-            name = (await PromptLineMirror.RunAsync(
-                ctx.ExportPromptLine, "New routine: ", onChange => nameInput.PromptForInputMirroredAsync("New routine: ", null, ct, null, onChange)).ConfigureAwait(false))?.Trim();
-        }
-        else
-        {
-            var fieldWidth = Math.Min(80, Math.Max(30, options.TerminalWidth - 6));
-            var startRow = Math.Max(0, options.TerminalHeight - FormField.HeightFor(field) - 1);
-            name = (await FormField.PromptAsync(ctx.InputHandler, field, palette, startRow, fieldWidth, ct).ConfigureAwait(false))?.Trim();
-        }
+        var fieldWidth = Math.Min(80, Math.Max(30, options.TerminalWidth - 6));
+        var startRow = Math.Max(0, options.TerminalHeight - FormField.HeightFor(field) - 1);
+        var name = (await PaneAsk.FieldAsync(ctx, field, startRow, fieldWidth, ct).ConfigureAwait(false))?.Trim();
 
         if (name == null)
         {
@@ -192,47 +176,7 @@ internal static class ScheduleCommandHandler
             card.Options.Add(new SetupWizardOverlay.CardOption { Label = l });
         }
 
-        var count = Math.Max(1, labels.Count);
-        while (!ct.IsCancellationRequested)
-        {
-            overlay.Mode = SetupWizardOverlay.Mode.Card;
-            overlay.Card = card;
-            if (options.ShellPane)
-            {
-                await ctx.Renderer.SetLinkTreeChooserAsync(new LinkTreeChooser
-                {
-                    Title = CardTitle,
-                    Prompt = card.Prompt,
-                    Options = labels,
-                    Selected = card.Cursor,
-                    Hint = card.Hint,
-                }).ConfigureAwait(false);
-            }
-            else
-            {
-                await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
-            }
-
-            var command = await ctx.InputHandler.WaitForInputAsync(ct).ConfigureAwait(false);
-            switch (command.Type)
-            {
-                case CommandType.GoBack or CommandType.Quit:
-                    return -1;
-                case CommandType.MoveDown or CommandType.ExpandNode:
-                    card.Cursor = (card.Cursor + 1) % count;
-                    break;
-                case CommandType.MoveUp or CommandType.CollapseNode:
-                    card.Cursor = (card.Cursor - 1 + count) % count;
-                    break;
-                case CommandType.TerminalResized:
-                    options = ctx.GetCurrentRenderOptions();
-                    break;
-                case CommandType.ActivateLink:
-                    return card.Cursor;
-            }
-        }
-
-        return -1;
+        return await WizardCardHost.ChooseAsync(ctx, overlay, card, options, ct).ConfigureAwait(false);
     }
 
     // Retained only so tests/WireCopy.Tests/Scheduling/ScheduleQuickAddTests.cs keeps compiling:

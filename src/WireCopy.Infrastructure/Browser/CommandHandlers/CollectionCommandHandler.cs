@@ -208,7 +208,7 @@ internal static class CollectionCommandHandler
                 // creating a near-duplicate through a typo.
                 var prompt = await BuildSaveToSpecificPromptAsync(ctx, options, ct).ConfigureAwait(false);
 
-                var collectionName = await ctx.InputHandler.PromptForInputAsync(prompt, ct).ConfigureAwait(false);
+                var collectionName = await PaneAsk.LineAsync(ctx, prompt, ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(collectionName))
                 {
                     // workspace-yejq.5: capture the flash target BEFORE the save
@@ -362,15 +362,8 @@ internal static class CollectionCommandHandler
                  ctx.Collections != null && ctx.NavigationService.CollectionSelectedIndex < ctx.Collections.Count)
         {
             var collection = ctx.Collections[ctx.NavigationService.CollectionSelectedIndex];
-            var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
-            ctx.Renderer.LeaveHtmlPanes(); // the question is drawn in the terminal, which the story pane covers
-            var confirmed = await ConfirmationDialog.ConfirmAsync(
-                ctx.InputHandler,
-                "Delete Collection",
-                $"Delete \"{collection.Name}\" and all its items?",
-                palette,
-                ct,
-                isDestructive: true).ConfigureAwait(false);
+            var confirmed = await PaneAsk.YesNoAsync(
+                ctx, "Delete Collection", $"Delete \"{collection.Name}\" and all its items?", ct, destructive: true).ConfigureAwait(false);
             if (!confirmed)
             {
                 await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
@@ -414,16 +407,13 @@ internal static class CollectionCommandHandler
             return;
         }
 
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
         var itemTitles = col.Items.Select(i => i.Title).ToList();
-        ctx.Renderer.LeaveHtmlPanes(); // the question is drawn in the terminal, which the story pane covers
-        var confirmed = await ConfirmationDialog.ConfirmDestructiveAsync(
-            ctx.InputHandler,
+        var confirmed = await PaneAsk.TypeDeleteAsync(
+            ctx,
             "Clear Collection",
             $"\u26a0  This will permanently remove all {col.Items.Count} article(s) from \"{col.Name}\".",
             itemTitles,
-            palette,
-            options.TerminalHeight,
+            options,
             ct).ConfigureAwait(false);
         if (!confirmed)
         {

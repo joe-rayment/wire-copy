@@ -50,7 +50,7 @@ draws; nothing in it, or in a pane's script, is a literal type size or a row hei
 |------|------------|
 | `theme/tokens.css` | every colour, type size and spacing, one variable per role: `--tr-type-title`, `--tr-type-headline` (a row's first line, on every screen), `--tr-type-meta`, `--tr-row-gap`, `--tr-row-pad-y` … The home screen overrides a few of them (the wordmark's size, a roomier masthead) and nothing else |
 | `theme/frame.css` | the page around the grid: masthead, the rule under it, "more" marks, the grid, footer, key hints, the `:` prompt |
-| `theme/rows.css` | a row (its tab, hairline, rail, name, other lines), the one-line row, and the framed pair |
+| `theme/rows.css` | a row (its tab, hairline, rail, name, other lines, the group it belongs to at the end of its name's line, a hint that reads as a warning), the one-line row, and the framed pair |
 | `theme/pane.js` | what every pane's script does the same way: escaping, a key hint, typed text with its cursor, the prompt line, the mode, zoom |
 | `theme/pane-metrics.js` | a pane measuring its own grid and rows for the app (below) |
 | `theme/cue.css`, `theme/cue.js` | the key cue (below) |
@@ -64,6 +64,19 @@ fewer rows to the page. Nothing in C# changes.
 **A new screen** is a state message for one of the two panes, not new styles: a list of tiles
 goes to the launcher pane as a `TileScreen`, a list of stories under headers to the story pane
 as a `LinkTreeViewState`.
+
+**A question** is asked on the page the person is looking at, never in a box of the terminal's
+that the pane would cover. The app has one way to ask each kind (`PaneAsk` in
+`src/WireCopy.Infrastructure/Browser/CommandHandlers/`): a line to type, a field of a form, a
+short form, a yes or no and a typed `DELETE` all go to the footer row of the pane that is
+showing (`state.promptLine`; a secret is sent as dots). A wizard's card over a story list (the
+site-layout setup on `g l`, "Which routine?" on `g s`) is the story pane's own box
+(`state.chooser`, `WizardCardHost`), standing on the footer so the stories stay in view. In a
+plain terminal each keeps the terminal's prompt or box.
+
+**A screen that is not a view** (Settings) hands itself the page while it is open
+(`CommandContext.SetScreenPainter`): everything that re-renders "the current page" repaints
+that screen, so what one of its rows reports shows on it and not on the page underneath.
 
 ### Interactive chrome (`handle/`)
 

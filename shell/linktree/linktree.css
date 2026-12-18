@@ -228,34 +228,55 @@
   #loading .ld-dots span { animation: none; }
 }
 
-/* ── In-pane chooser (display-only box centred over the stories) ───────── */
+/* ── The pane's own box ─────────────────────────────────────────────────────
+   A question with a few options, or a line saying what is being worked on (state.chooser).
+   It stands on the footer, over the foot of the list, so the stories it is about stay in
+   view. Display only: the app has the keys. */
+#footer { position: relative; }
 #chooser {
-  position: fixed;
-  top: 50%;
+  position: absolute;
   left: 50%;
-  transform: translate(-50%, -50%);
-  min-width: min(520px, 80vw);
-  max-width: 80vw;
-  max-height: 80vh;
+  bottom: 100%;
+  transform: translateX(-50%);
+  width: min(56em, 100%);
+  max-height: 60vh;
   overflow: hidden;
-  padding: 21px 28px;
+  margin-bottom: var(--tr-gap-s);
+  padding: var(--tr-gap-m) var(--tr-gap-l);
   background: var(--tr-bg-pure);
-  border: 2px solid var(--tr-green);
+  border: 1px solid var(--tr-green);
   box-shadow: 0 0 24px rgba(var(--tr-glow-rgb), 0.35);
   z-index: 50;
   pointer-events: none;
 }
-.chooser-title  { font-weight: 700; color: var(--tr-green); font-size: clamp(21px, 2.25vw, 34px); line-height: 1.35; }
-.chooser-prompt { color: var(--tr-bright); font-size: clamp(14px, 1.36vw, 20px); line-height: 1.5; margin-bottom: 11px; }
+.chooser-title {
+  font-size: var(--tr-type-label);
+  letter-spacing: var(--tr-track-label);
+  text-transform: uppercase;
+  color: var(--tr-bright);
+}
+.chooser-prompt {
+  margin: var(--tr-gap-s) 0;
+  font-size: var(--tr-type-headline);
+  line-height: var(--tr-lh-headline);
+  font-weight: 700;
+  color: var(--tr-green);
+}
 .chooser-row {
   position: relative;
-  padding: 6px 14px 6px 20px;
+  padding: var(--tr-row-pad-y) var(--tr-row-pad-x);
+  font-size: var(--tr-type-body);
+  line-height: var(--tr-lh-headline);
   color: var(--tr-green);
-  font-size: clamp(16px, 1.6vw, 24px);
-  line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .chooser-row.selected { background: var(--tr-sel-bg); color: var(--tr-white); }
-.chooser-hint { color: var(--tr-muted); font-size: 14px; margin-top: 11px; }
+.chooser-hint {
+  margin-top: var(--tr-gap-s);
+  font-size: var(--tr-type-small);
+  line-height: var(--tr-lh-meta);
+  color: var(--tr-muted);
+  white-space: pre-line;
+}

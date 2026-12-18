@@ -258,11 +258,7 @@ internal static class LauncherCommandHandler
 
             case CommandType.OpenCommandLine:
             {
-                // workspace-up3zx: mirror the ':' prompt into the HTML launcher pane (invisible otherwise).
-                var input = PromptLineMirror.CanMirror(ctx, out var cmdInput)
-                    ? await PromptLineMirror.RunAsync(
-                        ctx.ExportPromptLine, ":", onChange => cmdInput.PromptForInputMirroredAsync(":", null, ct, null, onChange)).ConfigureAwait(false)
-                    : await ctx.InputHandler.PromptForInputAsync(":", ct).ConfigureAwait(false);
+                var input = await PaneAsk.LineAsync(ctx, ":", ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(input))
                 {
                     if (!await SearchCommandHandler.HandleCommandLineInput(ctx, input.Trim(), options, ct).ConfigureAwait(false))
@@ -280,11 +276,7 @@ internal static class LauncherCommandHandler
 
             case CommandType.Search:
             {
-                // workspace-up3zx: mirror the '/' prompt into the HTML launcher pane.
-                var query = PromptLineMirror.CanMirror(ctx, out var searchInput)
-                    ? await PromptLineMirror.RunAsync(
-                        ctx.ExportPromptLine, "/", onChange => searchInput.PromptForInputMirroredAsync("/", null, ct, null, onChange)).ConfigureAwait(false)
-                    : await ctx.InputHandler.PromptForInputAsync("/", ct).ConfigureAwait(false);
+                var query = await PaneAsk.LineAsync(ctx, "/", ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(query) && ctx.Bookmarks != null)
                 {
                     var matchIdx = ctx.Bookmarks
@@ -599,33 +591,24 @@ internal static class LauncherCommandHandler
 
     private static async Task HandleAddBookmark(CommandContext ctx, RenderOptions options, CancellationToken ct)
     {
-        var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
-
-        var steps = new List<WizardStep>
+        var fields = new List<FormFieldConfig>
         {
             new()
             {
-                Title = "Add Bookmark",
-                Fields =
-                [
-                    new FormFieldConfig
-                    {
-                        Label = "Name",
-                        Placeholder = "My Favorite Site",
-                        Validate = v => string.IsNullOrWhiteSpace(v) ? "Name cannot be empty" : null,
-                    },
-                    new FormFieldConfig
-                    {
-                        Label = "URL",
-                        Placeholder = "https://example.com",
-                        HelpText = "https:// is added automatically if omitted",
-                        Validate = v => string.IsNullOrWhiteSpace(v) ? "URL cannot be empty" : null,
-                    },
-                ],
+                Label = "Name",
+                Placeholder = "My Favorite Site",
+                Validate = v => string.IsNullOrWhiteSpace(v) ? "Name cannot be empty" : null,
+            },
+            new()
+            {
+                Label = "URL",
+                Placeholder = "https://example.com",
+                HelpText = "https:// is added automatically if omitted",
+                Validate = v => string.IsNullOrWhiteSpace(v) ? "URL cannot be empty" : null,
             },
         };
 
-        var result = await WizardRunner.RunAsync(ctx.InputHandler, steps, palette, ct).ConfigureAwait(false);
+        var result = await PaneAsk.FormAsync(ctx, "Add Bookmark", fields, ct).ConfigureAwait(false);
         if (result == null)
         {
             await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);

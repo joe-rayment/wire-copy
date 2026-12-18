@@ -140,8 +140,14 @@ public sealed record LauncherSlot
     /// <summary>True when a routine card is dimmed.</summary>
     public bool Disabled { get; init; }
 
-    /// <summary>Legend of a boxed top/bottom pair, read from the top half; null = "Yours".</summary>
+    /// <summary>
+    /// Legend of a boxed top/bottom pair, read from the top half; null = "Yours". On a whole
+    /// row it is the row's group, drawn quietly at the end of the name's line.
+    /// </summary>
     public string? Legend { get; init; }
+
+    /// <summary>True when the row's hint reads as a warning.</summary>
+    public bool Warn { get; init; }
 }
 
 /// <summary>One footer key hint rendered as <c>[Key]:Label</c>.</summary>

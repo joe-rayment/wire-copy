@@ -50,7 +50,7 @@ internal static class TileScreenRenderer
                     selectedSlot = slots.Count;
                 }
 
-                slots.Add(Slot(cell.Tile, index, screen.RoutineTiles ? "routine" : "tile", null, null, screen.Numbered));
+                slots.Add(Slot(cell.Tile, index, screen.RoutineTiles ? "routine" : "tile", null, cell.Legend, screen.Numbered));
                 emitted++;
             }
             else if (cell.Top != null || cell.Bottom != null)
@@ -169,6 +169,7 @@ internal static class TileScreenRenderer
         Detail = tile.Detail,
         Alert = tile.Alert,
         Disabled = tile.Disabled,
+        Warn = tile.Warn,
         Badge = numbered && index < 9 ? (index + 1).ToString() : null,
     };
 }

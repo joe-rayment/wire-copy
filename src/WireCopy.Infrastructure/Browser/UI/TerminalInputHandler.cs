@@ -178,9 +178,9 @@ public class TerminalInputHandler : IInputHandler
     /// signature and its NSubstitute mocks stay untouched.
     /// </summary>
     public Task<string?> PromptForInputMirroredAsync(
-        string prompt, string? hint, CancellationToken cancellationToken, int? col, Action<string, int>? onChange)
+        string prompt, string? hint, CancellationToken cancellationToken, int? col, Action<string, int>? onChange, bool isSecret = false, string? initialInput = null)
     {
-        return PromptForInputCoreAsync(prompt, cancellationToken, isSecret: false, row: null, col: col, initialInput: null, interceptKey: null, clearWidth: null, ghostHint: hint, onChange: onChange);
+        return PromptForInputCoreAsync(prompt, cancellationToken, isSecret, row: null, col: col, initialInput: initialInput, interceptKey: null, clearWidth: null, ghostHint: hint, onChange: onChange);
     }
 
 #pragma warning disable SA1202 // private core kept adjacent to the two public wrappers that delegate to it

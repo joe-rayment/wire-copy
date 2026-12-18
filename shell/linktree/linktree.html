@@ -294,7 +294,7 @@ function paintChooser (state) {
   if (!box) {
     box = document.createElement('div')
     box.id = 'chooser'
-    document.body.appendChild(box)
+    $('footer').appendChild(box)
   }
   const opts = (c.options || []).map((o, i) =>
     `<div class="chooser-row${i === c.selected ? ' selected' : ''}">${i === c.selected ? '<span class="card-rail"></span>' : ''}${esc(o)}</div>`).join('')

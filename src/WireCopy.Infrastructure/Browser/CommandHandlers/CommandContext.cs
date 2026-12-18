@@ -122,6 +122,21 @@ internal class CommandContext
     public required Func<RenderOptions, CancellationToken, Task> RenderCurrentPageAsync { get; init; }
 
     /// <summary>
+    /// workspace-knw9x.5: hands the page to a screen that is not a view mode (Settings). While
+    /// one is set, every <see cref="RenderCurrentPageAsync"/> paints that screen instead of the
+    /// page underneath, so what a row's own prompt reports shows on the screen the person is
+    /// on. Null hands the page back.
+    /// </summary>
+    public Action<Action<RenderOptions>?> SetScreenPainter { get; init; } = _ => { };
+
+    /// <summary>
+    /// workspace-knw9x.5: like <see cref="SetOverlayPainter"/>, for a box the story pane draws
+    /// itself (<see cref="WizardCardHost"/>): it runs before every page render and the pane
+    /// stays up. Null removes it.
+    /// </summary>
+    public Action<Action<RenderOptions>?> SetPaneOverlayPainter { get; init; } = _ => { };
+
+    /// <summary>
     /// Tells the desktop shell a frame has been rendered at the given terminal
     /// dimensions (workspace-tj1z.3) — the transition overlay's deterministic
     /// settle signal. No-ops without a shell.

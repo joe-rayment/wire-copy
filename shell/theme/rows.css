@@ -91,6 +91,15 @@
   line-height: 1;
   color: var(--tr-cyan);
 }
+/* The group a row belongs to (slot.legend on a whole row), at the end of the name's line. */
+.card-tag {
+  flex: none;
+  font-size: var(--tr-type-label);
+  line-height: 1;
+  letter-spacing: var(--tr-track-label);
+  text-transform: uppercase;
+  color: var(--tr-muted);
+}
 /* A row's other lines. */
 .card-url, .card-meta {
   font-size: var(--tr-type-meta);
@@ -109,13 +118,17 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+/* A row whose hint is something to look at (slot.warn). */
+.warn .card-url:not(.detail):not(.alert) { color: var(--tr-amber); }
 /* A row that is there to be read, not opened, has a quieter name. */
 .disabled .card-title { color: var(--tr-med); }
 /* The selected row reads white throughout. */
 .selected .card-title,
+.selected .card-url:not(.detail):not(.alert),
 .selected .card-url,
 .selected .card-meta,
-.selected .card-index { color: var(--tr-white); }
+.selected .card-index,
+.selected .card-tag { color: var(--tr-white); }
 .selected .card-url.alert { font-weight: 700; }
 
 /* ── A one-line row ─────────────────────────────────────────────────────────

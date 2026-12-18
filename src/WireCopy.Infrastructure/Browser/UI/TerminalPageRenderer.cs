@@ -120,6 +120,18 @@ public class TerminalPageRenderer : IPageRenderer
     /// </summary>
     public bool OverlayActive { get; set; }
 
+    /// <inheritdoc />
+    public bool HtmlPaneShowing
+    {
+        get
+        {
+            lock (_promptLock)
+            {
+                return _shellChannel.IsConnected && (_launcherStateVisible || _linkTreeStateVisible);
+            }
+        }
+    }
+
     /// <summary>
     /// The key to draw as a key cue in the next box screen (the human-action box's hint
     /// line); null for none. Set by the orchestrator, which knows whether the live page

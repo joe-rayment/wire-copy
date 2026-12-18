@@ -17,7 +17,7 @@ internal static class ReadAloudSettings
 {
     /// <summary>The words under the row.</summary>
     public const string Helper =
-        "Shift+F in the reader. Better voices on a Mac: Accessibility \u203a Spoken Content \u203a Manage Voices";
+        "Shift+F in the reader \u00b7 Mac: Accessibility \u203a Spoken Content \u203a Manage Voices";
 
     private static SpeechProgram? _program;
 
