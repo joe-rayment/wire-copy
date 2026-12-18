@@ -246,6 +246,7 @@ function paintSetupHint (state) {
   if (state.setupHint) {
     el.style.display = ''
     el.textContent = state.setupHint
+    el.classList.toggle('lines', state.setupHint.includes('\n'))
   } else {
     el.style.display = 'none'
   }

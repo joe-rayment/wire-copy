@@ -186,7 +186,7 @@ const TOURS = {
     ['-', 'Escape'],
     ['-', T('j'), T('s'), T('j'), T('s'), T('j'), T('s'), 800],
     ['stories-saved'],
-    ['article', T('j'), 'Return', 5000],
+    ['article', T('j'), 'Return', 9000],
     ['article-help', T('?')],
     ['-', 'Escape'],
     ['-', 'Escape', 1500],
@@ -218,6 +218,14 @@ const TOURS = {
     ['reading-list-setup-rows', T('j'), T('j'), T('j'), T('j'), T('j')],
     ['reading-list-clear-asks', T('X'), 1500],
     ['reading-list-kept', 'Escape', 1500],
+    ['-', 'Escape', 1200, 'Down'],
+    ['-', T('1'), 'Return', 6000, T('A'), 3000],
+    ['-', 'Escape', 1500, 'Down'],
+    ['reading-list-long', T('2'), 'Return', 2500],
+    ['reading-list-long-end', T('G'), 800],
+    ['reading-list-long-up-12', T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k'), T('k')],
+    ['reading-list-help', T('?')],
+    ['reading-list-help-left', 'Escape', 1200],
     ['-', 'Escape']
   ]
 }

@@ -68,6 +68,9 @@ html[data-screen="launcher"] #cursor-block {
 .card-url.hint { color: var(--tr-muted); }
 .selected .card-url.hint { color: var(--tr-white); }
 
+/* On the keys page a row's name is a key, so it takes the colour a key has in the footer. */
+html[data-screen="help"] .card:not(.selected) .card-title { color: var(--tr-cyan); }
+
 /* Routines take the routine colour: name, rail, and the edge of their half of a pair.
    "+ New routine" is framed with dashes: a row that is not there yet. */
 .routine .card-title,

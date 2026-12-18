@@ -131,6 +131,12 @@ html, body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A note of several lines (its text has line breaks) is set as lines from the left edge. */
+.note.lines {
+  text-align: left;
+  white-space: pre-line;
+  line-height: var(--tr-lh-meta);
+}
 
 /* Quiet "more" marks: one above the grid, one in the footer over its rule. */
 .paging, .scrollmark {

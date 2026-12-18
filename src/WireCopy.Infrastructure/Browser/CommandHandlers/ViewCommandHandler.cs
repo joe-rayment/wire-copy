@@ -177,6 +177,21 @@ internal static class ViewCommandHandler
 
         // workspace-ja1oc: a kept mail lists only the keys that work on it, too.
         var mail = mode == ViewMode.Readable && Mail.MailItem.IdOf(ctx.NavigationService.CurrentPage?.Url) is not null;
+
+        // workspace-knw9x.4: in the shell the keys are a page of the pane, in the app's own
+        // look, instead of a box drawn over terminal text with the pane taken away.
+        if (options.ShellPane)
+        {
+            if (document)
+            {
+                return ShowHelpPageAsync(ctx, options, "Document", UI.Components.KeybindingPopup.GetDocumentBindings(), ct);
+            }
+
+            return mail
+                ? ShowHelpPageAsync(ctx, options, "Mail", UI.Components.KeybindingPopup.GetMailBindings(), ct)
+                : ShowHelpPageAsync(ctx, options, ScreenName(mode), UI.Components.KeybindingPopup.GetBindings(mode), ct);
+        }
+
         return ShowHelpPopupAsync(
             ctx,
             options,
@@ -203,11 +218,13 @@ internal static class ViewCommandHandler
     /// one-liner) rather than the '?' keybinding popup, which describes keys.
     /// </summary>
     public static Task HandleShowCommandLineHelp(CommandContext ctx, RenderOptions options, CancellationToken ct)
-        => ShowHelpPopupAsync(
-            ctx,
-            options,
-            (palette, opts) => UI.Components.KeybindingPopup.RenderCommandReference(palette, opts.TerminalWidth, opts.TerminalHeight),
-            ct);
+        => options.ShellPane
+            ? ShowHelpPageAsync(ctx, options, "Command line", UI.Components.KeybindingPopup.GetCommandLineBindings(), ct, "Commands", "Press : and type one of these")
+            : ShowHelpPopupAsync(
+                ctx,
+                options,
+                (palette, opts) => UI.Components.KeybindingPopup.RenderCommandReference(palette, opts.TerminalWidth, opts.TerminalHeight),
+                ct);
 
     public static async Task HandleDumpHtml(CommandContext ctx, RenderOptions options, CancellationToken ct)
     {
@@ -372,6 +389,36 @@ internal static class ViewCommandHandler
         }
 
         return string.Equals(uri.Host, domain, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>What a screen is called at the head of its keys page.</summary>
+    private static string ScreenName(ViewMode mode) => mode switch
+    {
+        ViewMode.Hierarchical => "Link Tree",
+        ViewMode.Readable => "Reader",
+        ViewMode.CollectionList => "Collections",
+        ViewMode.CollectionItems => "Reading List",
+        _ => "Launcher",
+    };
+
+    /// <summary>
+    /// The keys (or the ':' commands) as a page of the pane; any key that does not move through
+    /// them leaves, and the screen underneath is drawn again.
+    /// </summary>
+    private static async Task ShowHelpPageAsync(
+        CommandContext ctx,
+        RenderOptions options,
+        string screen,
+        IReadOnlyList<(string Key, string Description)> bindings,
+        CancellationToken ct,
+        string title = "Keys",
+        string tagline = "What works on this screen")
+    {
+        await TileHelp.ShowAsync(ctx, screen, bindings, ct, title, tagline).ConfigureAwait(false);
+
+        // The key that left is consumed; anything typed after it must not reach the page as commands.
+        ctx.InputHandler.DrainBufferedInput();
+        await ctx.RenderCurrentPageAsync(options, ct).ConfigureAwait(false);
     }
 
     private static async Task ShowHelpPopupAsync(
