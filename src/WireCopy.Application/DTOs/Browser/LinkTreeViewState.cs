@@ -30,6 +30,24 @@ public sealed record LinkTreeViewState
     /// <summary>Replaces the key-hint footer when set.</summary>
     public string? FooterHint { get; init; }
 
+    /// <summary>The footer's name for this screen; null = the pane shows "LinkView".</summary>
+    public string? AppLabel { get; init; }
+
+    /// <summary>The footer's keys; null = the pane shows a story list's own.</summary>
+    public IReadOnlyList<LauncherHint>? Hints { get; init; }
+
+    /// <summary>The line under the title; null = the pane composes it from the page's host and counts.</summary>
+    public string? MetaLine { get; init; }
+
+    /// <summary>A line of guidance above the list (what an empty list says); null for none.</summary>
+    public string? Note { get; init; }
+
+    /// <summary>
+    /// How many lines a row's headline may take: two in a site's story grid; one in a
+    /// one-column list, where a headline has the page's whole width.
+    /// </summary>
+    public int HeadLines { get; init; } = 2;
+
     /// <summary>Page title for the CRT-glow header.</summary>
     public required string Title { get; init; }
 
@@ -136,6 +154,9 @@ public sealed record LinkTreeItem
 
     /// <summary>Story link type: "content", "navigation", "external", or "footer".</summary>
     public string? LinkType { get; init; }
+
+    /// <summary>True for a saved story that has been opened: it is drawn quieter.</summary>
+    public bool Read { get; init; }
 
     /// <summary>Section child count (the "(n)" suffix).</summary>
     public int Count { get; init; }

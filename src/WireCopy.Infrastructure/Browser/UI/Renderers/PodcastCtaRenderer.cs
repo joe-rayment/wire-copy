@@ -14,6 +14,12 @@ namespace WireCopy.Infrastructure.Browser.UI.Renderers;
 /// </summary>
 internal class PodcastCtaRenderer
 {
+    /// <summary>What the podcast button does, in a few words.</summary>
+    internal const string HeroSubtitle = "turn your reading list into audio";
+
+    /// <summary>How long one article takes to hear, for the estimate beside the button.</summary>
+    internal const double MinutesPerArticle = 3.5;
+
     private const string Reset = "\x1b[0m";
     private const string Bold = "\x1b[1m";
     private const string Dim = "\x1b[2m";
@@ -21,13 +27,11 @@ internal class PodcastCtaRenderer
     private const string PlayIcon = "\u25b6\u25b6";
     private const string HeroLabel = "GENERATE PODCAST";
     private const string Label = "Generate Podcast";
-    private const string HeroSubtitle = "turn your reading list into audio";
     private const string GeneratingLabel = "GENERATING...";
     private const string KeyHint = "[p]";
     private const string SelectedKeyHint = "[Enter]";
     private const int MinButtonWidth = 40;
     private const int MaxButtonWidth = 72;
-    private const double MinutesPerArticle = 3.5;
 
     /// <summary>
     /// Minimum terminal height to render the hero box CTA (reserves 7 lines for the

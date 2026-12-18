@@ -9,6 +9,9 @@
 //   launcher   the launcher, its bar, ':' prompt, help, settings, extension, add bookmark, mail,
 //              documents, audio, logs, the empty reading list
 //   routines   routines home, naming one, add a site, the routine page, its help, schedule
+//   reading-list  the empty reading list, then four stories saved from a site: the collections,
+//              the list itself, moving, reordering, removing, the podcast row, opening a story
+//              and coming back, the set-up rows, and the question before clearing
 //   stories    a site's story list, help, search, saving three, the reader, audio, layout wizard,
 //              then the reading list holding the three
 //   theme      one variable, every screen: sets ONE theme variable on <html> in both panes while
@@ -195,6 +198,26 @@ const TOURS = {
     ['launcher-after'],
     ['reading-list', 'Down', T('2'), 'Return', 2500],
     ['reading-list-help', T('?')],
+    ['-', 'Escape']
+  ],
+  'reading-list': [
+    ['reading-list-empty', T('2'), 'Return', 2000],
+    ['-', 'Escape', 1200, 'Down'],
+    ['-', T('1'), 'Return', 6000],
+    ['-', T('j'), T('s'), T('j'), T('s'), T('j'), T('s'), T('j'), T('s'), 800],
+    ['collections', T('c'), 2000],
+    ['-', 'Escape', 1500],
+    ['-', 'Escape', 1500, 'Down'],
+    ['reading-list', T('2'), 'Return', 2500],
+    ['reading-list-j-j', T('j'), T('j')],
+    ['reading-list-reordered', T('J')],
+    ['reading-list-removed', T('d'), 800],
+    ['reading-list-podcast-row', T('k'), T('k'), T('k'), T('k')],
+    ['reading-list-opened', T('j'), 'Return', 5000],
+    ['reading-list-back', T('b'), 2500],
+    ['reading-list-setup-rows', T('j'), T('j'), T('j'), T('j'), T('j')],
+    ['reading-list-clear-asks', T('X'), 1500],
+    ['reading-list-kept', 'Escape', 1500],
     ['-', 'Escape']
   ]
 }

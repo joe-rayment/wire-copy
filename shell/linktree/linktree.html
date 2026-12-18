@@ -32,6 +32,7 @@
         <div id="scanlines"></div>
       </div>
       <div id="toprule"></div>
+      <div id="note" class="note" style="display:none"></div>
       <div id="moreabove" class="scrollmark hidden"></div>
       <div id="grid"></div>
       <div id="footer">
@@ -60,14 +61,21 @@ function paintHeader (state) {
     fitMasthead()
     return
   }
+  // The line under the title: what the app sends (state.metaLine: a list that is not a page),
+  // else the page's host and its counts.
   const meta = []
-  if (state.domain) meta.push(`<span class="m-domain">${esc(state.domain)}</span>`)
-  meta.push(`<span class="m-med">${esc(state.linkCount ?? 0)} links</span>`)
-  if ((state.sectionCount ?? 0) > 1) meta.push(`<span class="m-med">${esc(state.sectionCount)} sections</span>`)
-  if (state.cached) meta.push(`<span class="m-muted">cached</span>`)
+  if (state.metaLine != null) {
+    meta.push(`<span class="m-domain">${esc(state.metaLine)}</span>`)
+  } else {
+    if (state.domain) meta.push(`<span class="m-domain">${esc(state.domain)}</span>`)
+    meta.push(`<span class="m-med">${esc(state.linkCount ?? 0)} links</span>`)
+    if ((state.sectionCount ?? 0) > 1) meta.push(`<span class="m-med">${esc(state.sectionCount)} sections</span>`)
+    if (state.cached) meta.push(`<span class="m-muted">cached</span>`)
+  }
   $('metaline').innerHTML = meta.join(`<span class="m-sep"> · </span>`)
 
-  let right = `<div class="hr-shown">${esc(state.shownStories ?? 0)} of ${esc(state.totalStories ?? 0)} shown</div>`
+  let right = (state.totalStories ?? 0) > 0
+    ? `<div class="hr-shown">${esc(state.shownStories ?? 0)} of ${esc(state.totalStories)} shown</div>` : ''
   if ((state.selectedCount ?? 0) > 0) {
     right += `<div class="hr-sel">${esc(state.selectedCount)} selected</div>`
   }
@@ -128,7 +136,7 @@ function itemHtml (item, selected) {
   const headline = slot ? 'today: ' + (item.title || '') : (item.title || '')
   return (
     `<div class="cell">` +
-      `<div class="card${selected ? ' selected' : ''}${slot ? ' slotted' : ''}">` +
+      `<div class="card${selected ? ' selected' : ''}${slot ? ' slotted' : ''}${item.read ? ' read' : ''}">` +
         rail +
         `<div class="card-title t-${esc(item.linkType || 'content')}">${badge}${tick}${esc(headline)}</div>` +
         meta +
@@ -181,6 +189,8 @@ function paintGrid (state) {
   // movement, so keys always match the screen (launcher-pane precedent).
   const cols = state.columns || 2
   $('grid').style.setProperty('--cols', String(cols))
+  // How many lines a headline may take (theme/rows.css sizes the row from it).
+  $('column').style.setProperty('--row-head', String(state.headLines || 2))
 
   const items = state.items || []
   $('grid').innerHTML = items
@@ -227,12 +237,20 @@ function cacheMeterHtml (cache) {
 
 const HINTS = [['Enter', 'open'], ['s', 'save'], ['p', 'audio'], ['Tab', 'reader'], ['?', 'help']]
 
+// A line of guidance above the list (state.note): what an empty list says.
+function paintNote (state) {
+  const el = $('note')
+  el.style.display = state.note ? '' : 'none'
+  el.textContent = state.note || ''
+}
+
 function paintFooter (state) {
-  const parts = [`<span id="footer-app">LinkView</span>`]
-  parts.push(`<span class="f-shown">${esc(state.shownStories ?? 0)}/${esc(state.totalStories ?? 0)}</span>`)
+  const parts = [`<span id="footer-app">${esc(state.appLabel || 'LinkView')}</span>`]
+  if ((state.totalStories ?? 0) > 0) parts.push(`<span class="f-shown">${esc(state.shownStories ?? 0)}/${esc(state.totalStories)}</span>`)
   const meter = cacheMeterHtml(state.cache)
   if (meter) parts.push(meter)
-  for (const [k, label] of HINTS) parts.push(kbd(k, label))
+  const hints = state.hints ? state.hints.map(h => [h.key, h.label]) : HINTS
+  for (const [k, label] of hints) parts.push(kbd(k, label))
   if (state.footerHint) parts.splice(1, parts.length, hintHtml(state.footerHint))
   // A key cue (theme/cue.css) leads the footer, ahead of everything but the app's name:
   // it is the one key the person probably needs now, and why.
@@ -295,6 +313,7 @@ window.__renderLinkTree = function (msg) {
   if (state.loading && (state.items || []).length) state.loading = false
   wcPane.paintMode(state, 'Link Tree')
   paintHeader(state)
+  paintNote(state)
   paintGrid(state)
   paintScrollMarks(state)
   paintFooter(state)

@@ -363,6 +363,7 @@ internal static class CollectionCommandHandler
         {
             var collection = ctx.Collections[ctx.NavigationService.CollectionSelectedIndex];
             var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
+            ctx.Renderer.LeaveHtmlPanes(); // the question is drawn in the terminal, which the story pane covers
             var confirmed = await ConfirmationDialog.ConfirmAsync(
                 ctx.InputHandler,
                 "Delete Collection",
@@ -415,6 +416,7 @@ internal static class CollectionCommandHandler
 
         var palette = BuiltInThemes.Get(ctx.ThemeProvider.CurrentTheme);
         var itemTitles = col.Items.Select(i => i.Title).ToList();
+        ctx.Renderer.LeaveHtmlPanes(); // the question is drawn in the terminal, which the story pane covers
         var confirmed = await ConfirmationDialog.ConfirmDestructiveAsync(
             ctx.InputHandler,
             "Clear Collection",

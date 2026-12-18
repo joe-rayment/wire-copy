@@ -57,15 +57,8 @@ html[data-screen="launcher"] #cursor-block {
 }
 #urlbar.focused { border-color: var(--tr-muted); }
 
-/* The line under the bar or the rule: guidance, or what just went wrong. It sits closer
-   to the bar than the grid does (#column.hinted while it shows). */
-#setuphint {
-  flex-shrink: 0;
-  margin-bottom: var(--tr-gap-m);
-  text-align: center;
-  font-size: var(--tr-type-body);
-  color: var(--tr-muted);
-}
+/* While the note under it shows (#setuphint, a .note of the frame), the bar sits as close
+   to the note as the note does to the grid. */
 #column.hinted #urlbar-wrap { margin-bottom: var(--tr-gap-m); }
 
 /* ── This pane's rows ───────────────────────────────────────────────────────

@@ -119,6 +119,19 @@ html, body {
 #extensionhint { color: var(--tr-muted); }
 #extensionhint .key { color: var(--tr-cyan); }
 
+/* A note: one centred line between the bar or the rule and the grid. Guidance, what an empty
+   list says, or what just went wrong. */
+.note {
+  flex-shrink: 0;
+  margin-bottom: var(--tr-gap-m);
+  text-align: center;
+  font-size: var(--tr-type-body);
+  color: var(--tr-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Quiet "more" marks: one above the grid, one in the footer over its rule. */
 .paging, .scrollmark {
   flex-shrink: 0;

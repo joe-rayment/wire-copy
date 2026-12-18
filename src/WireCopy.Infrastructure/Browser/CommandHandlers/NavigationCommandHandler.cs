@@ -2,6 +2,7 @@
 
 using Microsoft.Extensions.Logging;
 using WireCopy.Application.DTOs.Browser;
+using WireCopy.Domain.Entities.Collections;
 using WireCopy.Domain.Enums.Browser;
 using WireCopy.Infrastructure.Browser.UI.Renderers;
 
@@ -42,7 +43,7 @@ internal static class NavigationCommandHandler
 
         if (viewMode == ViewMode.CollectionList)
         {
-            var maxVisible = CollectionRenderer.GetCollectionListVisibleCount(options.TerminalHeight);
+            var maxVisible = CollectionListVisible(ctx, options);
             var halfPage = Math.Max(1, maxVisible / 2);
             var maxIdx = Math.Max(0, (ctx.Collections?.Count ?? 0) - 1);
             ctx.NavigationService.CollectionSelectedIndex =
@@ -54,7 +55,7 @@ internal static class NavigationCommandHandler
             var activeCol = ctx.NavigationService.ActiveCollection;
             if (activeCol != null)
             {
-                var maxVisible = CollectionRenderer.GetCollectionItemsVisibleCount(options.TerminalHeight, options.TerminalWidth, string.Equals(options.LayoutVariant, "Compact", StringComparison.Ordinal));
+                var maxVisible = CollectionItemsVisible(activeCol, options);
                 var halfPage = Math.Max(1, maxVisible / 2);
                 var maxIdx = Math.Max(0, ReadingListSetupRow.LastIndex(activeCol));
                 ctx.NavigationService.CollectionItemSelectedIndex =
@@ -88,7 +89,7 @@ internal static class NavigationCommandHandler
 
         if (viewMode == ViewMode.CollectionList)
         {
-            var maxVisible = CollectionRenderer.GetCollectionListVisibleCount(options.TerminalHeight);
+            var maxVisible = CollectionListVisible(ctx, options);
             var halfPage = Math.Max(1, maxVisible / 2);
             ctx.NavigationService.CollectionSelectedIndex =
                 Math.Max(ctx.NavigationService.CollectionSelectedIndex - halfPage, 0);
@@ -99,7 +100,7 @@ internal static class NavigationCommandHandler
             var activeCol = ctx.NavigationService.ActiveCollection;
             if (activeCol != null)
             {
-                var maxVisible = CollectionRenderer.GetCollectionItemsVisibleCount(options.TerminalHeight, options.TerminalWidth, string.Equals(options.LayoutVariant, "Compact", StringComparison.Ordinal));
+                var maxVisible = CollectionItemsVisible(activeCol, options);
                 var halfPage = Math.Max(1, maxVisible / 2);
                 var minIdx = activeCol.Items.Count > 0 ? -1 : 0;
                 ctx.NavigationService.CollectionItemSelectedIndex =
@@ -786,7 +787,7 @@ internal static class NavigationCommandHandler
 
     private static void AdjustCollectionListScroll(CommandContext ctx, RenderOptions options)
     {
-        var maxVisible = CollectionRenderer.GetCollectionListVisibleCount(options.TerminalHeight);
+        var maxVisible = CollectionListVisible(ctx, options);
         var selectedIndex = ctx.NavigationService.CollectionSelectedIndex;
         var currentOffset = ctx.NavigationService.CollectionListScrollOffset;
 
@@ -800,9 +801,24 @@ internal static class NavigationCommandHandler
         }
     }
 
+    /// <summary>
+    /// How many rows of a reading list one page holds: what the story pane draws in the
+    /// shell (workspace-knw9x.3), what the terminal draws otherwise.
+    /// </summary>
+    private static int CollectionItemsVisible(Collection? collection, RenderOptions options) =>
+        options.ShellPane && collection is not null
+            ? ReadingListPane.VisibleItems(collection, options)
+            : CollectionRenderer.GetCollectionItemsVisibleCount(options.TerminalHeight, options.TerminalWidth, string.Equals(options.LayoutVariant, "Compact", StringComparison.Ordinal));
+
+    /// <summary>How many collections one page holds, in the shell's story pane or in the terminal.</summary>
+    private static int CollectionListVisible(CommandContext ctx, RenderOptions options) =>
+        options.ShellPane
+            ? ReadingListPane.VisibleCollections(ctx.Collections?.Count ?? 0, options)
+            : CollectionRenderer.GetCollectionListVisibleCount(options.TerminalHeight);
+
     private static void AdjustCollectionItemScroll(CommandContext ctx, RenderOptions options)
     {
-        var maxVisible = CollectionRenderer.GetCollectionItemsVisibleCount(options.TerminalHeight, options.TerminalWidth, string.Equals(options.LayoutVariant, "Compact", StringComparison.Ordinal));
+        var maxVisible = CollectionItemsVisible(ctx.NavigationService.ActiveCollection, options);
         var selectedIndex = ctx.NavigationService.CollectionItemSelectedIndex;
         var currentOffset = ctx.NavigationService.CollectionItemScrollOffset;
 

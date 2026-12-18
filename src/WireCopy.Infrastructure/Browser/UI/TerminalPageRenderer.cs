@@ -620,7 +620,7 @@ public class TerminalPageRenderer : IPageRenderer
     public void RenderCollectionList(List<Collection> collections, int selectedIndex, Guid? defaultCollectionId, int scrollOffset, RenderOptions options)
     {
         LeaveLauncherIfShown(); // workspace-0jxo
-        LeaveLinkTreeIfShown(); // workspace-vingi
+        ShowInStoryPane(() => ReadingListPane.BuildCollections(collections, selectedIndex, defaultCollectionId, scrollOffset, options));
         _helpers.TerminalHeight = options.TerminalHeight;
         _helpers.Clear();
         _helpers.ColumnOffset = options.ContentLeftOffset; // workspace-8fkv: shift into the uncovered columns when docked
@@ -632,7 +632,7 @@ public class TerminalPageRenderer : IPageRenderer
     public void RenderCollectionItems(Collection collection, int selectedIndex, int scrollOffset, RenderOptions options)
     {
         LeaveLauncherIfShown(); // workspace-0jxo
-        LeaveLinkTreeIfShown(); // workspace-vingi
+        ShowInStoryPane(() => ReadingListPane.BuildItems(collection, selectedIndex, scrollOffset, options));
         _helpers.TerminalHeight = options.TerminalHeight;
         _helpers.Clear();
         _helpers.ColumnOffset = options.ContentLeftOffset; // workspace-8fkv: shift into the uncovered columns when docked
@@ -925,6 +925,40 @@ public class TerminalPageRenderer : IPageRenderer
         if (_shellChannel.IsConnected)
         {
             _ = _shellChannel.SendLauncherStateAsync(false, null);
+        }
+    }
+
+    /// <summary>
+    /// Shows a list that is not a page's link tree (the reading list, the collections) in the
+    /// shell's story pane (workspace-knw9x.3); the terminal's own drawing of it stays underneath.
+    /// While a card is being painted into the terminal the pane stays hidden, as it does for a
+    /// link tree, and comes back with this state when the card goes. No-op in a plain terminal.
+    /// </summary>
+    private void ShowInStoryPane(Func<LinkTreeViewState> build)
+    {
+        if (!_shellChannel.IsConnected)
+        {
+            return;
+        }
+
+        if (OverlayActive)
+        {
+            LeaveLinkTreeIfShown();
+            lock (_promptLock)
+            {
+                _linkTreeHiddenForOverlay = true;
+            }
+
+            return;
+        }
+
+        var state = build();
+        lock (_promptLock)
+        {
+            _lastLinkTreeState = state;
+            _ = _shellChannel.SendLinkTreeStateAsync(true, state with { PromptLine = _promptLine, Chooser = _chooser });
+            _linkTreeStateVisible = true;
+            _linkTreeHiddenForOverlay = false;
         }
     }
 

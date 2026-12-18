@@ -43,7 +43,7 @@
    byline. paintGrid writes the grid's row tracks: a section header takes its own
    full-width track at its content's height, and every row of stories a row track. */
 #column {
-  --row-head: 2;
+  --row-head: 2;   /* paintGrid sets it from state.headLines */
   --row-sub: 1;
 }
 /* The cell a story sits in passes the track's height on to it. */
@@ -63,16 +63,21 @@
   -webkit-box-orient: vertical;
   text-wrap: pretty;
 }
-/* A story's headline is the phosphor; links that are not stories keep quieter ranks, so
-   the list still tells a story from a footer link. */
-.card-title.t-external { color: var(--tr-med); }
-.card-title.t-footer   { color: var(--tr-muted); }
-.card-title .c-tick    { color: var(--tr-success); }
+/* A story's headline is the phosphor. Links that are not stories keep quieter ranks, so the
+   list still tells a story from a footer link, and a saved story that has been opened is
+   quieter, byline and all. The selected row reads white whatever its rank (rows.css). */
+.card:not(.selected) .t-external { color: var(--tr-med); }
+.card:not(.selected) .t-footer   { color: var(--tr-muted); }
+.card.read:not(.selected) .card-title,
+.card.read:not(.selected) .meta-lead { color: var(--tr-med); }
+.card-title .c-tick { color: var(--tr-success); }
 .selected .card-title .c-tick { color: var(--tr-white); }
 
-/* Byline: the author in the highlight colour, the ' · date' after it quiet. */
+/* Byline: the author in the highlight colour, the ' · date' after it quiet. The line under a
+   row that is not a story is plain. */
 .card-meta .meta-lead { color: var(--tr-bright); }
 .card-meta .meta-sub  { color: var(--tr-muted); }
+.card:not(.selected) .card-title:not(.t-content) + .card-meta .meta-lead { color: var(--tr-med); }
 .selected .card-meta .meta-lead,
 .selected .card-meta .meta-sub { color: var(--tr-white); }
 

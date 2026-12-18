@@ -14,6 +14,13 @@ namespace WireCopy.Infrastructure.Browser.UI.Renderers;
 /// </summary>
 internal class CollectionRenderer
 {
+    /// <summary>The iPhone set-up row's two lines: the same before and after set-up (the computer keeps nothing about a phone).</summary>
+    internal const string PhoneRowTitle = "+ Save articles from iPhone";
+    internal const string PhoneRowSub = "Hand over what your phone has saved — Enter shows how, and the set-up steps";
+
+    /// <summary>What a reading list with nothing in it says.</summary>
+    internal const string NothingSaved = "Nothing saved yet — go back to your articles (b) and press s to add them here";
+
     private const string Reset = "\x1b[0m";
     private const string Bold = "\x1b[1m";
     private readonly RenderHelpers _helpers;
@@ -189,6 +196,22 @@ internal class CollectionRenderer
         {
             RenderStandardItems(collection, selectedIndex, scrollOffset, maxItems, width, options, p);
         }
+    }
+
+    /// <summary>
+    /// The browser set-up row's two lines: "+ Save articles from Chrome" until a browser has
+    /// the Wire Copy button, then "✓ Saving from Chrome is set up".
+    /// </summary>
+    internal static (string Title, string Sub, bool Connected) BrowserRowText()
+    {
+        var summary = CommandHandlers.BrowserExtensionCard.RowSummary(
+            CommandHandlers.BrowserExtensionCard.CachedRegistrations ?? [],
+            BrowserExtension.BrowserConnections.Read(BrowserExtension.BrowserExtensionPaths.ConnectionsPath()));
+        var connected = summary.StartsWith("Connected · ", StringComparison.Ordinal);
+        var name = connected ? summary["Connected · ".Length..] : PreferredBrowserName();
+        return connected
+            ? ($"✓ Saving from {name} is set up", "Click the Wire Copy button on any article to save it here · Enter to add another browser", true)
+            : ($"+ Save articles from {name}", "Add the Wire Copy button in about a minute — Enter walks you through it, step by step", false);
     }
 
     internal static int GetCollectionListVisibleCount(int terminalHeight)
@@ -408,15 +431,7 @@ internal class CollectionRenderer
     /// </summary>
     private void RenderSetupRow(bool isSelected, bool compact, int width, ThemePalette p)
     {
-        var summary = CommandHandlers.BrowserExtensionCard.RowSummary(
-            CommandHandlers.BrowserExtensionCard.CachedRegistrations ?? [],
-            BrowserExtension.BrowserConnections.Read(BrowserExtension.BrowserExtensionPaths.ConnectionsPath()));
-        var connected = summary.StartsWith("Connected · ", StringComparison.Ordinal);
-        var name = connected ? summary["Connected · ".Length..] : PreferredBrowserName();
-        var title = connected ? $"✓ Saving from {name} is set up" : $"+ Save articles from {name}";
-        var sub = connected
-            ? "Click the Wire Copy button on any article to save it here · Enter to add another browser"
-            : "Add the Wire Copy button in about a minute — Enter walks you through it, step by step";
+        var (title, sub, connected) = BrowserRowText();
         WriteSetupRow(title, sub, connected ? p.GetSuccessFg().AnsiFg : p.PrimaryText.AnsiFg, isSelected, compact, width, p);
     }
 
@@ -426,8 +441,8 @@ internal class CollectionRenderer
     /// </summary>
     private void RenderPhoneRow(bool isSelected, bool compact, int width, ThemePalette p) =>
         WriteSetupRow(
-            "+ Save articles from iPhone",
-            "Hand over what your phone has saved — Enter shows how, and the set-up steps",
+            PhoneRowTitle,
+            PhoneRowSub,
             p.PrimaryText.AnsiFg,
             isSelected,
             compact,
