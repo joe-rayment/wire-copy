@@ -575,12 +575,12 @@ function placeHandle (w, h, pageW) {
 // The rail's two resting states, as the overlay proxy needs them: the RECT it fills
 // plus where its label sits and which way that label runs. Both rects meet at the
 // window's top-right corner, which is the hinge the fold turns around.
-// The label names the ACTION a click performs, not the thing it acts on, and carries
-// the keyboard shortcut for the same thing — so the rail teaches '|' while being used
-// with the mouse. Worded to match the TUI's own status line ("|:hide" while docked), so
-// the two can never contradict each other.
+// Collapsed, the label names the THING behind the rail ("Live page"); revealed, the
+// rail is no longer the only way to see it, so the label just names the ACTION
+// ("Toggle"). Both carry the keyboard shortcut for the same thing — so the rail
+// teaches '|' while being used with the mouse.
 const RAIL_KEY = '|'
-const railAction = revealed => (revealed ? 'Hide live page' : 'Show live page')
+const railAction = revealed => (revealed ? 'Toggle' : 'Live page')
 
 // The key cue on the rail (launcher/cue.css), or null. The TUI raises one when the live page
 // is probably needed — a site wants a login or a robot check — and drops it once the page is
