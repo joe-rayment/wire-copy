@@ -73,7 +73,7 @@ body[data-orient="horizontal"] #stroke {
 /* Rotated in place, so it reads top-to-bottom down the shut drawer's edge. */
 body[data-orient="vertical"] #label { transform: translate(-50%, -50%) rotate(90deg); }
 
-/* Cued (body[data-cue], see launcher/cue.css): the drawer is probably needed NOW. The
+/* Cued (body[data-cue], see theme/cue.css): the drawer is probably needed NOW. The
    edge and the words take the highlight colour and the edge's bloom rides the cue's beat;
    the key itself becomes the highlight block (.wc-cue, set on .kbd by handle.html). */
 body[data-cue] #stroke {

@@ -1,7 +1,7 @@
 // The WireCopy app icon is the launcher's masthead in miniature: the "W" of "Wire Copy" in the
 // bundled JetBrains Mono Bold, phosphor green with the masthead's glow, and the block cursor
 // beside it, on terminal black with the dim-green edge the launcher's boxes use. Colours and
-// proportions come from shell/launcher/tokens.css and launcher.css (#apptitle, #cursor-block).
+// proportions come from shell/theme/tokens.css and launcher.css (#apptitle, #cursor-block).
 //
 // Writes icon.svg (the glyph outlined to a path, so rendering needs no font), then renders:
 //   icon.png (1024) and icon.icns on the macOS grid (824px tile, 100px margin) for the dock;

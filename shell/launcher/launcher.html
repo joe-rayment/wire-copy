@@ -1,18 +1,19 @@
 <!doctype html>
-<!-- Wire Copy launcher pane (workspace-irp7 L1 / workspace-3bnye L4). In shell mode
-     the launcher becomes a real HTML WebContentsView that PROJECTS TUI launcher state
-     pushed over IPC. The TUI keeps ALL logic and keyboard handling; this page is
-     STRICTLY display-only — no key handlers, no links, no focusable elements. It paints
-     whatever `window.__renderLauncher(msg)` is handed and nothing more. Design imported
-     from "Wire Copy Launcher.dc.html" (claude.ai design project 153674f7): CRT-glow
-     "Wire Copy" title with blinking block cursor, LEFT-aligned column at the screen
-     edge. Card styling predates that import and is deliberately kept. -->
+<!-- Wire Copy launcher pane: the launcher and every tile screen (routines, a routine, add a
+     site, schedule, a run, mail, documents, audio, the extension, keys). The app keeps ALL
+     logic and keyboard handling; this page is STRICTLY display-only: no key handlers, no
+     links, nothing focusable. It paints whatever `window.__renderLauncher(msg)` is handed.
+     The page frame, the rows and the sizes are the shared theme (../theme); launcher.css
+     holds only what this pane alone draws. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Wire Copy</title>
-<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="../theme/tokens.css">
+<link rel="stylesheet" href="../theme/frame.css">
+<link rel="stylesheet" href="../theme/rows.css">
 <link rel="stylesheet" href="launcher.css">
+<script src="../theme/pane.js"></script>
 <script src="../theme/pane-metrics.js"></script>
 </head>
 <body>
@@ -33,6 +34,7 @@
         <div id="scanlines"></div>
       </div>
       <div id="urlbar-wrap"><div id="urlbar"></div></div>
+      <div id="toprule" class="hidden"></div>
       <div id="setuphint" style="display:none"></div>
       <div id="paging-top" class="paging hidden"></div>
       <div id="grid"></div>
@@ -56,26 +58,21 @@ const HINTS = [
   ['Enter', 'open'], ['1-9', 'jump'], ['o', 'go to url'], ['a', 'add'], ['?', 'all keys']
 ]
 
-const $ = id => document.getElementById(id)
-// HTML-escape for every page-sourced value interpolated into an innerHTML template
-// (titles, URLs, hints come from arbitrary web pages): the five significant characters,
-// quotes included so a value is also safe inside a "double" or 'single'-quoted attribute.
-// null/undefined render as ''.
-const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ESC_MAP[c])
+const { $, esc, kbd, typed, audioLine, paintPromptLine } = window.wcPane
 
 let lastMsg = null
 
-// One-time static chrome: the footer never changes; the masthead title block
-// ("▌ Launcher" / Wire Copy / cursor / scanlines) is static markup above.
-function paintChrome (state = {}) {
-  $('footer-rule').textContent = '─'.repeat(500)
+// The footer's key row: the screen's name, then its keys. A screen may send one message
+// instead (state.footerHint).
+function paintHints (state = {}) {
+  if (state.footerHint && !state.hints) {
+    $('footer-hints').innerHTML = `<span class="kbd">${esc(state.footerHint)}</span>`
+    return
+  }
   const hints = (state.hints && state.hints.map(h => [h.key, h.label])) || HINTS
   $('footer-hints').innerHTML =
-    `<span id="footer-app">${esc(state.appLabel == null ? 'Launcher' : state.appLabel)}</span>` + hints
-      .map(([k, label]) =>
-        `<span class="kbd"><span class="brk">[</span><span class="key">${esc(k)}</span><span class="brk">]</span>:${esc(label)}</span>`)
-      .join('')
+    `<span id="footer-app">${esc(state.appLabel == null ? 'Launcher' : state.appLabel)}</span>` +
+    hints.map(([k, label]) => kbd(k, label)).join('')
 }
 
 // Header status readout, right of the CRT title (Launcher Responsive.dc.html):
@@ -92,8 +89,7 @@ function paintHeaderRight (state) {
   let html = count === '' ? '' : `<div class="hr-count">${esc(count)}</div>`
   if (f.badge) html += `<div class="hr-badge">${esc(f.badge)}</div>`
   if (f.status) html += `<div class="hr-status">${esc(f.status)}</div>`
-  // The one line about things sent to audio (workspace-ifd19).
-  if (f.audio) html += `<div class="hr-audio${/^[⚠✗]/.test(f.audio) ? ' warn' : ''}">${esc(f.audio)}</div>`
+  html += audioLine(f.audio)
   // The one line while this computer cannot reach websites (workspace-5i3dy).
   if (f.network) html += `<div class="hr-net">${esc(f.network)}</div>`
   $('header-right').innerHTML = html
@@ -106,27 +102,19 @@ function paintTagline (state) {
     `${esc(tag)}${ver ? `<span class="sep">·</span><span class="ver">${esc(ver)}</span>` : ''}`
 }
 
-// URL bar: placeholder when idle; when typing, the buffer in phosphor green with
-// an inverse-video block cursor sitting on the char at `cursor` (a trailing space
-// when the cursor is past the end). Empty buffer while typing shows the placeholder.
+// The bar: its placeholder when idle; while typing, the text with a block cursor (an empty
+// buffer shows the cursor ahead of the placeholder). A screen without a bar has the rule
+// under its masthead instead.
 function paintUrlBar (state) {
   const bar = $('urlbar')
   const ph = state.barPlaceholder == null ? 'Go to URL…' : state.barPlaceholder
   $('urlbar-wrap').style.display = state.barHidden ? 'none' : ''
+  $('toprule').classList.toggle('hidden', !state.barHidden)
   const typing = state.urlTyping
-  const focused = state.selectedIndex === -1 || !!typing
-  bar.classList.toggle('focused', focused)
+  bar.classList.toggle('focused', state.selectedIndex === -1 || !!typing)
 
-  if (typing && typing.buffer && typing.buffer.length > 0) {
-    const buf = typing.buffer
-    const cur = Math.max(0, Math.min(typing.cursor ?? buf.length, buf.length))
-    const before = buf.slice(0, cur)
-    const at = cur < buf.length ? buf[cur] : ' '
-    const after = cur < buf.length ? buf.slice(cur + 1) : ''
-    bar.innerHTML =
-      `<span class="typed">${esc(before)}</span>` +
-      `<span class="cursor">${esc(at)}</span>` +
-      `<span class="typed">${esc(after)}</span>`
+  if (typing && typing.buffer) {
+    bar.innerHTML = typed(typing.buffer, typing.cursor)
   } else if (typing) {
     bar.innerHTML = `<span class="cursor"> </span><span class="placeholder">${esc(ph)}</span>`
   } else {
@@ -134,94 +122,75 @@ function paintUrlBar (state) {
   }
 }
 
-function cardHtml (slot, selected) {
-  // Trailing kind:"empty" pads keep the wire window rectangular; in the flowing
-  // responsive grid they render as blank cells (no chrome) so the columns keep
-  // their track without drawing anything.
-  if (!slot || slot.kind === 'empty') {
-    return `<div class="card empty"></div>`
+// How many lines of text a row of this screen carries (state.rowLines, counted by the app).
+// One line: the second text rides the first line (theme/rows.css, "A one-line row").
+const rowLines = state => Math.max(1, state.rowLines || 1)
+
+// A row's texts after its name. On a one-line row, and in a half of a pair, they are one
+// text; otherwise each is a line of its own.
+function subLines (slot, oneLine, quiet) {
+  if (oneLine) {
+    const text = [slot.hint, slot.detail].filter(Boolean).join(' · ')
+    return `<div class="card-url${quiet ? ' hint' : ''}">${esc(text)}</div>`
   }
-  const isReadingList = slot.kind === 'readingList'
-  const star = (slot.star || isReadingList) ? `<span class="rl-star"> ★</span>` : ''
-  // Jump digit comes straight from slot.badge ("1".."9", or null past slot 9 and
-  // for kind:"empty" pads) — NOT derived from slot.index (the global 0-based
-  // virtual index). Nothing renders when badge is null.
-  const idx = (slot.badge != null && slot.badge !== '')
-    ? `<span class="card-index">[${esc(slot.badge)}]</span>` : ''
-  // Second line is the TUI display hint. Only the Reading List's EMPTY-state
-  // prompt is quiet muted (LauncherRenderer keys muted on readingListCount 0/null);
-  // a populated "N saved articles" wears metadata green exactly like the bookmark
-  // domains. slot.url carries the full URL and is deliberately NOT shown.
-  const quietHint = isReadingList && /^nothing saved yet/.test(slot.hint || '')
-  const second = `<div class="card-url${quietHint ? ' hint' : ''}">${esc(slot.hint || '')}</div>`
-  // Selected card: sel-bg fill + a glowing 4px green rail on the left edge
-  // (Launcher Responsive.dc.html) — recolors only, the footprint never changes.
-  const rail = selected ? `<div class="card-rail"></div>` : ''
-  // Routines home (workspace-wyvga.4): optional third line, dimmed when disabled, and the
-  // "+ New routine" card gets its own look. Plain launcher slots carry neither field.
-  const detail = slot.detail ? `<div class="card-url detail">${esc(slot.detail)}</div>` : ''
-  const alert = slot.alert ? `<div class="card-url alert">${esc(slot.alert)}</div>` : ''
-  const kindCls = slot.kind === 'newRoutine' ? ' new-routine' : (slot.kind === 'routine' ? ' routine' : '')
-  return (
-    `<div class="card${selected ? ' selected' : ''}${kindCls}${slot.disabled ? ' disabled' : ''}">` +
-      rail +
-      `<div class="card-title-row">` +
-        `<span class="card-title">${esc(slot.title || '')}${star}</span>` +
-        idx +
-      `</div>` +
-      second +
-      detail +
-      alert +
-      `<div class="card-sep"><span>${'─'.repeat(220)}</span></div>` +
-    `</div>`
-  )
+  return (slot.hint ? `<div class="card-url${quiet ? ' hint' : ''}">${esc(slot.hint)}</div>` : '') +
+    (slot.detail ? `<div class="card-url detail">${esc(slot.detail)}</div>` : '') +
+    (slot.alert ? `<div class="card-url alert">${esc(slot.alert)}</div>` : '')
 }
 
-// One half of a split cell (half "top"/"bottom", the first and the second): its own
-// badge, title, hint and selection treatment, sharing ONE grid cell with its partner —
-// side by side on the launcher (launcher.css, "the launcher's own site rows"), stacked
-// on the routine screens.
-function halfHtml (slot, selected) {
-  const cls = ['half', selected ? 'selected' : '', slot.kind === 'routines' ? 'routine' : '',
-    slot.disabled ? 'disabled' : ''].filter(Boolean).join(' ')
-  const star = slot.kind === 'readingList' ? `<span class="rl-star"> ★</span>` : ''
-  const idx = (slot.badge != null && slot.badge !== '')
-    ? `<span class="card-index">[${esc(slot.badge)}]</span>` : ''
-  const quiet = slot.kind === 'readingList' && /^nothing saved yet/.test(slot.hint || '')
-  const detail = slot.detail ? `<div class="card-url detail">${esc(slot.detail)}</div>` : ''
+// A row's kind, as the stylesheets name it.
+const KIND_CLASS = { newRoutine: 'new-routine', routine: 'routine', routines: 'routine' }
+
+// What a row and a half of a pair are both made of: the rail when selected, the name with
+// the key that jumps to it, then the other texts. slot.badge is that key ("1".."9", null
+// past the ninth); slot.url is the full address and is deliberately not shown (slot.hint is).
+function rowHtml (slot, selected, base, oneLine) {
+  const readingList = slot.kind === 'readingList'
+  const cls = [base, selected ? 'selected' : '', KIND_CLASS[slot.kind] || '', slot.disabled ? 'disabled' : '']
+    .filter(Boolean).join(' ')
+  const star = (slot.star || readingList) ? `<span class="rl-star"> ★</span>` : ''
+  const key = (slot.badge != null && slot.badge !== '') ? `<span class="card-index">[${esc(slot.badge)}]</span>` : ''
+  // Only the Reading List's empty-state prompt is quiet; "N saved articles" reads like an address.
+  const quiet = readingList && /^nothing saved yet/.test(slot.hint || '')
   return (
     `<div class="${cls}">` +
       (selected ? `<div class="card-rail"></div>` : '') +
-      `<div class="card-title-row">` +
-        `<span class="card-title">${esc(slot.title || '')}${star}</span>${idx}` +
-      `</div>` +
-      `<div class="card-url${quiet ? ' hint' : ''}">${esc(slot.hint || '')}</div>` +
-      detail +
+      `<div class="card-title-row"><span class="card-title">${esc(slot.title || '')}${star}</span>${key}</div>` +
+      subLines(slot, oneLine, quiet) +
     `</div>`
   )
 }
 
+// A grid cell holding one row. A kind:"empty" slot keeps its place in the grid and draws nothing.
+function cardHtml (slot, selected, lines) {
+  if (!slot || slot.kind === 'empty') return `<div class="card empty"></div>`
+  return rowHtml(slot, selected, 'card', lines === 1)
+}
+
+// One half of a pair: a one-line row sharing its cell with its partner.
+const halfHtml = (slot, selected) => rowHtml(slot, selected, 'half', true)
+
 function paintGrid (state) {
-  // The pane lays the slots out in EXACTLY state.columns tracks — the same
-  // count the TUI uses for arrow-key movement (LauncherViewState.Columns), so
-  // keys always match the screen.
+  // Exactly state.columns tracks: the count the app moves the selection through, so the
+  // keys always match the screen. The row's height follows from its lines (theme/rows.css).
+  const lines = rowLines(state)
   $('grid').style.setProperty('--cols', String(state.columns || 2))
+  $('column').dataset.lines = String(lines)
+  $('column').style.setProperty('--row-sub', String(lines - 1))
   const slots = state.slots || []
   const out = []
   for (let i = 0; i < slots.length; i++) {
     const a = slots[i]
     const b = slots[i + 1]
     if (a && b && a.half === 'top' && b.half === 'bottom') {
-      // The split cell holds the app's own panels (Reading List, Routines), not sites:
-      // a framed, tinted box with a "yours" legend so it reads as a different kind of
-      // tile while keeping the same grid footprint.
+      // A pair: two halves framed in one cell (theme/rows.css, "A pair").
       out.push(`<div class="card pair"><div class="pair-box">` +
         `<div class="pair-legend">${esc(a.legend == null ? 'Yours' : a.legend)}</div>` +
         halfHtml(a, i === state.selectedIndex) +
         halfHtml(b, i + 1 === state.selectedIndex) + `</div></div>`)
       i++
     } else {
-      out.push(cardHtml(a, i === state.selectedIndex))
+      out.push(cardHtml(a, i === state.selectedIndex, lines))
     }
   }
   $('grid').innerHTML = out.join('')
@@ -251,36 +220,6 @@ function paintFooter (state) {
   $('footer-right').innerHTML = count === '' ? '' : `<span class="count">${esc(count)}</span>`
 }
 
-// ':' / '/' prompt line (workspace-up3zx). The TUI draws its command / search prompt on the
-// terminal's bottom row — which this pane COVERS, so the typed text was invisible. The TUI
-// mirrors it as state.promptLine = { prefix, buffer, cursor } (null when no prompt is open);
-// while set, #promptline replaces the footer's key-hint row, in the same url-bar idiom:
-// prefix in cyan, buffer in phosphor green, inverse-video block cursor on the char at
-// `cursor` (a trailing space when the cursor is past the end). Display-only like the rest.
-function paintPromptLine (state) {
-  const footer = $('footer')
-  const pl = $('promptline')
-  const p = state.promptLine
-  if (!p) {
-    footer.classList.remove('prompting')
-    pl.textContent = ''
-    return
-  }
-  // Pin the prompt row to the hint row's height so swapping them never moves the grid.
-  if (!footer.classList.contains('prompting')) pl.style.height = $('footer-row').offsetHeight + 'px'
-  footer.classList.add('prompting')
-  const buf = String(p.buffer == null ? '' : p.buffer)
-  const cur = Math.max(0, Math.min(p.cursor ?? buf.length, buf.length))
-  const before = buf.slice(0, cur)
-  const at = cur < buf.length ? buf[cur] : ' '
-  const after = cur < buf.length ? buf.slice(cur + 1) : ''
-  pl.innerHTML =
-    `<span class="prefix">${esc(p.prefix)}</span>` +
-    `<span class="typed">${esc(before)}</span>` +
-    `<span class="cursor">${esc(at)}</span>` +
-    `<span class="typed">${esc(after)}</span>`
-}
-
 // workspace-58l5s: the browser-extension install hint takes the footer rule's
 // slot (same box as #footer-rule) so the grid above never shifts.
 function paintExtensionHint (state) {
@@ -303,6 +242,7 @@ function paintExtensionHint (state) {
 
 function paintSetupHint (state) {
   const el = $('setuphint')
+  $('column').classList.toggle('hinted', !!state.setupHint)
   if (state.setupHint) {
     el.style.display = ''
     el.textContent = state.setupHint
@@ -311,29 +251,16 @@ function paintSetupHint (state) {
   }
 }
 
-// Idempotent full re-render from a pushed state message. State pushes are
-// low-frequency, so a straight rebuild is simplest and cannot drift.
-// workspace-wyvga.9: mode/variant attributes (set BEFORE painting), plus the optional
-// eyebrow / title / footer-hint overrides. Null falls back to today's text.
-function paintMode (state) {
-  document.documentElement.dataset.mode = state.mode || 'normal'
-  document.documentElement.dataset.variant = state.modeVariant || 'amber'
-  $('eyebrow').innerHTML = `<span class="tick">▌</span> ${esc(state.eyebrow || 'Launcher')}`
-  $('apptitle').textContent = state.title || 'Wire Copy'
-  if (state.hints) {
-    paintChrome(state)
-  } else if (state.footerHint) {
-    $('footer-hints').innerHTML = `<span class="kbd">${esc(state.footerHint)}</span>`
-  } else {
-    paintChrome(state)
-  }
-}
-
+// A full repaint from a pushed state message. Pushes are infrequent, so rebuilding is
+// simplest and cannot drift. The screen and mode attributes are set before anything is
+// painted: the stylesheets size and colour the page from them.
 window.__renderLauncher = function (msg) {
   lastMsg = msg
   const state = (msg && msg.state) || {}
   document.documentElement.dataset.screen = state.screen || 'launcher'
-  paintMode(state)
+  wcPane.paintMode(state, 'Launcher')
+  $('apptitle').textContent = state.title || 'Wire Copy'
+  paintHints(state)
   paintTagline(state)
   paintHeaderRight(state)
   paintUrlBar(state)
@@ -359,11 +286,12 @@ const metrics = window.wcMetrics.create({
   marks: { top: $('paging-top'), bottom: $('paging-bottom') },
   rows (mount) {
     const state = (lastMsg && lastMsg.state) || {}
-    const lines = state.rowLines || 1
-    const sample = { kind: 'tile', title: 'Xg', hint: 'Xg', badge: '1', detail: lines >= 3 ? 'Xg' : null }
+    const lines = rowLines(state)
+    // As many lines as the app counted for this screen's fullest row: name, hint, detail, then the alert's two.
+    const sample = { kind: 'tile', title: 'Xg', hint: lines >= 2 ? 'Xg' : null, badge: '1', detail: lines === 3 || lines >= 5 ? 'Xg' : null, alert: lines >= 4 ? 'Xg '.repeat(200) : null }
     const width = $('grid').getBoundingClientRect().width / (state.columns || 2)
-    const natural = mount(cardHtml(sample, false), width).firstElementChild
-    const stretched = mount(cardHtml(sample, false), width).firstElementChild
+    const natural = mount(cardHtml(sample, false, lines), width).firstElementChild
+    const stretched = mount(cardHtml(sample, false, lines), width).firstElementChild
     stretched.style.height = '100000px'
     return { rowMinPx: wcMetrics.height(natural), rowMaxPx: wcMetrics.height(stretched), sectionPx: 0 }
   }
@@ -393,12 +321,8 @@ function fitTitle () {
 }
 window.addEventListener('resize', () => { if (lastMsg) fitTitle() })
 
-// ── Zoom: the shell persists a font size; apply it before first paint so the
-//    saved zoom is honoured immediately. zoom = px / 18 (design body = 18px). ──
-window.__applyFont = function (px) {
-  const n = Number(px) || 18
-  document.documentElement.style.zoom = String(n / 18)
-}
+// Zoom: the shell keeps a font size and pushes it; applied before the first paint too.
+window.__applyFont = wcPane.applyFont
 
 // ── Gate / introspection hooks ─────────────────────────────────────────────
 window.__launcherState = () => lastMsg
@@ -480,7 +404,8 @@ function demoMsg (kind) {
 }
 
 // ── Boot ────────────────────────────────────────────────────────────────────
-paintChrome()
+wcPane.paintRules()
+paintHints()
 
 const params = new URLSearchParams(location.search)
 // Apply persisted zoom BEFORE first paint so it never flashes at the wrong scale.

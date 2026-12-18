@@ -1,513 +1,90 @@
 /* =============================================================================
-   Wire Copy launcher pane — display-only projection of the TUI launcher state.
-   Import of "Wire Copy Launcher.dc.html" + "Launcher Responsive.dc.html"
-   (claude.ai design project 153674f7): a full-bleed column with clamp() padding;
-   the masthead is the design's CRT-glow title ("▌ Launcher" eyebrow, clamped
-   phosphor "Wire Copy" + blinking block cursor, tagline, scanline overlay) with
-   a status readout on the right; full-width URL bar; a responsive card grid
-   whose column count comes from the PUSHED STATE (LauncherViewState.Columns —
-   the same count the TUI uses for arrow-key movement, so keys always match the
-   screen); footer pinned to the bottom with the pager above its rule. Selecting
-   a card only recolors it (sel-bg fill + glowing rail) — the footprint never
-   changes. This page carries NO logic — the TUI owns all keys; every value here
-   is painted from a pushed state message. Colours come from tokens.css.
+   Wire Copy launcher pane: what only this pane draws.
+   The pane shows the launcher (html[data-screen="launcher"]) and every tile screen
+   (routines, a routine, add a site, schedule, a run, mail, documents, audio, the
+   extension, keys). The page frame is theme/frame.css and the rows theme/rows.css;
+   sizes and colours are theme/tokens.css. Here: the home screen's wordmark, the bar
+   and the line under it, and the colours of this pane's kinds of row.
+   The pane carries no logic: the app owns every key, and every value is painted
+   from a pushed state message.
    ============================================================================= */
 
-* { box-sizing: border-box; }
-
-html, body {
-  margin: 0;
-  height: 100%;
-  background: var(--tr-bg-pure);
-  color: var(--tr-green);
-  font-family: var(--tr-font-mono);
-  /* Display-only pane: no selection, no text cursor, no focus rings. The TUI
-     owns interaction; this surface only projects state. */
-  user-select: none;
-  cursor: default;
-  overflow: hidden;
-}
-
-#stage {
-  height: 100%;
-  display: flex;
-  /* flex-start (NOT the default stretch): stretch pins the column to the stage
-     height, so when the content is taller than the window the flex children
-     get CRUSHED — the masthead squeezed and its overflow:hidden clipped the
-     tagline behind the URL bar (user regression 2026-07-24). With flex-start
-     the column takes its content height and the stage scrolls. */
-  align-items: flex-start;
-  overflow: auto;
-}
-
-/* Full-bleed column (Launcher Responsive.dc.html): the pane always fills the
-   window; breathing room comes from the clamp() padding, which scales with the
-   viewport. */
-#column {
-  width: 100%;
-  min-height: 100%;
-  background: var(--tr-bg-pure);
-  padding: clamp(30px, 4vw, 64px) clamp(18px, 4vw, 60px) clamp(24px, 3vw, 40px);
-  display: flex;
-  flex-direction: column;
-}
-
-/* ── Masthead ─────────────────────────────────────────────────────────────
-   The CRT-glow title block, with the status readout on the right: eyebrow
-   label, clamped phosphor-green "Wire Copy" with glow + shimmer, a blinking
-   block cursor, tagline, and a scanline/flicker overlay clipped to the
-   masthead. */
+/* ── The home screen's wordmark ─────────────────────────────────────────────
+   "Wire Copy" shimmers beside a blinking block cursor under a flickering scanline
+   overlay. Every other page has a plain title: the same rule, smaller, still. */
 @keyframes wc-blink   { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
 @keyframes wc-shimmer { 0%, 100% { opacity: 1; } 50% { opacity: 0.86; } }
 @keyframes wc-flicker { 0% { opacity: 0.5; } 22% { opacity: 0.4; } 46% { opacity: 0.56; }
                         70% { opacity: 0.44; } 100% { opacity: 0.5; } }
 
-#masthead {
-  position: relative;
-  overflow: hidden;
-  flex-shrink: 0;                    /* chrome rows must never be crushed */
-  margin: 0 0 34px;
-  text-align: left;
-}
-#masthead-inner {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 48px;
-  flex-wrap: wrap;
-}
-#masthead-left { min-width: 0; }
-#scanlines {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 4;
-  background: repeating-linear-gradient(
-    to bottom, transparent 0 2px, rgba(0, 0, 0, 0.42) 2px 3px);
-  animation: wc-flicker 5s linear infinite;
-}
-#eyebrow {
-  color: var(--tr-bright);
-  font-size: 13px;
-  letter-spacing: 0.28em;
-  text-transform: uppercase;
-  margin-bottom: 18px;
-}
 #title-row {
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
 }
-#apptitle {
-  color: var(--tr-green);
-  font-size: clamp(40px, 8vw, 64px);
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1;
-  white-space: nowrap;
-  text-shadow: 0 0 10px rgba(var(--tr-glow-rgb), 0.55), 0 0 28px rgba(var(--tr-glow-rgb), 0.3),
-               0 0 56px rgba(var(--tr-glow-rgb), 0.14);
-  animation: wc-shimmer 3.6s ease-in-out infinite;
-}
-#cursor-block {
+#cursor-block { display: none; }
+html[data-screen="launcher"] #apptitle { animation: wc-shimmer 3.6s ease-in-out infinite; }
+html[data-screen="launcher"] #scanlines { animation: wc-flicker 5s linear infinite; }
+html[data-screen="launcher"] #cursor-block {
   display: inline-block;
   flex: none;
-  width: clamp(18px, 3.6vw, 28px);
-  height: clamp(36px, 7.2vw, 56px);
+  width: calc(var(--tr-type-title) * 0.44);
+  height: calc(var(--tr-type-title) * 0.88);
   margin-left: 14px;
   background: var(--tr-green);
   box-shadow: 0 0 16px rgba(var(--tr-glow-rgb), 0.65);
   border-radius: 2px;
   animation: wc-blink 1.05s infinite;
 }
-
-#tagline {
-  margin-top: 20px;                  /* mock's gap between title and tagline */
-  font-size: 17px;
-  color: var(--tr-bright);
-}
 #tagline .sep { color: var(--tr-dim); margin: 0 .5em; }
 #tagline .ver { color: var(--tr-muted); }
 
-/* Right-side status readout: bookmark count (phosphor, bold), then the
-   scheduled-run badge / transient status when the TUI reports them. */
-#header-right {
-  text-align: right;
-  flex: none;
-  padding-top: 6px;
-}
-#header-right .hr-count  { color: var(--tr-green); font-size: 15px; font-weight: 700; }
-#header-right .hr-badge  { color: var(--tr-amber); font-size: 13px; margin-top: 8px; }
-#header-right .hr-status { color: var(--tr-green); font-size: 13px; margin-top: 4px; }
-#header-right .hr-audio  { color: var(--tr-bright); font-size: 13px; margin-top: 4px; white-space: nowrap; }
-#header-right .hr-audio.warn { color: var(--tr-amber); }
-/* workspace-5i3dy: this computer cannot reach websites. */
-#header-right .hr-net    { color: var(--tr-amber); font-size: 13px; margin-top: 4px; white-space: nowrap; }
-
-/* ── URL bar ──────────────────────────────────────────────────────────────
-   Full width of the content column (Launcher Responsive.dc.html); 1px dim
-   border; when the bar is focused (selectedIndex −1 or URL typing) the border
-   brightens to the focus-bar muted green. */
+/* ── The bar ────────────────────────────────────────────────────────────────
+   Where an address or a name is typed. Its border brightens while it has the focus. */
 #urlbar-wrap {
   display: flex;
   flex-shrink: 0;
-  margin: 0 0 30px;
+  margin-bottom: var(--tr-gap-l);
 }
 #urlbar {
   width: 100%;
   border: 1px solid var(--tr-dim);
-  padding: 14px 18px;
-  font-size: 18px;
+  padding: 0.8em 1em;
+  font-size: var(--tr-type-body);
   color: var(--tr-med);
   white-space: pre;
   overflow: hidden;
 }
 #urlbar.focused { border-color: var(--tr-muted); }
-#urlbar .placeholder { color: var(--tr-med); }
-#urlbar .typed { color: var(--tr-green); }
-/* Inverse-video block cursor sitting on the character at the cursor index. */
-#urlbar .cursor {
-  background: var(--tr-green);
-  color: var(--tr-bg-pure);
-}
 
-/* Centred setup-hint row between the URL bar and the grid. */
+/* The line under the bar or the rule: guidance, or what just went wrong. It sits closer
+   to the bar than the grid does (#column.hinted while it shows). */
 #setuphint {
   flex-shrink: 0;
-  margin: -12px 0 18px;
+  margin-bottom: var(--tr-gap-m);
   text-align: center;
-  font-size: 16px;
+  font-size: var(--tr-type-body);
   color: var(--tr-muted);
 }
+#column.hinted #urlbar-wrap { margin-bottom: var(--tr-gap-m); }
 
-/* Quiet paging markers: above the grid (more above) and inside the footer
-   block just over its rule (more below). */
-.paging {
-  flex-shrink: 0;
-  text-align: center;
-  font-size: 14px;
-  color: var(--tr-muted);
-}
-.paging.hidden { display: none; }
-#paging-top { margin-bottom: 14px; }
-#paging-bottom { margin-bottom: 14px; }
-
-/* ── Bookmark grid ────────────────────────────────────────────────────────
-   Responsive tracks driven by the pushed state: exactly var(--cols) columns
-   (LauncherViewState.Columns, 1..5 — mirrors the design's auto-fill
-   minmax(min(340px,100%),1fr) and the TUI's arrow-key geometry). Cards are
-   compact rows with their own box-char separator; no cell borders. */
-#grid {
-  display: grid;
-  grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
-  column-gap: 40px;
-  row-gap: 0;
-  /* The grid takes the column's slack and its ROWS share it (workspace-wp16o).
-     Before, #grid was content-height and #footer's margin-top:auto collected the
-     whole remainder into one gap above the footer — the "large blank space" the user
-     reported, measured at 16-96px and resolving to exactly 39.89px in the case that
-     was filed. C# admits the row count whose share lands inside the card's bounds
-     (LauncherRenderer.PaneRowsPerPage); these tracks spend it. */
-  flex: 1 1 auto;
-  min-height: 0;
-  grid-auto-rows: minmax(0, 1fr);
-}
-.card {
-  min-width: 0;
-  height: 100%;
-  /* The card's own content sets the floor; the ceiling stops a lone row on a tall
-     grid from inflating a name-and-URL tile into something that reads as a bug. Both
-     mirror LauncherRenderer.PaneMinRowPx / PaneMaxRowPx. */
-  min-height: 122px;
-  max-height: 170px;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  padding: 16px 12px 18px;
-  overflow: hidden;
-}
-/* Selected card: sel-bg fill + a glowing 4px phosphor rail on the left edge.
-   Recolors only — identical footprint to an unselected card. */
-.card.selected { background: var(--tr-sel-bg); }
-.card-rail {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  background: var(--tr-green);
-  box-shadow: 0 0 10px rgba(var(--tr-glow-rgb), 0.5);
-}
-
-.card-title-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 14px;
-}
-.card-title {
-  font-size: clamp(21px, 2.1vw, 28px);
-  font-weight: 700;
-  letter-spacing: .05em;
-  line-height: 1.05;
-  color: var(--tr-green);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.card.selected .card-title { color: var(--tr-white); }
-/* Reading-list marker: the ★ rides the title at its size and colour. */
-.rl-star { color: inherit; }
-
-/* [n] quick-jump index: interactive cyan, right-aligned; white when selected. */
-.card-index {
-  flex: none;
-  font-size: 18px;
-  color: var(--tr-cyan);
-}
-.card.selected .card-index { color: var(--tr-white); }
-
-.card-url {
-  margin-top: 8px;
-  margin-bottom: 16px;
-  font-size: 15px;
-  color: var(--tr-med);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.card.selected .card-url { color: var(--tr-white); }
-/* Reading-list empty-state prompt: quiet muted copy. */
+/* ── This pane's rows ───────────────────────────────────────────────────────
+   Names here are short and set in capitals, so they are tracked a little. */
+.card-title { letter-spacing: 0.04em; }
+/* The Reading List's "nothing saved yet" is quieter than an address. */
 .card-url.hint { color: var(--tr-muted); }
-.card.selected .card-url.hint { color: var(--tr-white); }
+.selected .card-url.hint { color: var(--tr-white); }
 
-/* Terminal-rule separator under each card's content. margin-top:auto rather than a
-   fixed 16px so a stretched row puts its extra height BETWEEN the URL and the rule,
-   where it reads as a taller card, instead of below the rule inside the padding, where
-   it reads as the rule having come loose (workspace-wp16o). The 16px minimum gap moves
-   to .card-url's margin-bottom, so an unstretched card is pixel-identical. */
-.card-sep {
-  display: flex;
-  color: var(--tr-dim);
-  font-size: 14px;
-  line-height: 1;
-  margin-top: auto;
-}
-.card-sep span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-/* Split cell: two half-height halves inside ONE normal-sized cell (same grid
-   footprint and height as any card). Each half is its own selectable target.
-   The halves are the app's own panels (Reading List, Routines), so the cell draws
-   as a framed, faintly tinted box with a "Yours" legend on its top edge, where a
-   site tile is open with a rule underneath. The box runs from the cell's top to
-   the neighbouring tile's rule line (that tile's 18px bottom padding + half its
-   14px rule), so the row below gets the same breathing room as under a site tile;
-   the legend rides above the top edge. */
-.card.pair { padding: 0 0 25px; overflow: visible; }
-.pair-box {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  border: 1px solid var(--tr-muted);
-  background: rgba(var(--tr-glow-rgb), 0.07);
-}
-.pair-legend {
-  position: absolute;
-  top: -6px;
-  left: 10px;
-  z-index: 1;
-  padding: 0 6px;
-  background: var(--tr-bg-pure);
-  color: var(--tr-med);
-  font-size: 11px;
-  line-height: 11px;
-  letter-spacing: .3em;
-  text-transform: uppercase;
-}
-.half {
-  flex: 1 1 0;
-  min-height: 0;
-  position: relative;
-  padding: 3px 12px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.half + .half { border-top: 1px dashed var(--tr-dim); }
-/* Always-on thin accent edge per panel (Reading List green, Routines amber); the
-   selected card-rail draws over it. */
-.half::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--tr-med);
-  opacity: .7;
-}
+/* Routines take the routine colour: name, rail, and the edge of their half of a pair.
+   "+ New routine" is framed with dashes: a row that is not there yet. */
+.routine .card-title,
+.new-routine .card-title { color: var(--tr-routine); }
+.routine.selected .card-title,
+.new-routine.selected .card-title { color: var(--tr-white); }
+.routine .card-rail,
+.new-routine .card-rail { background: var(--tr-routine); box-shadow: 0 0 10px var(--tr-routine); }
 .half.routine::before { background: var(--tr-routine); }
-.half.selected { background: var(--tr-sel-bg); }
-.half .card-title { font-size: clamp(16px, 1.5vw, 21px); }
-.half .card-url { margin: 2px 0 0; font-size: 13px; line-height: 1.2; }
-.half.selected .card-title, .half.selected .card-url, .half.selected .card-index { color: var(--tr-white); }
-.half.routine .card-title { color: var(--tr-routine); }
-.half.routine.selected .card-title { color: var(--tr-routine); }
-.half.routine .card-rail { background: var(--tr-routine); box-shadow: 0 0 10px var(--tr-routine); }
-.half.disabled { opacity: .45; }
-
-/* Trailing wire pads: keep the grid track, draw nothing. */
-.card.empty { padding: 0; }
-
-/* ── Footer ───────────────────────────────────────────────────────────────
-   Pinned to the bottom of the column (margin-top:auto): pager, then a
-   full-width dim rule, then the status row — "Launcher" label + key hints
-   (keys cyan) left, muted count right. */
-#footer {
-  margin-top: auto;
-  flex-shrink: 0;
-  padding-top: 26px;
+.card.new-routine::before {
+  border: 1px dashed var(--tr-routine);
+  border-left: var(--tr-tab-w) solid var(--tr-routine);
 }
-#footer-rule {
-  color: var(--tr-dim);
-  font-size: 15px;
-  line-height: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  margin-bottom: 12px;
-}
-#extensionhint {
-  color: var(--tr-muted);
-  font-size: 15px;
-  line-height: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  margin-bottom: 12px;
-}
-#extensionhint .key { color: var(--tr-cyan); }
-#footer-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  font-size: 15px;
-  gap: 16px;
-}
-#footer-hints {
-  display: flex;
-  align-items: baseline;
-  gap: 22px;
-  flex-wrap: wrap;
-}
-#footer-app { color: var(--tr-green); font-weight: 700; }
-.kbd { color: var(--tr-muted); white-space: nowrap; }
-.kbd .brk { color: var(--tr-med); }
-.kbd .key { color: var(--tr-cyan); }
-#footer-right {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-#footer-right .count { color: var(--tr-muted); }
-
-/* ':' / '/' prompt line (workspace-up3zx): replaces the hint row while the TUI's prompt is
-   open (paintPromptLine sets #footer.prompting and pins the height to the hint row's). */
-#promptline {
-  display: none;
-  font-size: 15px;
-  white-space: pre;
-  overflow: hidden;
-}
-#footer.prompting #footer-row { display: none; }
-#footer.prompting #promptline { display: block; }
-#promptline .prefix { color: var(--tr-cyan); }
-#promptline .typed { color: var(--tr-green); }
-/* Inverse-video block cursor sitting on the character at the cursor index. */
-#promptline .cursor {
-  background: var(--tr-green);
-  color: var(--tr-bg-pure);
-}
-
-/* Routines screens (workspace-wyvga.4): state.screen != "launcher". Same pane and grid; the bar,
-   counts, hints and legends all come from state (barHidden, countLabel, ...), nothing is hidden by CSS. */
-.card.disabled { opacity: .55; }
-.card .detail { margin-top: 3px; }
-/* Fourth line: why the last run needs attention. Red token follows the theme variant;
-   one nowrap ellipsized line like the detail above it, so the cell never resizes. */
-.card .detail:has(+ .alert) { margin-bottom: 0; }
-/* The card is a max-height flex column with overflow:hidden, so its text lines (min-height 0
-   under overflow:hidden) were SHRUNK to fit, slicing the alert and the hint's descenders.
-   Lines keep their natural height; the 16px gaps under hint/detail give way to the alert. */
-.card .card-url { flex: none; }
-.card:has(.alert) .card-url { margin-bottom: 0; }
-.card .alert {
-  margin-top: 3px;
-  margin-bottom: 0;
-  color: var(--tr-red);
-  line-height: 1.3;
-  white-space: normal;
-  text-overflow: clip;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.card.selected .alert { color: var(--tr-white); font-weight: 700; }
-.card.routine .card-title { color: var(--tr-routine); }
-.card.routine.selected .card-title { color: var(--tr-white); }
-.card.routine .card-rail { background: var(--tr-routine); box-shadow: 0 0 10px var(--tr-routine); }
-.card.new-routine { border: 1px dashed var(--tr-routine); }
-.card.new-routine .card-title { color: var(--tr-routine); }
-.card.new-routine.selected .card-title { color: var(--tr-white); }
-.card.new-routine .card-rail { background: var(--tr-routine); box-shadow: 0 0 10px var(--tr-routine); }
-
-/* ── The launcher's own site rows (workspace-6rx3v) ───────────────────────
-   On the launcher itself a site is ONE line — name, then the address in what room is
-   left, then the key — with a hairline under it: the size the user chose from four
-   shown side by side. The other tile screens that share this pane (routines, mail,
-   documents ...) carry two to four lines a card and keep the card above. The app has
-   already counted the rows it sends for this height: min-height / max-height mirror
-   LauncherRenderer.LauncherRowPx / LauncherMaxRowPx. Two columns, as everywhere. */
-html[data-screen="launcher"] .card { min-height: 44px; max-height: 56px; padding: 0 12px; flex-direction: row; align-items: center; gap: 14px; border-bottom: 1px solid var(--tr-dim); }
-html[data-screen="launcher"] .card.empty { border-bottom: 0; }
-html[data-screen="launcher"] .card-title-row { display: contents; }
-html[data-screen="launcher"] .card-title { order: 1; flex: 0 1 auto; font-size: clamp(15px, 1.3vw, 17px); letter-spacing: .04em; line-height: 1.2; }
-html[data-screen="launcher"] .card-url { order: 2; flex: 1 1 0; min-width: 0; margin: 0; font-size: 13px; text-align: right; }
-html[data-screen="launcher"] .card-index { order: 3; font-size: 14px; }
-html[data-screen="launcher"] .card-sep { display: none; }
-/* The app's own pair (Reading List, Routines) shares the one line, side by side: Left
-   and Right move between the two (LauncherCommandHandler.MoveInSlots). */
-html[data-screen="launcher"] .card.pair { padding: 5px 0 4px; gap: 0; border-bottom: 0; }
-html[data-screen="launcher"] .pair-box { flex-direction: row; align-self: stretch; }
-html[data-screen="launcher"] .pair-legend { display: none; }
-html[data-screen="launcher"] .half { flex-direction: row; align-items: center; padding: 0 12px; }
-html[data-screen="launcher"] .half + .half { border-top: 0; border-left: 1px dashed var(--tr-dim); }
-html[data-screen="launcher"] .half .card-title-row { display: flex; flex: 1 1 auto; min-width: 0; align-items: baseline; justify-content: space-between; }
-html[data-screen="launcher"] .half .card-title { font-size: 14px; line-height: 1.2; }
-html[data-screen="launcher"] .half .card-index { font-size: 13px; }
-html[data-screen="launcher"] .half .card-url { display: none; }
-
-/* Each site row reads as its own entry (workspace-4mdmw, option C of four shown): a dim
-   tab on its left edge and a hairline under it, drawn on a layer inset 4px top and
-   bottom so 8px of black sits between neighbours without changing the row's box (the
-   app counts rows by that box). The selected fill and the phosphor rail sit on the same
-   inset. */
-html[data-screen="launcher"] .card:not(.pair):not(.empty) { border-bottom: 0; background: transparent; isolation: isolate; }
-html[data-screen="launcher"] .card:not(.pair):not(.empty)::before {
-  content: ''; position: absolute; inset: 4px 0; pointer-events: none; z-index: -1;
-  border-left: 3px solid var(--tr-dim); border-bottom: 1px solid var(--tr-dim);
-}
-html[data-screen="launcher"] .card.selected:not(.pair)::before { background: var(--tr-sel-bg); }
-html[data-screen="launcher"] .card:not(.pair) .card-rail { top: 4px; bottom: 4px; z-index: 1; }

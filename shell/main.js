@@ -582,7 +582,7 @@ function placeHandle (w, h, pageW) {
 const RAIL_KEY = '|'
 const railAction = revealed => (revealed ? 'Toggle' : 'Live page')
 
-// The key cue on the rail (launcher/cue.css), or null. The TUI raises one when the live page
+// The key cue on the rail (theme/cue.css), or null. The TUI raises one when the live page
 // is probably needed — a site wants a login or a robot check — and drops it once the page is
 // out; an open drawer never shows one whatever the last message said, so the two cannot
 // disagree for even a frame. Only a cue for the rail's own key is the rail's to draw.

@@ -36,7 +36,12 @@ internal static class PaneGeometry
 
     private static readonly ConcurrentDictionary<(string Pane, string Key, int Cols, int Rows), PaneMetricsReport> Measured = new();
 
-    private static readonly ConcurrentDictionary<string, Asked> LastAsked = new(StringComparer.Ordinal);
+    /// <summary>
+    /// What was last handed out for each screen and size (null: nothing, the caller estimated).
+    /// Per size, not per pane: while a page is docked beside the live page its list is asked
+    /// for at more than one width, and a report for one must not be judged against another.
+    /// </summary>
+    private static readonly ConcurrentDictionary<(string Pane, string Key, int Cols, int Rows), PaneMetricsReport?> HandedOut = new();
 
     /// <summary>
     /// What the pane measured for this screen at this terminal size; when it has not been seen
@@ -55,7 +60,7 @@ internal static class PaneGeometry
             used = Nearest(pane, key, cols, rows);
         }
 
-        LastAsked[pane] = new Asked(key, cols, rows, used);
+        HandedOut[(pane, key, cols, rows)] = used;
         return used;
     }
 
@@ -74,22 +79,19 @@ internal static class PaneGeometry
 
         if (Measured.Count > Remembered)
         {
-            Measured.Clear();
+            Reset();
         }
 
-        Measured[(report.Pane, report.Key, report.Cols, report.Rows)] = report;
-        return LastAsked.TryGetValue(report.Pane, out var asked)
-            && string.Equals(asked.Key, report.Key, StringComparison.Ordinal)
-            && asked.Cols == report.Cols
-            && asked.Rows == report.Rows
-            && (asked.Used is null || Differs(asked.Used, report));
+        var at = (report.Pane, report.Key, report.Cols, report.Rows);
+        Measured[at] = report;
+        return HandedOut.TryGetValue(at, out var used) && (used is null || Differs(used, report));
     }
 
     /// <summary>Forgets every measurement.</summary>
     internal static void Reset()
     {
         Measured.Clear();
-        LastAsked.Clear();
+        HandedOut.Clear();
     }
 
     private static PaneMetricsReport? Nearest(string pane, string key, int cols, int rows)
@@ -124,6 +126,4 @@ internal static class PaneGeometry
         || Math.Abs(a.MarkTopPx - b.MarkTopPx) > SamePx
         || Math.Abs(a.MarkBottomPx - b.MarkBottomPx) > SamePx
         || Math.Abs(a.SectionPx - b.SectionPx) > SamePx;
-
-    private sealed record Asked(string Key, int Cols, int Rows, PaneMetricsReport? Used);
 }

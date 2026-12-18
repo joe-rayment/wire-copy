@@ -41,13 +41,29 @@ state message contained (`window.__renderLauncher` / `window.__renderLinkTree`, 
 `launcherState` / `linkTreeState` shell-channel methods). No key handlers, no links, no
 focusable elements. Open either with `?demo=1` to render its fixture standalone.
 
-Designs are imported from claude.ai design project `153674f7`; colours live in
-`launcher/tokens.css`:
+### One theme (`theme/`)
 
-| Pane | Design |
-|------|--------|
-| `launcher/launcher.html` | `Wire Copy Launcher.dc.html` + `Launcher Responsive.dc.html` |
-| `linktree/linktree.html` | `Link Tree.dc.html` (workspace-h2caq — replaced the denser `Link Tree Responsive.dc.html`) |
+Every pane is drawn from one theme. A pane's own stylesheet holds only what that pane alone
+draws; nothing in it, or in a pane's script, is a literal type size or a row height.
+
+| file | what it is |
+|------|------------|
+| `theme/tokens.css` | every colour, type size and spacing, one variable per role: `--tr-type-title`, `--tr-type-headline` (a row's first line, on every screen), `--tr-type-meta`, `--tr-row-gap`, `--tr-row-pad-y` … The home screen overrides a few of them (the wordmark's size, a roomier masthead) and nothing else |
+| `theme/frame.css` | the page around the grid: masthead, the rule under it, "more" marks, the grid, footer, key hints, the `:` prompt |
+| `theme/rows.css` | a row (its tab, hairline, rail, name, other lines), the one-line row, and the framed pair |
+| `theme/pane.js` | what every pane's script does the same way: escaping, a key hint, typed text with its cursor, the prompt line, the mode, zoom |
+| `theme/pane-metrics.js` | a pane measuring its own grid and rows for the app (below) |
+| `theme/cue.css`, `theme/cue.js` | the key cue (below) |
+
+**Changing the look in one place.** Make headlines bigger with `--tr-type-headline`, rows
+roomier with `--tr-row-pad-y`, the black between rows with `--tr-row-gap`. A row's height is
+`calc()`-ed from those (`rows.css`: its first line, which may wrap to `--row-head` lines, plus
+`--row-sub` further lines), so the row grows, the pane measures the new row, and the app sends
+fewer rows to the page. Nothing in C# changes.
+
+**A new screen** is a state message for one of the two panes, not new styles: a list of tiles
+goes to the launcher pane as a `TileScreen`, a list of stories under headers to the story pane
+as a `LinkTreeViewState`.
 
 ### Interactive chrome (`handle/`)
 
@@ -100,12 +116,16 @@ reported for that screen and size uses an estimate (`LauncherRenderer.EstimatePa
 constants in `LinkTreeRenderer`); when the report then disagrees, the frame is drawn again
 through the resize path (`IResizeDetector.Nudge`). So:
 
-- **Restyling needs no change in C#.** Change a size in the stylesheet and the row counts follow.
-  `node shell/gates/probe-screens.mjs geometry` shows it on the running app: it makes rows taller
-  in the stylesheet only and prints the counts before and after.
+- **Restyling needs no change in C#.** Change a size in the theme and the row counts follow.
+  `node shell/gates/probe-screens.mjs theme` shows it on the running app: it sets one theme
+  variable (`PROBE_VAR`, default `--tr-type-headline=21px`) and prints the type and the row
+  counts before and after on the launcher, a tile screen and a story list.
 - **The estimates only matter for one frame.** If they drift far from the stylesheet the first
   frame on a screen is redrawn a moment later with a different row count; re-fit them from the
   probe's `metrics` lines when that becomes visible.
+- **A row's lines are the app's.** It counts how many lines of text the fullest row of a screen
+  carries (`TileScreenRenderer.ShapeOf`) and sends it as `state.rowLines`; the pane turns that
+  into the row's height.
 - **Columns are still the app's.** Tile grids are always two columns
   (`ResponsiveGrid.FixedColumns`); the pushed count *is* the rendered track count and the count
   arrow keys move through.
@@ -113,7 +133,7 @@ through the resize path (`IResizeDetector.Nudge`). So:
   `round(rowMinPx / 21.9)` lines and a header at two or three, inside a budget made from the
   measured grid (`LinkTreeRenderer.GridLinesFor`). The terminal draws the same window underneath.
 
-## Key cue (`launcher/cue.css`, `launcher/cue.js`)
+## Key cue (`theme/cue.css`, `theme/cue.js`)
 
 A **key cue** is how the app says "you probably need this shortcut now": the key is drawn as a
 solid block in the highlight colour (`--tr-cue`, amber) with a slow pulse, next to a few words

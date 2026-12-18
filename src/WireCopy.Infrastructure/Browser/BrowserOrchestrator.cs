@@ -965,10 +965,10 @@ public partial class BrowserOrchestrator : IBrowserService
         var linesUsed = 0;
         var rowsVisible = 0;
 
-        // Scroll-up indicator takes 1 line when scrolled down
+        // The "more above" mark, once scrolled down
         if (startRow > 0)
         {
-            linesUsed++;
+            linesUsed += layout.TopMarkLines;
         }
 
         for (var row = startRow; row < gridRows.Count; row++)

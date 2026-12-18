@@ -153,6 +153,7 @@ internal static class RoutineSitePicker
             HintRow = marks.Count == 0 ? hintRow ?? "No saved sites yet — type a site's address above" : hintRow,
             AppLabel = "Add a site",
             Columns = 2,
+            OneLine = true,
             Cells = cells,
             Selected = marks.Count == 0 ? TileGrid.Bar : 0,
             Hints =

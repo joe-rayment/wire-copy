@@ -106,7 +106,7 @@ internal static class MailCommandHandler
         {
             var status = StatusOf(collector, settings);
             var options = ctx.GetCurrentRenderOptions();
-            var screen = MailPage.For(store.Items(), status, note, DateTimeOffset.Now, options, collector.Every);
+            var screen = MailPage.For(store.Items(), status, note, DateTimeOffset.Now, collector.Every);
             screen = screen with { Selected = TileGrid.IndexOfId(screen, selId, Math.Clamp(screen.Selected, 0, Math.Max(0, screen.Cells.Count - 1))) };
 
             // At the top of the list the cursor stays at the top, so mail that arrives is lit and

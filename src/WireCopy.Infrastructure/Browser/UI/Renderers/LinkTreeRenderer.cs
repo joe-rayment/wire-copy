@@ -36,6 +36,9 @@ internal class LinkTreeRenderer
     internal const double ShellPaneMinRowPx = WrappedCardLines * PanePxModel.LinePx;
     internal const double ShellPaneMaxRowPx = (WrappedCardLines + 1) * PanePxModel.LinePx;
 
+    /// <summary>A "more" mark's height in the pane, for a frame drawn before the pane has measured itself.</summary>
+    internal const double ShellPaneMarkPx = 27;
+
     /// <summary>
     /// Lines in a story card, in the terminal and (as the pane's row) in the shell: two
     /// of headline, the byline, the rule (workspace-6rx3v). Also the height from which a
@@ -262,7 +265,7 @@ internal class LinkTreeRenderer
         var m = PaneGeometry.For(PaneGeometry.LinkTree, GeometryKey, terminalWidth, terminalHeight);
         if (m is not null)
         {
-            return new PaneBudget(m.GridPx - m.MarkBottomPx, m.RowMinPx, m.RowMinPx, m.RowMaxPx);
+            return new PaneBudget(m.GridPx - m.MarkBottomPx, m.RowMinPx, m.RowMinPx, m.RowMaxPx, m.MarkTopPx);
         }
 
         var w = terminalWidth * PaneCellPx;
@@ -270,11 +273,19 @@ internal class LinkTreeRenderer
             ((terminalHeight + 0.5) * PaneLinePx) - ShellPaneChromePx(w),
             ShellPaneCardStridePx(w),
             ShellPaneMinRowPx,
-            ShellPaneMaxRowPx);
+            ShellPaneMaxRowPx,
+            ShellPaneMarkPx);
     }
 
     /// <summary>A row's height in the lines the list counts in: the terminal draws the card that many lines tall.</summary>
     internal static int CellHeightFor(double stridePx) => Math.Max(1, (int)Math.Round(stridePx / PaneLinePx));
+
+    /// <summary>
+    /// What the pane's "more above" mark costs in the lines the list counts in: its height at
+    /// what one of a row's lines takes in the pane, rounded up so the rows under it always fit.
+    /// </summary>
+    internal static int TopMarkLinesFor(PaneBudget pane)
+        => Math.Max(1, (int)Math.Ceiling(pane.MarkTopPx / (pane.StridePx / CellHeightFor(pane.StridePx))));
 
     /// <summary>
     /// How many story ROWS the pane can actually draw: its grid height divided by the
@@ -403,7 +414,8 @@ internal class LinkTreeRenderer
             VisibleRows: visibleRows,
             HeaderLines: headerLines,
             StatusBarLines: statusBarLines,
-            PaneBudgetLines: paneBudgetLines);
+            PaneBudgetLines: paneBudgetLines,
+            TopMarkLines: pane is { } marked ? TopMarkLinesFor(marked) : 1);
     }
 
     /// <summary>
@@ -1070,7 +1082,7 @@ internal class LinkTreeRenderer
         if (startRow > 0)
         {
             RenderScrollIndicator(layout.Width, p, true, CountStories(gridRows, 0, startRow));
-            linesUsed++;
+            linesUsed += layout.TopMarkLines;
         }
 
         for (var row = startRow; row < gridRows.Count; row++)
@@ -1163,7 +1175,7 @@ internal class LinkTreeRenderer
         var gridRows = LinkTreeGridMapper.MapToGrid(visibleNodes, layout.Columns);
         var startRow = Math.Clamp(context.ScrollOffset, 0, Math.Max(0, gridRows.Count - 1));
 
-        var linesUsed = startRow > 0 ? 1 : 0; // the ▲ scroll-up indicator line
+        var linesUsed = startRow > 0 ? layout.TopMarkLines : 0; // the ▲ "more above" mark
         var groupCardHeight = layout.CellHeight >= WrappedCardLines ? 3 : layout.CellHeight;
         var rowsRendered = 0;
         var shownStories = 0;

@@ -11,10 +11,10 @@
 <head>
 <meta charset="utf-8">
 <title>Wire Copy — Live page drawer</title>
-<link rel="stylesheet" href="../launcher/tokens.css">
-<link rel="stylesheet" href="../launcher/cue.css">
+<link rel="stylesheet" href="../theme/tokens.css">
+<link rel="stylesheet" href="../theme/cue.css">
 <link rel="stylesheet" href="handle.css">
-<script src="../launcher/cue.js"></script>
+<script src="../theme/cue.js"></script>
 </head>
 <body data-orient="vertical">
   <div id="stroke" class="wc-rail-stroke"></div>
@@ -27,7 +27,7 @@
 // The label names what a click will DO, so it flips with the drawer: shut, the click
 // shows the page; open, it hides it. main sends the wording so the shortcut and the
 // action can never disagree with the TUI's own status line.
-// A KEY CUE (launcher/cue.css) is the TUI saying the drawer is probably needed right now —
+// A KEY CUE (theme/cue.css) is the TUI saying the drawer is probably needed right now —
 // a site wants a login or a robot check, and only the live page can answer it. The rail is
 // where the '|' hint lives, so the rail is what pulses: its key becomes the highlight block,
 // its edge takes the highlight colour, and the label leads with WHY.

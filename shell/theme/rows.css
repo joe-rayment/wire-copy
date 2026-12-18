@@ -1,0 +1,200 @@
+/* =============================================================================
+   Wire Copy rows: one entry in any list (a site, a tile, a story).
+
+   A row is drawn on a layer inset by half the row gap above and below, with a dim
+   tab on its left edge and a hairline under it, so black separates it from its
+   neighbours without changing its box (the app counts rows by that box). The
+   selected row fills that layer and lights a rail on its left edge; selecting
+   never changes a row's size.
+
+   How tall a row is: its first line (which may wrap to --row-head lines) plus
+   --row-sub further lines, each sized by the type scale in tokens.css. A pane sets
+   --row-head and --row-sub on #column for the page it is showing. Nothing here is a
+   literal height, so a change of type or padding in tokens.css changes the row,
+   the pane measures the new row (pane-metrics.js) and the app sends fewer or more.
+   ============================================================================= */
+
+#column {
+  --row-head: 1;
+  --row-sub: 0;
+  --row-line: calc(var(--tr-type-headline) * var(--tr-lh-headline));
+  --row-subline: calc(var(--tr-type-meta) * var(--tr-lh-meta) + var(--tr-row-sub-gap));
+  --row-min: calc(var(--tr-row-gap) + 2 * var(--tr-row-pad-y) + var(--row-head) * var(--row-line) + var(--row-sub) * var(--row-subline));
+  --row-max: calc(var(--row-min) * var(--tr-row-stretch));
+}
+
+/* The rows of a page share its height: each is drawn between its natural height and
+   --tr-row-stretch times that, so the last row meets the footer. A list too short to reach
+   the footer even then is not stretched at all (pane-metrics.js marks it .sparse): what it
+   leaves over stays below it, never inside or between its rows. */
+#grid {
+  --row-fill: var(--row-max);
+  grid-auto-rows: minmax(var(--row-min), var(--row-fill));
+  align-content: start;
+}
+#grid.sparse { --row-fill: var(--row-min); }
+
+/* ── A row ──────────────────────────────────────────────────────────────── */
+.card {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  height: 100%;
+  min-height: var(--row-min);
+  max-height: var(--row-max);
+  padding: calc(var(--tr-row-gap) / 2 + var(--tr-row-pad-y)) var(--tr-row-pad-x);
+  overflow: hidden;
+}
+.card::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--tr-row-gap) / 2) 0;
+  z-index: -1;
+  pointer-events: none;
+  border-left: var(--tr-tab-w) solid var(--tr-dim);
+  border-bottom: 1px solid var(--tr-dim);
+}
+.card.selected::before { background: var(--tr-sel-bg); }
+.card-rail {
+  position: absolute;
+  left: 0;
+  top: calc(var(--tr-row-gap) / 2);
+  bottom: calc(var(--tr-row-gap) / 2);
+  width: var(--tr-rail-w);
+  background: var(--tr-green);
+  box-shadow: 0 0 10px rgba(var(--tr-glow-rgb), 0.5);
+}
+/* A cell kept only to hold its place in the grid draws nothing. */
+.card.empty { min-height: 0; padding: 0; }
+.card.empty::before { content: none; }
+
+/* A row's first line: its name, and the key that jumps to it at the right edge. */
+.card-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+}
+.card-title {
+  font-size: var(--tr-type-headline);
+  line-height: var(--tr-lh-headline);
+  font-weight: 700;
+  color: var(--tr-green);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-index {
+  flex: none;
+  font-size: var(--tr-type-meta);
+  line-height: 1;
+  color: var(--tr-cyan);
+}
+/* A row's other lines. */
+.card-url, .card-meta {
+  font-size: var(--tr-type-meta);
+  line-height: var(--tr-lh-meta);
+  margin-top: var(--tr-row-sub-gap);
+  color: var(--tr-med);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Why a row needs attention: the one text that may take two lines. */
+.card-url.alert {
+  color: var(--tr-red);
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* A row that is there to be read, not opened, has a quieter name. */
+.disabled .card-title { color: var(--tr-med); }
+/* The selected row reads white throughout. */
+.selected .card-title,
+.selected .card-url,
+.selected .card-meta,
+.selected .card-index { color: var(--tr-white); }
+.selected .card-url.alert { font-weight: 700; }
+
+/* ── A one-line row ─────────────────────────────────────────────────────────
+   Where a page's rows are one line (#column[data-lines="1"]: the launcher's sites), and in
+   each half of a pair, the second text rides the first line: name, then the address in
+   what room is left, then the key. */
+#column[data-lines="1"] .card,
+.half {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+#column[data-lines="1"] .card-title-row,
+.half .card-title-row { display: contents; }
+#column[data-lines="1"] .card-title,
+.half .card-title { order: 1; flex: 0 1 auto; }
+#column[data-lines="1"] .card-url,
+.half .card-url { order: 2; flex: 1 1 0; min-width: 0; margin: 0; text-align: right; }
+#column[data-lines="1"] .card-index,
+.half .card-index { order: 3; }
+
+/* ── A pair ─────────────────────────────────────────────────────────────────
+   Two one-line rows sharing ONE cell, framed and faintly tinted, with a legend on the
+   frame's top edge: things of the app's own (Reading List and Routines; a routine's name
+   and schedule) beside rows that are sites. Stacked where rows have two lines or more;
+   side by side, without the legend or the second text, where rows are one line. */
+.card.pair {
+  display: flex;
+  padding: calc(var(--tr-row-gap) / 2) 0;
+  overflow: visible;
+}
+.card.pair::before { content: none; }
+.pair-box {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  border: 1px solid var(--tr-muted);
+  background: rgba(var(--tr-glow-rgb), 0.07);
+}
+.pair-legend {
+  position: absolute;
+  top: -0.55em;
+  left: 10px;
+  z-index: 1;
+  padding: 0 6px;
+  background: var(--tr-bg-pure);
+  color: var(--tr-med);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: var(--tr-track-label);
+  text-transform: uppercase;
+}
+.half {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  padding: 0 var(--tr-row-pad-x);
+  overflow: hidden;
+}
+.half + .half { border-top: 1px dashed var(--tr-dim); }
+/* A thin edge that is always on, in the half's own colour; the rail of a selected half draws over it. */
+.half::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--tr-med);
+  opacity: 0.7;
+}
+.half.selected { background: var(--tr-sel-bg); }
+.half .card-rail { top: 0; bottom: 0; }
+#column[data-lines="1"] .pair-box { flex-direction: row; }
+#column[data-lines="1"] .pair-legend,
+#column[data-lines="1"] .half .card-url { display: none; }
+#column[data-lines="1"] .half + .half { border-top: 0; border-left: 1px dashed var(--tr-dim); }

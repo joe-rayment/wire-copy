@@ -17,8 +17,6 @@ namespace WireCopy.Infrastructure.Browser.CommandHandlers;
 /// </summary>
 internal static class DocumentsScreenHandler
 {
-    private const int RowsPerPage = 4;
-
     /// <summary>How the screen was left.</summary>
     internal enum Outcome
     {
@@ -162,7 +160,6 @@ internal static class DocumentsScreenHandler
             HintRow = note,
             Cells = cells,
             Columns = 1,
-            RowsPerPage = RowsPerPage, // a list, not a wall of tiles: four slim rows to a page
             Selected = 0,
             RoutineTiles = false,
             Hints =

@@ -1,71 +1,26 @@
 /* =============================================================================
-   Wire Copy link-tree pane — display-only projection of the TUI story list.
-   Import of "Link Tree.dc.html" (claude.ai design project 153674f7,
-   workspace-h2caq — replaces the earlier, denser "Link Tree Responsive.dc.html"
-   scale): full-bleed column with clamp() padding; CRT-glow page title with a
-   status readout on the right; ONE responsive story grid whose track count
-   comes from the PUSHED STATE (LinkTreeViewState.Columns — the same count the
-   TUI uses for arrow keys); section headers span the grid; story cards fill their
-   row inside the design's 165–242px bounds — selection is only ever a recolor
-   (sel-bg fill + glowing rail). Footer pinned to the bottom with the ▼-more mark above its rule. The
-   TUI owns all keys; every value here is painted from a pushed state message.
-   Colours come from ../launcher/tokens.css.
+   Wire Copy story-list pane: what only this pane draws.
+   A page's links as a list of stories under section headers. The page frame is
+   theme/frame.css and the rows theme/rows.css; sizes and colours are
+   theme/tokens.css. Here: a story's two-line headline and its byline, the section
+   headers, the footer's own pieces, the loading block and the chooser.
+   The pane carries no logic: the app owns every key, and every value is painted
+   from a pushed state message.
    ============================================================================= */
 
-* { box-sizing: border-box; }
-
-html, body {
-  margin: 0;
-  height: 100%;
-  background: var(--tr-bg-pure);
-  color: var(--tr-green);
-  font-family: var(--tr-font-mono);
-  user-select: none;
-  cursor: default;
+/* ── Masthead ───────────────────────────────────────────────────────────── */
+/* A page's title is whatever the site called it: one line, cut with an ellipsis. */
+#pagetitle, #metaline {
   overflow: hidden;
+  text-overflow: ellipsis;
 }
+#metaline { white-space: nowrap; }
+#metaline .m-domain { color: var(--tr-bright); }
+#metaline .m-med    { color: var(--tr-med); }
+#metaline .m-muted,
+#metaline .m-sep    { color: var(--tr-muted); }
 
-#stage {
-  height: 100%;
-  display: flex;
-  /* stretch pins the column to the stage height so the FOOTER always sits on the
-     pane's bottom edge and a long grid can never push it off-screen. The chrome
-     is safe from the launcher pane's clipped-tagline flex-crush (2026-07-24)
-     because every chrome child below carries flex-shrink:0 — #grid is the only
-     shrinkable child, and it clips (see its overflow) rather than scrolling the
-     page. `auto` remains as the last resort for a pane too short to hold even
-     the chrome. */
-  align-items: stretch;
-  overflow: auto;
-}
-
-#column {
-  width: 100%;
-  min-height: 100%;
-  background: var(--tr-bg-pure);
-  padding: clamp(20px, 2.4vw, 34px) clamp(16px, 2.4vw, 36px) clamp(14px, 1.6vw, 22px);
-  display: flex;
-  flex-direction: column;
-}
-
-/* ── Masthead: CRT-glow page title + status readout ──────────────────────── */
-#masthead {
-  position: relative;
-  overflow: hidden;
-  flex-shrink: 0;
-  margin-bottom: clamp(16px, 1.9vw, 26px);
-}
-#masthead-inner {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 10px 36px;
-  flex-wrap: wrap;
-}
-#masthead-left { min-width: 0; }
-/* A long title takes the whole line and #header-right drops under it (fitMasthead marks that):
+/* A long title takes the whole line and the readout drops under it (fitMasthead marks that):
    one row then, the count on the left and the audio line at the right edge. */
 #masthead-inner.wrapped #header-right {
   flex: 1 1 100%;
@@ -75,144 +30,63 @@ html, body {
   gap: 18px;
   text-align: left;
 }
-#masthead-inner.wrapped #header-right .hr-sel { margin-top: 0; }
+#masthead-inner.wrapped #header-right > div { margin-top: 0; }
 #masthead-inner.wrapped #header-right .hr-audio {
-  margin: 0 0 0 auto;
+  margin-left: auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#scanlines {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 4;
-  background: repeating-linear-gradient(
-    to bottom, transparent 0 2px, rgba(0, 0, 0, 0.42) 2px 3px);
-  opacity: 0.5;
-}
-#eyebrow {
-  color: var(--tr-bright);
-  font-size: clamp(11px, 0.92vw, 13px);
-  letter-spacing: 0.26em;
-  text-transform: uppercase;
-  margin-bottom: 12px;
-}
-#pagetitle {
-  color: var(--tr-green);
-  font-size: clamp(28px, 3.1vw, 42px);
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-shadow: 0 0 9px rgba(var(--tr-glow-rgb), 0.5), 0 0 24px rgba(var(--tr-glow-rgb), 0.26),
-               0 0 48px rgba(var(--tr-glow-rgb), 0.12);
-}
-#metaline {
-  margin-top: 12px;
-  font-size: clamp(12px, 1vw, 14.5px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#metaline .m-domain { color: var(--tr-bright); }
-#metaline .m-med    { color: var(--tr-med); }
-#metaline .m-muted  { color: var(--tr-muted); }
-#metaline .m-sep    { color: var(--tr-muted); }
 
-#header-right {
-  text-align: right;
-  flex: none;
+/* ── Stories ────────────────────────────────────────────────────────────────
+   A story is a row whose headline may take two lines, with one line under it: the
+   byline. paintGrid writes the grid's row tracks: a section header takes its own
+   full-width track at its content's height, and every row of stories a row track. */
+#column {
+  --row-head: 2;
+  --row-sub: 1;
 }
-#header-right .hr-shown {
-  color: var(--tr-green);
-  font-size: clamp(12px, 1vw, 14.5px);
-  font-weight: 700;
-}
-#header-right .hr-audio {
-  color: var(--tr-bright);
-  font-size: clamp(11px, 0.9vw, 13px);
-  margin-top: 6px;
-  white-space: nowrap;
-}
-#header-right .hr-audio.warn { color: var(--tr-amber); }
-#header-right .hr-sel {
-  color: var(--tr-muted);
-  font-size: clamp(11px, 0.9vw, 13px);
-  margin-top: 7px;
-}
-
-/* Full-width dim rules drawn with box characters, like the terminal. */
-#toprule, #footer-rule {
-  flex-shrink: 0;
-  color: var(--tr-dim);
-  font-size: clamp(12px, 1vw, 14px);
-  line-height: 1;
-  overflow: hidden;
-  white-space: nowrap;
-}
-#toprule { margin-bottom: clamp(12px, 1.5vw, 20px); }
-
-/* Quiet scroll marks: ▲ above the grid, ▼ inside the footer block. */
-.scrollmark {
-  flex-shrink: 0;
-  text-align: center;
-  color: var(--tr-muted);
-  font-size: clamp(11px, 0.9vw, 13px);
-}
-.scrollmark.hidden { display: none; }
-#moreabove { margin-bottom: 10px; }
-#morebelow { margin-bottom: 12px; }
-
-/* ── Story grid ───────────────────────────────────────────────────────────
-   Track count driven by the pushed state (1..6) — LinkTreeRenderer.ShellPaneColumns
-   is the px-mirror of the design's auto-fill over a FLUID minimum track,
-   minmax(min(clamp(420px,40vw,700px),100%),1fr). "Link Tree.dc.html" is a
-   deliberately roomier grid than the earlier responsive sheet: a 1360pt window
-   is TWO wide columns, not three narrow ones, and a third only arrives past
-   ~2250px. Section headers span all tracks at content height; card rows are 1fr
-   tracks that share the grid's height inside the design's 165–242px card bounds
-   (workspace-wp16o). */
-#grid {
-  display: grid;
-  grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
-  column-gap: clamp(20px, 2.6vw, 40px);
-  row-gap: 0;
-  align-items: stretch;
-  /* The ONLY shrinkable child of #column, so its height IS the admission budget —
-     LinkTreeRenderer.ShellPaneChromePx is calibrated as (#column − #grid) off this
-     very box. The overrun stays INSIDE the grid rather than scrolling the page and
-     pushing the status bar out of view.
-     overflow-y is `auto`, not `hidden` (2026-07-26): the budget is measured and
-     gate-checked, so in the normal case there is nothing to scroll and no scrollbar
-     appears — but if the estimate ever drifts, the extra row becomes reachable
-     instead of silently vanishing. A link the user cannot reach is worse than a
-     scrollbar. `hidden` here is what turned a budget error into disappeared links. */
-  flex: 1 1 auto;
+/* The cell a story sits in passes the track's height on to it. */
+.cell {
+  min-width: 0;
   min-height: 0;
-  /* Row tracks are written by paintGrid: `min-content` for each section header, a
-     `minmax(0,1fr)` for each card row, so the remainder lands on the CARDS and never on
-     a header (workspace-wp16o). align-content is irrelevant once the tracks fill the
-     box; `start` remains as the fallback for the frame before the tracks are set. */
-  align-content: start;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--tr-dim, #5f875f) transparent;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
+.cell > .card { flex: 1 1 auto; }
 
+.card-title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: var(--row-head);
+  -webkit-box-orient: vertical;
+  text-wrap: pretty;
+}
+/* A story's headline is the phosphor; links that are not stories keep quieter ranks, so
+   the list still tells a story from a footer link. */
+.card-title.t-external { color: var(--tr-med); }
+.card-title.t-footer   { color: var(--tr-muted); }
+.card-title .c-tick    { color: var(--tr-success); }
+.selected .card-title .c-tick { color: var(--tr-white); }
+
+/* Byline: the author in the highlight colour, the ' · date' after it quiet. */
+.card-meta .meta-lead { color: var(--tr-bright); }
+.card-meta .meta-sub  { color: var(--tr-muted); }
+.selected .card-meta .meta-lead,
+.selected .card-meta .meta-sub { color: var(--tr-white); }
+
+/* ── Section headers ────────────────────────────────────────────────────── */
 .section {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 10px;
   white-space: nowrap;
-  font-size: clamp(12px, 1vw, 14px);
-  margin: 18px 0 10px;
+  font-size: var(--tr-type-small);
+  margin: var(--tr-gap-s) 0 calc(var(--tr-gap-s) / 2);
 }
-.section:first-child { margin-top: 6px; }
+.section:first-child { margin-top: 0; }
 .section .s-tick  { color: var(--tr-dim); }
 .section .s-name  { color: var(--tr-green); font-weight: 700; letter-spacing: 0.1em; }
 .section .s-count { color: var(--tr-muted); }
@@ -222,112 +96,9 @@ html, body {
   overflow: hidden;
   color: var(--tr-dim);
 }
-/* A selected (keyboard-focused) section header reads white. */
 .section.selected .s-name { color: var(--tr-white); }
 
-.cell {
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  /* The hairline under a story; part of the row's stride (4 lines, see .card). */
-  border-bottom: 1px solid var(--tr-dim);
-}
-/* The card FILLS its row, between the design's own bounds.
-   workspace-wp16o: this was a fixed clamp(165px,16.2vw,242px), and a fixed stride can
-   never divide an arbitrary grid height — the remainder became blank space under the
-   last row (measured median 124px, p90 219px, max 274px across 3663 window sizes; the
-   user's own case was the median). C# now admits the row COUNT whose share of the grid
-   lands inside these bounds (LinkTreeRenderer.RowsForGridPx) and the card rows are 1fr
-   tracks, so the rows spend the remainder instead of the pane discarding it.
-   The bounds are four terminal lines and a quarter more, less the hairline
-   (LinkTreeRenderer.ShellPaneMinRowPx / ShellPaneMaxRowPx; the size chosen in
-   workspace-6rx3v — two headline lines and the byline), and they are load-bearing in
-   both directions: max-height stops a lone row on a tall grid from inflating, and
-   min-height lets the grid scroll (it is overflow-y:auto) rather than crushing a card
-   when section headers eat more of the grid than the row estimate allowed. It sits a
-   few px under the 86px stride so a small error in the app's estimate is absorbed. */
-.card {
-  flex: 1 1 auto;
-  min-height: 82px;
-  max-height: 108px;
-  position: relative;
-  padding: 10px 16px 9px 22px;
-  overflow: hidden;
-}
-/* Selection only ever recolors: sel-bg fill + glowing 4px phosphor rail. */
-.card.selected { background: var(--tr-sel-bg); }
-.card-rail {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  background: var(--tr-green);
-  box-shadow: 0 0 10px rgba(var(--tr-glow-rgb), 0.5);
-}
-
-.card-title {
-  font-weight: 700;
-  font-size: clamp(15.5px, 1.35vw, 18px);
-  line-height: 1.28;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  text-wrap: pretty;
-}
-/* "Link Tree.dc.html" reads the headline in the PHOSPHOR and moves the title
-   pink onto the byline (see .card-meta below) — the opposite of the earlier
-   sheet. The three non-content link types keep their quieter ranks so the tree
-   still tells a story link from a footer link. */
-.card-title.t-content    { color: var(--tr-green); }
-.card-title.t-navigation { color: var(--tr-green); }
-.card-title.t-external   { color: var(--tr-med); }
-.card-title.t-footer     { color: var(--tr-muted); }
-.card.selected .card-title { color: var(--tr-white); }
-.card-title .c-tick { color: var(--tr-success); }
-.card.selected .card-title .c-tick { color: var(--tr-white); }
-
-.card-meta {
-  color: var(--tr-bright);
-  font-size: 12.5px;
-  line-height: 1.4;
-  margin-top: 3px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Byline: the author carries the title colour, the ' · date' tail goes quiet. */
-.card-meta .meta-lead { color: var(--tr-bright); }
-.card-meta .meta-sub  { color: var(--tr-muted); }
-.card.selected .card-meta,
-.card.selected .card-meta .meta-lead,
-.card.selected .card-meta .meta-sub { color: var(--tr-white); }
-
-
 /* ── Footer ─────────────────────────────────────────────────────────────── */
-#footer {
-  margin-top: auto;
-  flex-shrink: 0;
-  padding-top: clamp(14px, 1.6vw, 22px);
-}
-#footer-rule { margin-bottom: 10px; }
-#footer-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  font-size: clamp(11.5px, 0.95vw, 13.5px);
-}
-#footer-left {
-  display: flex;
-  align-items: baseline;
-  gap: clamp(12px, 1.5vw, 20px);
-  flex-wrap: wrap;
-  min-width: 0;
-}
 /* A message (state.footerHint) keeps to the footer's one line: see hintHtml. */
 #footer-left.hinting { flex: 1 1 auto; flex-wrap: nowrap; }
 .f-hint {
@@ -341,42 +112,18 @@ html, body {
 .f-hint-head { flex: 0 1000 auto; }
 /* The last part never gives way: with any shrink at all it would show an ellipsis, however small. */
 .f-hint-tail { flex: none; }
-#footer-app { color: var(--tr-green); font-weight: 700; flex: none; }
 .f-shown { color: var(--tr-med); }
 .meter .m-on    { color: var(--tr-amber); }
 .meter .m-off   { color: var(--tr-dim); }
 .meter .m-label { color: var(--tr-muted); }
-.kbd { color: var(--tr-med); white-space: nowrap; }
-.kbd .brk { color: var(--tr-med); }
-.kbd .key { color: var(--tr-cyan); }
-/* The cued key hint (launcher/cue.css) keeps its place at the head of the footer: it never
+/* The cued key hint (theme/cue.css) keeps its place at the head of the footer: it never
    shrinks or wraps away, whatever else the line is carrying. */
 .f-cue { flex: none; white-space: nowrap; }
 .f-cue .wc-cue { padding: 0.1em 0.15em; }
-#footer-right { flex: none; }
-#footer-right .docked { color: var(--tr-muted); }
 
-/* ':' / '/' prompt line (workspace-up3zx): replaces the footer row while the TUI's prompt is
-   open (paintPromptLine sets #footer.prompting and pins the height to the footer row's, so
-   the grid's admission budget never moves). */
-#promptline {
-  display: none;
-  font-size: clamp(11.5px, 0.95vw, 13.5px);
-  white-space: pre;
-  overflow: hidden;
-}
-#footer.prompting #footer-row { display: none; }
-#footer.prompting #promptline { display: block; }
-#promptline .prefix { color: var(--tr-cyan); }
-#promptline .typed { color: var(--tr-green); }
-/* Inverse-video block cursor sitting on the character at the cursor index. */
-#promptline .cursor {
-  background: var(--tr-green);
-  color: var(--tr-bg-pure);
-}
-
-/* Routine pick mode (workspace-wyvga.6): included headers emphasised, chip as a
-   pill inline on the header line so the header height is unchanged. */
+/* ── Routine pick mode ──────────────────────────────────────────────────────
+   Included headers are emphasised, with a chip as a pill on the header's own line, so the
+   header's height is unchanged. */
 .section .s-chip {
   font-size: 0.86em;
   letter-spacing: 0.04em;
@@ -399,9 +146,9 @@ html, body {
 }
 .section.included.selected .s-name { color: var(--tr-white); }
 
-/* Routine pick mode (workspace-wyvga.7): slot badge pill inline on the title row, same
-   look as the included-header chip; the headline turns muted so it reads as a placeholder.
-   Inline, one line, ellipsized — the card's height is unchanged. */
+/* A story picked as a position carries a slot badge, a pill on the headline's own line like
+   the header's chip; the headline turns muted so it reads as a placeholder. The row's height
+   is unchanged. */
 .card-title .c-slot {
   display: inline-block;
   max-width: 60%;

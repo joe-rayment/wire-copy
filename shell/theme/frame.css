@@ -1,0 +1,192 @@
+/* =============================================================================
+   Wire Copy page frame: what every pane page is made of around its grid.
+   Masthead (eyebrow, title, the line under it, the readout on the right), the bar
+   or the rule under it, the "more" marks, the grid, the footer (rule, keys, prompt
+   line). launcher.css and linktree.css add only what their own page has.
+   Sizes and colours come from tokens.css; nothing here is a literal type size.
+   The panes are display-only: no selection, no cursor, no focus.
+   ============================================================================= */
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--tr-bg-pure);
+  color: var(--tr-green);
+  font-family: var(--tr-font-mono);
+  user-select: none;
+  cursor: default;
+  overflow: hidden;
+}
+
+/* The column is pinned to the window's height, so the footer always sits on the bottom edge.
+   Everything in it but the grid keeps its height (flex-shrink: 0); the grid takes what is
+   left. A window too short for even that scrolls here as the last resort. */
+#stage {
+  height: 100%;
+  display: flex;
+  overflow: auto;
+}
+
+#column {
+  width: 100%;
+  min-height: 100%;
+  background: var(--tr-bg-pure);
+  padding: var(--tr-page-pad);
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Masthead ───────────────────────────────────────────────────────────── */
+#masthead {
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;                    /* chrome rows are never crushed; only the grid gives way */
+  margin-bottom: var(--tr-gap-l);
+}
+#masthead-inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px 36px;
+  flex-wrap: wrap;
+}
+#masthead-left { min-width: 0; }
+#scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  background: repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, 0.42) 2px 3px);
+  opacity: 0.5;
+}
+#eyebrow {
+  color: var(--tr-bright);
+  font-size: var(--tr-type-label);
+  letter-spacing: var(--tr-track-label);
+  text-transform: uppercase;
+  margin-bottom: var(--tr-gap-m);
+}
+/* The page title: phosphor with a CRT glow that scales with the type. */
+#apptitle, #pagetitle {
+  color: var(--tr-green);
+  font-size: var(--tr-type-title);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow: 0 0 0.16em rgba(var(--tr-glow-rgb), 0.55), 0 0 0.44em rgba(var(--tr-glow-rgb), 0.3),
+               0 0 0.88em rgba(var(--tr-glow-rgb), 0.14);
+}
+/* The line under the title. */
+#tagline, #metaline {
+  margin-top: var(--tr-gap-m);
+  font-size: var(--tr-type-body);
+  color: var(--tr-bright);
+}
+
+/* The readout on the right: its first line bold, the rest quieter. */
+#header-right { text-align: right; flex: none; }
+#header-right > div { font-size: var(--tr-type-meta); margin-top: 6px; white-space: nowrap; }
+#header-right > div:first-child { margin-top: 0; }
+#header-right .hr-count,
+#header-right .hr-shown  { color: var(--tr-green); font-size: var(--tr-type-small); font-weight: 700; }
+#header-right .hr-badge  { color: var(--tr-amber); }
+#header-right .hr-status { color: var(--tr-green); }
+#header-right .hr-sel    { color: var(--tr-muted); }
+#header-right .hr-audio  { color: var(--tr-bright); }
+#header-right .hr-audio.warn,
+#header-right .hr-net    { color: var(--tr-amber); }
+
+/* ── Rules and marks ────────────────────────────────────────────────────── */
+/* Full-width dim rules drawn with box characters, like the terminal. A page with a bar has
+   no top rule: the bar is its line under the masthead. A notice may take the footer rule's
+   place (#extensionhint, same box, so the grid above never moves). */
+#toprule, #footer-rule, #extensionhint {
+  flex-shrink: 0;
+  color: var(--tr-dim);
+  font-size: var(--tr-type-small);
+  line-height: 1;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#toprule { margin-bottom: var(--tr-gap-m); }
+#toprule.hidden { display: none; }
+#footer-rule, #extensionhint { margin-bottom: var(--tr-gap-s); }
+#extensionhint { color: var(--tr-muted); }
+#extensionhint .key { color: var(--tr-cyan); }
+
+/* Quiet "more" marks: one above the grid, one in the footer over its rule. */
+.paging, .scrollmark {
+  flex-shrink: 0;
+  text-align: center;
+  color: var(--tr-muted);
+  font-size: var(--tr-type-meta);
+  margin-bottom: var(--tr-gap-s);
+}
+.paging.hidden, .scrollmark.hidden { display: none; }
+
+/* ── Grid ───────────────────────────────────────────────────────────────────
+   Exactly var(--cols) columns: the count the app moves the selection through.
+   The grid is the one part of the page that gives way, so its height is what is
+   left for rows; the app counts the rows it sends from that (pane-metrics.js). */
+#grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
+  column-gap: var(--tr-col-gap);
+  row-gap: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  /* The app sends only the rows that fit, so there is normally nothing to scroll. Should its
+     count ever be off, the extra row stays reachable here instead of vanishing or pushing the
+     footer out of the window. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--tr-dim) transparent;
+}
+
+/* ── Footer ─────────────────────────────────────────────────────────────── */
+#footer {
+  margin-top: auto;
+  flex-shrink: 0;
+  padding-top: var(--tr-gap-l);
+}
+#footer-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: var(--tr-type-small);
+}
+#footer-hints, #footer-left {
+  display: flex;
+  align-items: baseline;
+  gap: clamp(12px, 1.6vw, 22px);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+#footer-app { color: var(--tr-green); font-weight: 700; flex: none; }
+#footer-right { flex: none; white-space: nowrap; color: var(--tr-muted); }
+/* A key and what it does: [Enter]:open */
+.kbd { color: var(--tr-muted); white-space: nowrap; }
+.kbd .brk { color: var(--tr-med); }
+.kbd .key { color: var(--tr-cyan); }
+
+/* The ':' and '/' prompt: takes the key row's place while the app's prompt is open, pinned
+   to that row's height so the grid never moves (pane.js paintPromptLine). */
+#promptline {
+  display: none;
+  font-size: var(--tr-type-small);
+  white-space: pre;
+  overflow: hidden;
+}
+#footer.prompting #footer-row { display: none; }
+#footer.prompting #promptline { display: block; }
+#promptline .prefix { color: var(--tr-cyan); }
+.typed { color: var(--tr-green); }
+/* Inverse-video block cursor sitting on the character at the cursor index. */
+.cursor { background: var(--tr-green); color: var(--tr-bg-pure); }

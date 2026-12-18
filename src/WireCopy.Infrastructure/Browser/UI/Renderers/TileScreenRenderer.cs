@@ -123,18 +123,39 @@ internal static class TileScreenRenderer
 
     /// <summary>
     /// What shapes this screen's page around its grid: its bar, its hint row, and the most
-    /// lines of text any of its tiles carries (the rows share one height, so one tile with a
+    /// lines of text any of its cells carries (the rows share one height, so one tile with a
     /// third line makes every row taller).
     /// </summary>
     /// <param name="screen">The tile screen.</param>
     /// <returns>The page's shape.</returns>
     internal static PaneShape ShapeOf(TileScreen screen)
     {
-        var third = screen.Cells.Any(c =>
-            c.Tile is { Detail: not null } or { Alert: not null }
-            || c.Top is { Detail: not null }
-            || c.Bottom is { Detail: not null });
-        return new PaneShape(screen.Screen, Bar: screen.BarPlaceholder != null, Hint: screen.HintRow != null, Lines: third ? 3 : 2);
+        var lines = screen.OneLine ? 1 : screen.Cells.Select(LinesOf).DefaultIfEmpty(1).Max();
+        return new PaneShape(screen.Screen, Bar: screen.BarPlaceholder != null, Hint: screen.HintRow != null, Lines: lines);
+    }
+
+    /// <summary>
+    /// How many lines of text a cell is drawn with. A pair is its two halves, one line each;
+    /// a half standing alone in its cell is drawn as a tile.
+    /// </summary>
+    private static int LinesOf(TileCell cell)
+    {
+        if (cell.Top is not null && cell.Bottom is not null)
+        {
+            return 2;
+        }
+
+        return (cell.Tile ?? cell.Top ?? cell.Bottom) is { } tile ? LinesOf(tile) : 1;
+    }
+
+    /// <summary>A tile's name, then a line each for its hint and its detail, and two for its alert.</summary>
+    private static int LinesOf(Tile tile)
+    {
+        var lines = 1;
+        lines += string.IsNullOrEmpty(tile.Hint) ? 0 : 1;
+        lines += tile.Detail is null ? 0 : 1;
+        lines += tile.Alert is null ? 0 : 2;
+        return lines;
     }
 
     private static LauncherSlot Slot(Tile tile, int index, string kind, string? half, string? legend, bool numbered) => new()

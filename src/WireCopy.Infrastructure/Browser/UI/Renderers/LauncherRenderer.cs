@@ -73,31 +73,24 @@ internal class LauncherRenderer
     private const double PaneCellPx = 11.2;
     private const double PaneLinePx = 21.6;
 
-    // One tile row's vertical footprint in the pane, in design px. The launcher
-    // card is content-sized rather than clamped, but it varies little with width
-    // (measured on the live pane: 115px at 620/900, 120px at 1280, 122px at
-    // 1680). Take the LARGEST so the estimate under-admits rather than over-.
-    private const double PaneCardStridePx = 122;
+    // The pane's sizes as last read off the running app (probe-screens.mjs "metrics" lines,
+    // 1360x900), for EstimatePane: the one frame drawn before the pane has measured itself.
+    // They mirror theme/tokens.css and go stale when it changes; nothing depends on them
+    // being right, because the pane's own report replaces them a frame later.
+    //
+    // A row of one line, what each further line adds, and how far a row stretches.
+    private const double PaneRowPx = 43.25;
+    private const double PaneRowLinePx = 20.2;
+    private const double PaneRowStretch = 1.25;
 
-    /// <summary>
-    /// workspace-ja1oc: what a one-column tile list with no address bar (the Mail page) has
-    /// that the launcher's own budget does not. All three were read off the live pane with
-    /// shell/gates/probe-mail.mjs (its "page geometry" lines), not summed from the stylesheet:
-    /// the bar and the gap under it; one "more" marker with its margin (the launcher's budget
-    /// already holds one); and what a card needs once it carries a third line of text.
-    /// </summary>
-    private const double PaneBarPx = 83;
-    private const double PanePagingMarkPx = 32;
-    private const double PaneThreeLineCardPx = 159;
-    private const double PaneMaxRowPx = 170;
+    // One "more" mark with its margin.
+    private const double PaneMarkPx = 27;
 
-    // One SITE row on the launcher itself, in design px (workspace-6rx3v): a single line
-    // with a hairline under it, the size the user chose from four shown side by side.
-    // Mirrors html[data-screen="launcher"] .card's min-height / max-height in launcher.css.
-    // The other tile screens in this pane (routines, mail, documents ...) carry two to
-    // four lines a card and keep the numbers above.
-    private const double LauncherRowPx = 44;
-    private const double LauncherMaxRowPx = 56;
+    // Everything around the grid on a tile screen that has a bar and no hint row; what
+    // a screen without a bar gets back (it has a rule instead); what the hint row takes.
+    private const double TileChromePx = 324;
+    private const double TileBarPx = 47;
+    private const double TileHintPx = 19;
 
     // Tile grids are ALWAYS exactly 2 columns — the user's standing contract
     // (workspace-21uy / workspace-1ogw), the same one ResponsiveGrid.FixedColumns
@@ -618,26 +611,30 @@ internal class LauncherRenderer
     /// </summary>
     internal static PaneMetricsReport EstimatePane(RenderOptions options, PaneShape shape)
     {
-        var w = options.TerminalWidth * PaneCellPx;
-
         // The terminal reports whole LINES, so the pane's true pixel height is somewhere in
         // [rows, rows+1) lines; half a line is added back.
         var paneHeightPx = (options.TerminalHeight + 0.5) * PaneLinePx;
-        var site = shape.Lines <= 1;
-        var tall = shape.Lines >= 3 ? PaneThreeLineCardPx : PaneCardStridePx;
+
+        // The home screen has its own, roomier masthead; ShellPaneChromePx was measured there
+        // with one "more" mark showing, and the grid here is the one with none.
+        var tileChromePx = TileChromePx;
+        tileChromePx -= shape.Bar ? 0 : TileBarPx;
+        tileChromePx += shape.Hint ? TileHintPx : 0;
+        var chromePx = string.Equals(shape.Screen, "launcher", StringComparison.Ordinal)
+            ? ShellPaneChromePx(options.TerminalWidth * PaneCellPx, shape.Hint) - PaneMarkPx
+            : tileChromePx;
+        var rowPx = PaneRowPx + ((Math.Max(1, shape.Lines) - 1) * PaneRowLinePx);
         return new PaneMetricsReport
         {
             Pane = PaneGeometry.Launcher,
             Key = shape.Key,
             Cols = options.TerminalWidth,
             Rows = options.TerminalHeight,
-
-            // ShellPaneChromePx was measured with one "more" mark showing; the grid here is the one with none.
-            GridPx = paneHeightPx - ShellPaneChromePx(w, shape.Hint) + (shape.Bar ? 0 : PaneBarPx) + PanePagingMarkPx,
-            MarkTopPx = PanePagingMarkPx,
-            MarkBottomPx = PanePagingMarkPx,
-            RowMinPx = site ? LauncherRowPx : tall,
-            RowMaxPx = site ? LauncherMaxRowPx : PaneMaxRowPx,
+            GridPx = paneHeightPx - chromePx,
+            MarkTopPx = PaneMarkPx,
+            MarkBottomPx = PaneMarkPx,
+            RowMinPx = rowPx,
+            RowMaxPx = rowPx * PaneRowStretch,
         };
     }
 

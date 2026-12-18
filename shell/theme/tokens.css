@@ -1,7 +1,10 @@
 /* =============================================================================
-   Wire Copy Design System — Phosphor 2.0 tokens (vendored from the
-   "Wire Copy Design System" claude.ai project, colors_and_type.css).
-   Local copy for the launcher pane — the app must work offline.
+   Wire Copy theme tokens: every colour, type size and spacing the panes draw with.
+   One variable per role. Change one here and every screen that plays that role
+   follows; the panes measure their rows after painting (pane-metrics.js), so the
+   number of rows on a page follows too, with nothing to change in the app.
+   Colours are Phosphor 2.0 (vendored from the "Wire Copy Design System" claude.ai
+   project, colors_and_type.css). Loaded by every pane; the app works offline.
    ============================================================================= */
 
 :root {
@@ -42,6 +45,48 @@
   /* ── Typography ─────────────────────────────────────────────────────── */
   /* Bundled JetBrains Mono leads the stack — no runtime network fetches.  */
   --tr-font-mono: 'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace;
+
+  /* ── Type scale: one size per role ──────────────────────────────────────
+     The clamps reach their upper value near a 1360px pane and give way in the
+     narrow docked split, so one token serves both.                          */
+  --tr-type-wordmark: clamp(40px, 8vw, 64px);       /* "Wire Copy" on the home screen, nowhere else     */
+  --tr-type-title:    clamp(28px, 3.1vw, 42px);     /* every other page's title                         */
+  --tr-type-headline: clamp(15px, 1.3vw, 17px);     /* a row's first line: a site, a story, a tile      */
+  --tr-type-body:     clamp(13px, 1.15vw, 16px);    /* the line under a title, the bar                  */
+  --tr-type-meta:     13px;                         /* a row's other lines: address, byline, detail     */
+  --tr-type-small:    clamp(12px, 1.1vw, 15px);     /* footer keys, counts, section names, rules        */
+  --tr-type-label:    clamp(11px, 0.96vw, 13px);    /* the eyebrow and box legends: tracked capitals    */
+  --tr-lh-headline:   1.25;
+  --tr-lh-meta:       1.4;
+  --tr-track-label:   0.28em;
+
+  /* ── Space ──────────────────────────────────────────────────────────── */
+  --tr-page-pad: clamp(20px, 2.4vw, 34px) clamp(16px, 2.4vw, 36px) clamp(14px, 1.6vw, 22px);
+  --tr-col-gap:  clamp(20px, 2.6vw, 40px);          /* between the grid's two columns                   */
+  --tr-gap-s:    10px;                              /* between small neighbours: a rule and what follows */
+  --tr-gap-m:    12px;                              /* eyebrow to title, title to the line under it      */
+  --tr-gap-l:    clamp(16px, 1.9vw, 26px);          /* under the masthead, under the bar                 */
+
+  /* ── Rows ───────────────────────────────────────────────────────────────
+     A row's height is made of these and of the type scale (see rows.css), so
+     a bigger headline makes a taller row and fewer rows on the page.         */
+  --tr-row-gap:     8px;    /* black between two rows                                              */
+  --tr-row-pad-y:   7px;    /* inside a row: above its first line, under its last                  */
+  --tr-row-pad-x:   12px;
+  --tr-row-sub-gap: 2px;    /* above each line after the first                                     */
+  --tr-row-stretch: 1.25;   /* how far past its natural height a row may be drawn to fill the page */
+  --tr-tab-w:       3px;    /* the dim tab on a row's left edge                                    */
+  --tr-rail-w:      4px;    /* the lit rail on the selected row                                    */
+}
+
+/* The home screen is the one page with its own scale: the wordmark and a roomier masthead.
+   It changes variables only; every rule that draws it is the shared one. */
+html[data-screen="launcher"] {
+  --tr-type-title: var(--tr-type-wordmark);
+  --tr-type-body:  17px;
+  --tr-page-pad:   clamp(30px, 4vw, 64px) clamp(18px, 4vw, 60px) clamp(24px, 3vw, 40px);
+  --tr-gap-m:      19px;
+  --tr-gap-l:      32px;
 }
 
 /* Routine colour mode (S3): set on <html> by the panes / shell (data-mode, data-variant).

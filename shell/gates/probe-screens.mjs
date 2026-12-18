@@ -11,9 +11,11 @@
 //   routines   routines home, naming one, add a site, the routine page, its help, schedule
 //   stories    a site's story list, help, search, saving three, the reader, audio, layout wizard,
 //              then the reading list holding the three
-//   geometry   workspace-knw9x.1: makes rows taller IN THE STYLESHEET ONLY while the app runs
-//              (launcher, a tile screen, the story list) and prints the row counts before and
-//              after: the app has to follow from what the pane reports, with nothing cut
+//   theme      one variable, every screen: sets ONE theme variable on <html> in both panes while
+//              the app runs (PROBE_VAR, default --tr-type-headline=21px), as editing
+//              theme/tokens.css would, and prints the type and the row counts before and after
+//              on the launcher, a tile screen and a story list: the rows have to follow from
+//              what the pane reports, with nothing cut
 //   (no case = launcher routines stories)
 //
 // The app runs headed under Xvfb at 1360x900 with 19 sites and a local 20-story site.
@@ -113,6 +115,7 @@ async function tour (a, steps, log = console.log) {
     const p = await panes(a)
     const shown = p.linkTreeShown ? 'linktree' : (p.launcherShown ? 'launcher' : 'terminal')
     log(`${name}: shows=${shown} ` + JSON.stringify(shown === 'linktree' ? p.linktree : shown === 'launcher' ? p.launcher : {}))
+    if (shown !== 'terminal') log(`      metrics ${await (shown === 'linktree' ? a.lt : a.la).eval('JSON.stringify(window.__metrics && window.__metrics())').catch(() => null)}`)
     a.env.shot(name)
   }
 }
@@ -196,42 +199,48 @@ const TOURS = {
   ]
 }
 
-async function geometry (a) {
+// One variable, every screen. Sets a theme variable on <html> in both panes while the app runs
+// (null puts the stylesheet's own value back), as editing theme/tokens.css would.
+const setVar = (a, name, value) => Promise.all([a.la, a.lt].filter(Boolean).map(p =>
+  p.eval(`(() => { const s = document.documentElement.style; ${value == null ? `s.removeProperty('${name}')` : `s.setProperty('${name}', '${value}')`}; return 1 })()`)))
+// what the first line of a row is drawn at, per pane
+const TYPE = `(() => { const t = document.querySelector('#grid .card-title'); return t ? getComputedStyle(t).fontSize : null })()`
+const type = async (a, label) => console.log(`      ${label}: a row's first line is drawn at launcher pane ${await a.la.eval(TYPE).catch(() => '?')}, story pane ${a.lt ? await a.lt.eval(TYPE).catch(() => '?') : 'not up'}`)
+
+async function theme (a) {
+  const [name, value] = (process.env.PROBE_VAR || '--tr-type-headline=21px').split('=')
   await sleep(1500)
-  await facts(a, 'launcher')
-  a.env.shot('launcher')
-  await taller(a.la, 'html[data-screen="launcher"] .card{min-height:70px !important;max-height:84px !important}')
-  await sleep(1800)
-  await facts(a, 'launcher, rows made 70px in the stylesheet only')
-  a.env.shot('launcher-taller')
-  await keys(a, 'Down', 'Down', 'Right')
-  await facts(a, 'launcher taller, after Down Down Right')
-  await undo(a.la); await sleep(1800)
-  await facts(a, 'launcher, stylesheet back')
-  await keys(a, T('3'), 'Return', 1500)
-  await facts(a, 'routines (empty)')
-  await keys(a, T('Morning brief'), 'Return', 1500)
-  await facts(a, 'add a site')
-  await taller(a.la, '.card{min-height:200px !important;max-height:240px !important}')
-  await sleep(1800)
-  await facts(a, 'add a site, tiles made 200px in the stylesheet only')
-  a.env.shot('addsite-taller')
-  await undo(a.la); await sleep(1500)
-  await keys(a, 'Escape', 1200)
-  await facts(a, 'routine page')
-  await keys(a, 'Escape', 1200, 'Escape', 1200)
-  await facts(a, 'launcher again')
-  await keys(a, 'Down', T('1'), 'Return', 6000)
-  await facts(a, 'stories')
-  a.env.shot('stories')
-  await taller(a.lt, '.card{min-height:130px !important;max-height:150px !important}')
-  await sleep(1800)
-  await facts(a, 'stories, rows made 130px in the stylesheet only')
-  a.env.shot('stories-taller')
+  await facts(a, 'launcher'); a.env.shot('launcher')
+  await keys(a, T('1'), 'Return', 6000)
+  await facts(a, 'story list'); a.env.shot('stories')
+  await type(a, 'before')
+
+  console.log(`\n   ${name}: ${value} on <html> in both panes, nothing else changed`)
+  await setVar(a, name, value); await sleep(2500)
+  await type(a, 'after')
+  await facts(a, 'story list'); a.env.shot('stories-changed')
   await keys(a, T('j'), T('j'), T('j'), T('j'), T('j'), T('j'), T('j'), T('j'))
-  await facts(a, 'stories taller, after j x8')
-  await undo(a.lt); await sleep(1800)
-  await facts(a, 'stories, stylesheet back')
+  await facts(a, 'story list, after j x8'); a.env.shot('stories-changed-j8')
+  await keys(a, 'Escape', 1500, 'Down')
+  await facts(a, 'launcher'); a.env.shot('launcher-changed')
+  await keys(a, 'Down', 'Down', 'Right')
+  await facts(a, 'launcher, after Down Down Right')
+  await keys(a, T('3'), 'Return', 1500, T('Morning brief'), 'Return', 1500)
+  await facts(a, 'add a site'); a.env.shot('add-site-changed')
+  await keys(a, 'Return', 6000)
+  await facts(a, 'the site\'s sections, to pick from'); a.env.shot('pick-changed')
+  await keys(a, T('j'), T('j'), T('j'))
+  await facts(a, 'the site\'s sections, after j x3')
+  await keys(a, 'Escape', 1500)
+  await facts(a, 'routine page'); a.env.shot('routine-changed')
+  await keys(a, 'Escape', 1500)
+  await facts(a, 'routines'); a.env.shot('routines-changed')
+  await keys(a, 'Escape', 1500, 'Down')
+
+  console.log(`\n   ${name}: back to the stylesheet's value`)
+  await setVar(a, name, null); await sleep(2500)
+  await type(a, 'restored')
+  await facts(a, 'launcher'); a.env.shot('launcher-restored')
 }
 
 let port = 9330
@@ -239,9 +248,9 @@ for (const name of CASES.length ? CASES : ['launcher', 'routines', 'stories']) {
   let a
   try {
     a = await boot(++port, PREFIX)
-    if (name === 'geometry') await geometry(a)
+    if (name === 'theme') await theme(a)
     else if (TOURS[name]) await tour(a, TOURS[name], l => console.log(`[${name}] ${l}`))
-    else console.log(`unknown case ${name}; one of geometry, ${Object.keys(TOURS).join(', ')}`)
+    else console.log(`unknown case ${name}; one of theme, ${Object.keys(TOURS).join(', ')}`)
   } catch (e) { console.log(`[${name}] FAILED ${e.message}`) } finally { try { a?.env.down() } catch {} await sleep(1500) }
 }
 fixture.close()

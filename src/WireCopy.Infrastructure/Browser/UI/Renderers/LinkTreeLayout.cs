@@ -13,6 +13,10 @@ namespace WireCopy.Infrastructure.Browser.UI.Renderers;
 /// the TUI admits a row the pane slices in half at its clipping edge. Terminal-mode
 /// layouts leave it at <see cref="int.MaxValue"/>: the caller's budget already rules.
 /// </param>
+/// <param name="TopMarkLines">
+/// What the "more above" mark costs the admission loop once the list is scrolled: one line in
+/// the terminal; in the HTML pane, the mark's measured height in the lines the loop counts in.
+/// </param>
 internal record LinkTreeLayout(
     int Width,
     int Columns,
@@ -21,4 +25,5 @@ internal record LinkTreeLayout(
     int VisibleRows,
     int HeaderLines,
     int StatusBarLines,
-    int PaneBudgetLines = int.MaxValue);
+    int PaneBudgetLines = int.MaxValue,
+    int TopMarkLines = 1);

@@ -10,4 +10,5 @@ namespace WireCopy.Infrastructure.Browser.UI.Renderers;
 /// <param name="StridePx">The row height the count aims for.</param>
 /// <param name="MinPx">The shortest a row may be drawn.</param>
 /// <param name="MaxPx">The tallest a row may be drawn.</param>
-internal readonly record struct PaneBudget(double GridPx, double StridePx, double MinPx, double MaxPx);
+/// <param name="MarkTopPx">What the "more above" mark takes from the grid when it shows.</param>
+internal readonly record struct PaneBudget(double GridPx, double StridePx, double MinPx, double MaxPx, double MarkTopPx);

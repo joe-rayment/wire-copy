@@ -2,7 +2,6 @@
 
 using System.Globalization;
 using WireCopy.Application.DTOs.Browser;
-using WireCopy.Infrastructure.Browser.UI.Renderers;
 using WireCopy.Infrastructure.Mail;
 
 namespace WireCopy.Infrastructure.Browser.CommandHandlers;
@@ -24,30 +23,14 @@ internal static class MailPage
     /// <param name="status">What reading mail last came to.</param>
     /// <param name="note">A line about what the user just did; null shows none.</param>
     /// <param name="now">The time, for "3 min ago".</param>
-    /// <param name="options">The render options: the window's size decides how many rows a page holds.</param>
     /// <param name="every">How often the mailbox is looked at; null for the usual five minutes.</param>
     /// <returns>The screen.</returns>
-    public static TileScreen For(IReadOnlyList<MailItem> items, MailStatus status, string? note, DateTimeOffset now, RenderOptions options, TimeSpan? every = null)
+    public static TileScreen For(IReadOnlyList<MailItem> items, MailStatus status, string? note, DateTimeOffset now, TimeSpan? every = null)
     {
-        ArgumentNullException.ThrowIfNull(options);
         var count = items.Count == 1 ? "1 kept" : $"{items.Count} kept";
         var cells = items.Count > 0
             ? items.Select(i => new TileCell { Tile = TileFor(i, now) }).ToList()
             : EmptyCells(status, every ?? UsualEvery);
-        var third = cells.Exists(c => c.Tile is { Detail: not null } or { Alert: not null });
-        var rows = LauncherRenderer.PaneRows(
-            options,
-            new PaneShape("mail", Bar: false, Hint: note is not null, Lines: third ? 3 : 2),
-            cells.Count,
-            columns: 1);
-
-        // Every page has the same number of rows, blank ones included: the rows share the page's
-        // height, so two mails alone would otherwise be drawn far apart.
-        while (items.Count > 0 && cells.Count % rows != 0)
-        {
-            cells.Add(new TileCell());
-        }
-
         return new TileScreen
         {
             Screen = "mail",
@@ -63,9 +46,8 @@ internal static class MailPage
             Cells = cells,
             Columns = 1,
 
-            // The list takes as many rows as the window fits, so the last row and the footer are
-            // never pushed off the page; the how-to tiles of the empty page never page.
-            RowsPerPage = items.Count > 0 ? Math.Max(1, rows) : cells.Count,
+            // The list takes as many rows as the page holds; the how-to tiles of the empty page never page.
+            RowsPerPage = items.Count > 0 ? null : cells.Count,
             Selected = 0,
             AppLabel = App,
             RoutineTiles = false,

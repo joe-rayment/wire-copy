@@ -32,7 +32,6 @@ internal static class TileHelp
                 BarPlaceholder = null,
                 Cells = cells,
                 Columns = wide ? 3 : 2,
-                RowsPerPage = 3,
                 Selected = selected,
                 AppLabel = "Keys",
                 Hints = new List<LauncherHint> { new() { Key = "Esc", Label = "back" } },

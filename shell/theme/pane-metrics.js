@@ -1,6 +1,7 @@
-// Pane metrics (workspace-knw9x.1). After it paints, a pane measures its own grid and rows
-// and tells the app, which counts how many rows a page holds from these numbers — so a
-// size changed in the stylesheet is followed by itself, with nothing to copy into the app.
+// Pane metrics (workspace-knw9x.1). After it paints, a pane settles its rows, then measures
+// its own grid and rows and tells the app, which counts how many rows a page holds from these
+// numbers — so a size changed in the stylesheet is followed by itself, with nothing to copy
+// into the app.
 //
 //   gridPx        height the grid has when no "more" mark is showing
 //   markTopPx     what the "more above" mark takes from the grid when it shows
@@ -51,8 +52,18 @@
       return H(box)
     }
 
+    // Rows stretch to meet the footer (rows.css). A list too short to reach it even when
+    // stretched keeps its rows at their natural height instead: #grid.sparse.
+    function settle () {
+      const grid = cfg.grid
+      grid.classList.remove('sparse')
+      const last = grid.lastElementChild
+      if (last && last.getBoundingClientRect().bottom < grid.getBoundingClientRect().bottom - 1) grid.classList.add('sparse')
+    }
+
     function measure () {
       frame = 0
+      settle()
       if (!echo || !shown) return
       const stagePx = H(cfg.stage)
       if (!(stagePx > 0)) return
@@ -86,6 +97,7 @@
       painted (state, visible) {
         echo = state && state.geometry ? state.geometry : null
         shown = !!visible
+        settle()
         soon()
       },
       now: soon

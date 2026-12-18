@@ -43,8 +43,14 @@ public sealed record TileScreen
 
     public int Columns { get; init; } = 2;
 
-    /// <summary>Rows per page; null = the launcher's rule. A screen that must never page sets enough rows for all cells.</summary>
+    /// <summary>Rows per page; null = as many as the page holds. A screen that must never page sets enough rows for all cells.</summary>
     public int? RowsPerPage { get; init; }
+
+    /// <summary>
+    /// True: every tile is one line, with what follows its name on that same line. For a
+    /// list of sites, which then reads as it does on the launcher.
+    /// </summary>
+    public bool OneLine { get; init; }
 
     /// <summary>Index into the flattened selectable items (cell order; Top before Bottom); -1 = the bar.</summary>
     public int Selected { get; init; }
