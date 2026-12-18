@@ -498,3 +498,16 @@ html[data-screen="launcher"] .half .card-title-row { display: flex; flex: 1 1 au
 html[data-screen="launcher"] .half .card-title { font-size: 14px; line-height: 1.2; }
 html[data-screen="launcher"] .half .card-index { font-size: 13px; }
 html[data-screen="launcher"] .half .card-url { display: none; }
+
+/* Each site row reads as its own entry (workspace-4mdmw, option C of four shown): a dim
+   tab on its left edge and a hairline under it, drawn on a layer inset 4px top and
+   bottom so 8px of black sits between neighbours without changing the row's box (the
+   app counts rows by that box). The selected fill and the phosphor rail sit on the same
+   inset. */
+html[data-screen="launcher"] .card:not(.pair):not(.empty) { border-bottom: 0; background: transparent; isolation: isolate; }
+html[data-screen="launcher"] .card:not(.pair):not(.empty)::before {
+  content: ''; position: absolute; inset: 4px 0; pointer-events: none; z-index: -1;
+  border-left: 3px solid var(--tr-dim); border-bottom: 1px solid var(--tr-dim);
+}
+html[data-screen="launcher"] .card.selected:not(.pair)::before { background: var(--tr-sel-bg); }
+html[data-screen="launcher"] .card:not(.pair) .card-rail { top: 4px; bottom: 4px; z-index: 1; }
