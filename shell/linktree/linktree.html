@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="../launcher/cue.css">
 <link rel="stylesheet" href="linktree.css">
 <script src="../launcher/cue.js"></script>
+<script src="../theme/pane-metrics.js"></script>
 </head>
 <body>
   <div id="stage">
@@ -359,8 +360,37 @@ window.__renderLinkTree = function (msg) {
   paintFooter(state)
   paintPromptLine(state)
   paintChooser(state)
+  metrics.painted(state.loading ? null : state, !!(msg && msg.visible))
   window.__linkTreeReady = true
 }
+
+// What this pane measures on itself for the app (theme/pane-metrics.js): one sample story
+// whose headline fills both its lines, at its natural height and stretched, and a section header.
+const metrics = window.wcMetrics.create({
+  pane: 'linktree',
+  send: m => { if (window.wclt && wclt.reportMetrics) wclt.reportMetrics(m) },
+  stage: $('stage'),
+  column: $('column'),
+  grid: $('grid'),
+  marks: { top: $('moreabove'), bottom: $('morebelow') },
+  rows (mount) {
+    const state = (lastMsg && lastMsg.state) || {}
+    const story = { kind: 'story', title: 'Xg '.repeat(200), meta: 'Xg · Xg', linkType: 'content' }
+    const gridWidth = $('grid').getBoundingClientRect().width
+    const width = gridWidth / (state.columns || 2)
+    const H = wcMetrics.height
+    // The stylesheet's floor for a story (an empty card is exactly that tall), and its ceiling:
+    // the stretched card at its tallest plus whatever the row adds around the card.
+    const cell = mount('<div class="cell"><div class="card"></div></div>', width).firstElementChild
+    const tall = mount(itemHtml(story, false), width).firstElementChild
+    tall.style.height = '100000px'
+    const rowMaxPx = H(tall.firstElementChild) + (H(cell) - H(cell.firstElementChild))
+    // A header that is not the first thing in the grid: the empty div takes that place.
+    const sectionPx = H(mount('<div></div>' + itemHtml({ kind: 'section', title: 'Xg', count: 1 }, false), gridWidth))
+    return { rowMinPx: H(cell), rowMaxPx, sectionPx }
+  }
+})
+window.__metrics = () => metrics.last
 
 // Zoom contract shared with the launcher pane: zoom = px / 18 (design body = 18px).
 window.__applyFont = function (px) {

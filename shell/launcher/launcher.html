@@ -13,6 +13,7 @@
 <title>Wire Copy</title>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="launcher.css">
+<script src="../theme/pane-metrics.js"></script>
 </head>
 <body>
   <div id="stage">
@@ -343,8 +344,31 @@ window.__renderLauncher = function (msg) {
   paintFooter(state)
   paintPromptLine(state)
   fitTitle()
+  metrics.painted(state, !!(msg && msg.visible))
   window.__launcherReady = true
 }
+
+// What this pane measures on itself for the app (theme/pane-metrics.js): one sample tile with
+// as many lines of text as this screen's tiles carry, at its natural height and stretched.
+const metrics = window.wcMetrics.create({
+  pane: 'launcher',
+  send: m => { if (window.wclau && wclau.reportMetrics) wclau.reportMetrics(m) },
+  stage: $('stage'),
+  column: $('column'),
+  grid: $('grid'),
+  marks: { top: $('paging-top'), bottom: $('paging-bottom') },
+  rows (mount) {
+    const state = (lastMsg && lastMsg.state) || {}
+    const lines = state.rowLines || 1
+    const sample = { kind: 'tile', title: 'Xg', hint: 'Xg', badge: '1', detail: lines >= 3 ? 'Xg' : null }
+    const width = $('grid').getBoundingClientRect().width / (state.columns || 2)
+    const natural = mount(cardHtml(sample, false), width).firstElementChild
+    const stretched = mount(cardHtml(sample, false), width).firstElementChild
+    stretched.style.height = '100000px'
+    return { rowMinPx: wcMetrics.height(natural), rowMaxPx: wcMetrics.height(stretched), sectionPx: 0 }
+  }
+})
+window.__metrics = () => metrics.last
 
 // A long title ("Mon, Wed, Fri at 07:00", a long routine name) must not push the masthead
 // onto two rows or the page past the window: shrink its type until it fits beside the

@@ -40,6 +40,7 @@
       "launcher/**",
       "linktree/**",
       "handle/**",
+      "theme/**",
       "fonts/**",
       "build/icon.png",
       "build/icons/512x512.png"

@@ -24,6 +24,12 @@ public sealed record LauncherViewState
     /// <summary>"launcher" | "routines" | "routine" | "schedule" | "addSite" | "run".</summary>
     public string Screen { get; init; } = "launcher";
 
+    /// <summary>Echoed back with what the pane measures on itself for this page (workspace-knw9x.1).</summary>
+    public PaneGeometryEcho? Geometry { get; init; }
+
+    /// <summary>Lines of text a tile carries on this screen: 1 on the launcher, 2 to 4 on tile screens.</summary>
+    public int RowLines { get; init; } = 1;
+
     /// <summary>URL-bar placeholder; null = pane shows "Go to URL…".</summary>
     public string? BarPlaceholder { get; init; }
 

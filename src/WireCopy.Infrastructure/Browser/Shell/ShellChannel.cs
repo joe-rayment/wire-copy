@@ -56,6 +56,9 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
     public event Action? PageToReadWaiting;
 
     /// <inheritdoc />
+    public event Action<PaneMetricsReport>? PaneMetricsReported;
+
+    /// <inheritdoc />
     public bool IsConnected => !_dead;
 
     /// <summary>
@@ -405,6 +408,20 @@ public sealed class ShellChannel : IShellChannel, IAsyncDisposable
             if (any)
             {
                 DocumentsWaiting?.Invoke();
+            }
+        }
+        else if (name == "paneMetrics")
+        {
+            try
+            {
+                if (p.Deserialize<PaneMetricsReport>(JsonOptions) is { Pane.Length: > 0 } report)
+                {
+                    PaneMetricsReported?.Invoke(report);
+                }
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogDebug(ex, "A pane's metrics report could not be read");
             }
         }
         else if (name == "readPage" && p.TryGetProperty("url", out var urlEl) && IsWebAddress(urlEl.GetString()))

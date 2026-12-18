@@ -79,16 +79,6 @@ internal class LauncherRenderer
     // 1680). Take the LARGEST so the estimate under-admits rather than over-.
     private const double PaneCardStridePx = 122;
 
-    // The bounds a tile row may be drawn between, in design px (workspace-wp16o).
-    // The floor is the card's own content height — a launcher card cannot be shorter
-    // than the title row, the URL line and the rule under them, so squashing is not an
-    // option the way it is on the link tree's clamped card. The ceiling is a judgement:
-    // rounding to the nearest row count leaves at most half a stride to absorb, which
-    // at one row would inflate a card to 183px, and a lone 183px card holding a name and
-    // a URL reads as a layout bug. 170px keeps the stretch under +40%, and anything past
-    // it stays as a band of at most 13px rather than being poured into the card.
-    private const double PaneMinRowPx = PaneCardStridePx;
-
     /// <summary>
     /// workspace-ja1oc: what a one-column tile list with no address bar (the Mail page) has
     /// that the launcher's own budget does not. All three were read off the live pane with
@@ -566,39 +556,49 @@ internal class LauncherRenderer
     }
 
     /// <summary>
-    /// How many tile ROWS one pane page carries: as many as the pane's own px
-    /// budget fits, so the grid FILLS the pane's height instead of stopping at a
-    /// hard-coded three rows and leaving a dead band below it. This is the count for
-    /// the tile screens that share the launcher's pane and draw the two-to-four-line
-    /// card (routines, mail, documents ...); the launcher's own site rows are counted by
-    /// <see cref="LauncherRowsPerPage"/>. The terminal layout's row count is deliberately
-    /// NOT reused — its rows are whole terminal lines while the pane's card is a roughly
-    /// constant 122px, so mirroring it would mis-fill the pane.
-    /// Under-estimating costs a little dead space; over-estimating is safe too,
-    /// because the pane's stage scrolls rather than clipping (unlike the link
-    /// tree's grid).
+    /// How many rows of tiles one page of the launcher's pane carries, for the launcher itself
+    /// and for every tile screen that shares the pane: as many as the pane's grid holds at the
+    /// row height the stylesheet draws, so the grid fills the pane and no row is cut.
     /// </summary>
     /// <remarks>
-    /// workspace-wp16o: the count comes from <see cref="PanePxModel.RowsForGridPx"/>
-    /// rather than <c>floor(gridPx / stride)</c>. The rows share the grid's height
-    /// (launcher.css sizes them <c>1fr</c>), so flooring left the remainder — measured
-    /// 16–96px, up to a whole 122px stride short of another row — as blank space above
-    /// the footer, which launcher.css's <c>#footer { margin-top: auto }</c> collected
-    /// into one visible gap.
+    /// workspace-knw9x.1: the grid's height and the row's bounds are what the pane MEASURED on
+    /// itself for this screen and terminal size (<see cref="PaneGeometry"/>). Only a frame drawn
+    /// before the pane has reported uses <see cref="EstimatePane"/>; the pane's report then has
+    /// the frame drawn again when the estimate was off. The rows share the grid's height
+    /// (the stylesheet sizes them <c>1fr</c>), so the count comes from
+    /// <see cref="PanePxModel.RowsForGridPx"/> and nothing is left over under the last row
+    /// (workspace-wp16o).
     /// </remarks>
-    internal static int PaneRowsPerPage(RenderOptions options)
-        => PanePxModel.RowsForGridPx(PaneGridPx(options), PaneCardStridePx, PaneMinRowPx, PaneMaxRowPx);
-
-    /// <summary>
-    /// How many rows of SITE tiles the launcher's own grid shows on a page
-    /// (workspace-6rx3v). A site is one line in the pane — name, address, key — so the
-    /// launcher fits far more rows than the tile screens that share the pane and keep
-    /// the taller card (<see cref="PaneRowsPerPage"/>).
-    /// </summary>
-    /// <param name="options">The render options (terminal size, whether a hint row is up).</param>
+    /// <param name="options">The render options (terminal size).</param>
+    /// <param name="shape">What shapes the page around the grid.</param>
+    /// <param name="cells">How many grid cells the screen has in all.</param>
+    /// <param name="columns">How many columns the grid has.</param>
     /// <returns>The number of rows, at least one.</returns>
-    internal static int LauncherRowsPerPage(RenderOptions options)
-        => PanePxModel.RowsForGridPx(PaneGridPx(options), LauncherRowPx, LauncherRowPx, LauncherMaxRowPx);
+    internal static int PaneRows(RenderOptions options, PaneShape shape, int cells, int columns)
+    {
+        var g = PaneGeometry.For(PaneGeometry.Launcher, shape.Key, options.TerminalWidth, options.TerminalHeight)
+            ?? EstimatePane(options, shape);
+        var rows = PanePxModel.RowsForGridPx(g.GridPx, g.RowMinPx, g.RowMinPx, g.RowMaxPx);
+        if (cells <= rows * Math.Max(1, columns))
+        {
+            return rows;
+        }
+
+        // More than one page: every page holds the same count, so each pays for both "more" marks.
+        return PanePxModel.RowsForGridPx(g.GridPx - g.MarkTopPx - g.MarkBottomPx, g.RowMinPx, g.RowMinPx, g.RowMaxPx);
+    }
+
+    /// <summary>The launcher's own page: the address bar, one line a site.</summary>
+    /// <param name="options">The render options (whether the setup hint row is up).</param>
+    /// <returns>The launcher's shape.</returns>
+    internal static PaneShape LauncherShape(RenderOptions options) => new("launcher", Bar: true, Hint: options.ShowSetupHint, Lines: 1);
+
+    /// <summary>What a pane echoes back with its measurement, for the page <paramref name="shape"/> describes.</summary>
+    /// <param name="options">The render options (terminal size).</param>
+    /// <param name="shape">What shapes the page around the grid.</param>
+    /// <returns>The echo to send with the page's state.</returns>
+    internal static PaneGeometryEcho Echo(RenderOptions options, PaneShape shape) =>
+        new() { Key = shape.Key, Cols = options.TerminalWidth, Rows = options.TerminalHeight };
 
     /// <summary>
     /// Whether the Reading List and Routines sit SIDE BY SIDE in their shared cell, so
@@ -610,38 +610,35 @@ internal class LauncherRenderer
     internal static bool PairSideBySide(RenderOptions options)
         => options.ShellPane || (options.LayoutVariant ?? "Grid") is not ("List" or "Compact");
 
-    internal static double PaneGridPx(RenderOptions options)
-    {
-        var w = options.TerminalWidth * PaneCellPx;
-
-        // The terminal reports whole LINES, so the pane's true pixel height is
-        // somewhere in [rows, rows+1) lines. Add half a line back: rounding the
-        // estimate down instead loses a row exactly at the common window sizes
-        // (a 982px-tall 15" MacBook lands 4px short of its fourth row).
-        var paneHeightPx = (options.TerminalHeight + 0.5) * PaneLinePx;
-        return paneHeightPx - ShellPaneChromePx(w, options.ShowSetupHint);
-    }
-
     /// <summary>
-    /// workspace-ja1oc: how many rows a one-column tile LIST with no address bar shows on a
-    /// page (the Mail page): as many as fit, so the last row and the footer keys are never
-    /// pushed below the window. The launcher's own count is too low here (it pays for a bar
-    /// this page does not have) and a fixed count is too high in a short window.
+    /// The pane's sizes as last probed by hand, for a frame drawn before the pane has measured
+    /// itself for this screen (the first one after launch, or on a screen not yet visited).
+    /// These numbers go stale when the stylesheet changes; nothing depends on them being right,
+    /// because the pane's own report replaces them a frame later.
     /// </summary>
-    /// <param name="options">The render options (terminal size, whether a hint row is up).</param>
-    /// <param name="items">How many items the list has.</param>
-    /// <param name="threeLines">Whether any card carries a third line; the rows share one height, so one such card makes every row taller.</param>
-    /// <returns>The number of rows, at least one.</returns>
-    internal static int PaneListRowsPerPage(RenderOptions options, int items, bool threeLines)
+    internal static PaneMetricsReport EstimatePane(RenderOptions options, PaneShape shape)
     {
         var w = options.TerminalWidth * PaneCellPx;
-        var paneHeightPx = (options.TerminalHeight + 0.5) * PaneLinePx;
-        var gridPx = paneHeightPx - ShellPaneChromePx(w, options.ShowSetupHint) + PaneBarPx;
-        var rowPx = threeLines ? PaneThreeLineCardPx : PaneCardStridePx;
-        var rows = PanePxModel.RowsForGridPx(gridPx, rowPx, rowPx, PaneMaxRowPx);
 
-        // Three pages or more: the middle ones carry a "more" marker above the list as well as below it.
-        return items > rows * 2 ? PanePxModel.RowsForGridPx(gridPx - PanePagingMarkPx, rowPx, rowPx, PaneMaxRowPx) : rows;
+        // The terminal reports whole LINES, so the pane's true pixel height is somewhere in
+        // [rows, rows+1) lines; half a line is added back.
+        var paneHeightPx = (options.TerminalHeight + 0.5) * PaneLinePx;
+        var site = shape.Lines <= 1;
+        var tall = shape.Lines >= 3 ? PaneThreeLineCardPx : PaneCardStridePx;
+        return new PaneMetricsReport
+        {
+            Pane = PaneGeometry.Launcher,
+            Key = shape.Key,
+            Cols = options.TerminalWidth,
+            Rows = options.TerminalHeight,
+
+            // ShellPaneChromePx was measured with one "more" mark showing; the grid here is the one with none.
+            GridPx = paneHeightPx - ShellPaneChromePx(w, shape.Hint) + (shape.Bar ? 0 : PaneBarPx) + PanePagingMarkPx,
+            MarkTopPx = PanePagingMarkPx,
+            MarkBottomPx = PanePagingMarkPx,
+            RowMinPx = site ? LauncherRowPx : tall,
+            RowMaxPx = site ? LauncherMaxRowPx : PaneMaxRowPx,
+        };
     }
 
     /// <summary>
@@ -680,8 +677,9 @@ internal class LauncherRenderer
         // Paging counts grid CELLS (the Reading List + Routines halves share one
         // cell); the window is then mapped back to the virtual slot range.
         var bc = bookmarks.Count;
-        var pageSize = columns * LauncherRowsPerPage(options);
+        var shape = LauncherShape(options);
         var cellTotal = LauncherSlotMap.CellTotal(bc);
+        var pageSize = columns * PaneRows(options, shape, cellTotal, columns);
         var page = selectedIndex >= 0
             ? LauncherSlotMap.CellOf(bc, selectedIndex) / pageSize
             : 0;
@@ -749,6 +747,8 @@ internal class LauncherRenderer
             Hints = options.OpenDocuments > 0 || options.MailHint is not null
                 ? FooterHints(options.OpenDocuments, options.MailHint).Select(h => new LauncherHint { Key = h.Key, Label = h.Action }).ToList()
                 : null,
+            Geometry = Echo(options, shape),
+            RowLines = shape.Lines,
             Slots = slots,
             SelectedIndex = selectedIndex >= 0 ? selectedIndex - offset : -1,
             Columns = columns,

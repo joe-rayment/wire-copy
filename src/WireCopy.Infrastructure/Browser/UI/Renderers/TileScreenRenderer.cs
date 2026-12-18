@@ -10,8 +10,8 @@ internal static class TileScreenRenderer
     internal static LauncherViewState BuildViewState(TileScreen screen, RenderOptions options)
     {
         var columns = Math.Max(1, screen.Columns);
-        var paneOptions = screen.HintRow != null ? options with { ShowSetupHint = true } : options;
-        var pageSize = Math.Max(1, columns * (screen.RowsPerPage ?? LauncherRenderer.PaneRowsPerPage(paneOptions)));
+        var shape = ShapeOf(screen);
+        var pageSize = Math.Max(1, columns * (screen.RowsPerPage ?? LauncherRenderer.PaneRows(options, shape, screen.Cells.Count, columns)));
 
         // Item number of the first item in each cell, and the cell holding the selection.
         var firstItem = new int[screen.Cells.Count];
@@ -94,6 +94,8 @@ internal static class TileScreenRenderer
         return new LauncherViewState
         {
             Screen = screen.Screen,
+            Geometry = LauncherRenderer.Echo(options, shape),
+            RowLines = shape.Lines,
             Mode = options.UiMode,
             ModeVariant = options.UiModeVariant,
             Eyebrow = screen.Eyebrow,
@@ -117,6 +119,22 @@ internal static class TileScreenRenderer
             SelectedIndex = screen.Selected < 0 ? -1 : selectedSlot,
             Paging = new LauncherPaging { Offset = offset, Visible = emitted, Total = total },
         };
+    }
+
+    /// <summary>
+    /// What shapes this screen's page around its grid: its bar, its hint row, and the most
+    /// lines of text any of its tiles carries (the rows share one height, so one tile with a
+    /// third line makes every row taller).
+    /// </summary>
+    /// <param name="screen">The tile screen.</param>
+    /// <returns>The page's shape.</returns>
+    internal static PaneShape ShapeOf(TileScreen screen)
+    {
+        var third = screen.Cells.Any(c =>
+            c.Tile is { Detail: not null } or { Alert: not null }
+            || c.Top is { Detail: not null }
+            || c.Bottom is { Detail: not null });
+        return new PaneShape(screen.Screen, Bar: screen.BarPlaceholder != null, Hint: screen.HintRow != null, Lines: third ? 3 : 2);
     }
 
     private static LauncherSlot Slot(Tile tile, int index, string kind, string? half, string? legend, bool numbered) => new()

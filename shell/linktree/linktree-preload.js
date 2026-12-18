@@ -6,5 +6,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('wclt', {
   onState: cb => ipcRenderer.on('wc:linktree', (_e, msg) => cb(msg)),
-  onFont: cb => ipcRenderer.on('wc:font', (_e, px) => cb(px))
+  onFont: cb => ipcRenderer.on('wc:font', (_e, px) => cb(px)),
+  // What the pane measured on itself after painting (theme/pane-metrics.js), for the app.
+  reportMetrics: m => ipcRenderer.send('wc:paneMetrics', m)
 })

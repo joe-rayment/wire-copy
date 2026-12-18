@@ -1,0 +1,249 @@
+// Walks the real app through its screens and PRINTS what each one drew: which pane is up,
+// its screen, how many rows, their heights, whether any row is cut or anything scrolls, and
+// what the pane measured on itself (theme/pane-metrics.js). A screenshot of every screen goes
+// to gates/out/<prefix>-<name>.png. It asserts nothing: read the output and the pictures.
+//
+// Run:  source ~/.local/bin/x-env.sh && node shell/gates/probe-screens.mjs [case ...] [--no-build] [--prefix name]
+//   (no ~/.local/bin/x-env.sh after a container reset? bash scripts/sandbox-x-env.sh)
+//
+//   launcher   the launcher, its bar, ':' prompt, help, settings, extension, add bookmark, mail,
+//              documents, audio, logs, the empty reading list
+//   routines   routines home, naming one, add a site, the routine page, its help, schedule
+//   stories    a site's story list, help, search, saving three, the reader, audio, layout wizard,
+//              then the reading list holding the three
+//   geometry   workspace-knw9x.1: makes rows taller IN THE STYLESHEET ONLY while the app runs
+//              (launcher, a tile screen, the story list) and prints the row counts before and
+//              after: the app has to follow from what the pane reports, with nothing cut
+//   (no case = launcher routines stories)
+//
+// The app runs headed under Xvfb at 1360x900 with 19 sites and a local 20-story site.
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
+import { Env, attach, pollTermText, sleep, buildTui, findTarget, Cdp, OUT } from './lib.mjs'
+
+const argv = process.argv.slice(2)
+const PREFIX = argv.includes('--prefix') ? argv[argv.indexOf('--prefix') + 1] : 'screens'
+const CASES = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--prefix')
+
+if (!argv.includes('--no-build')) buildTui('Release')
+const [W, H] = (process.env.PROBE_WINDOW || '1360x900').split('x').map(Number)
+
+const SITES = [['Daily Gazette', 'http://127.0.0.1:8177/'], ['BBC News', 'https://www.bbc.com/news'], ['NPR', 'https://text.npr.org'], ['The Guardian', 'https://www.theguardian.com'],
+  ['Reuters', 'https://www.reuters.com'], ['Ars Technica', 'https://arstechnica.com'], ['Hacker News', 'https://news.ycombinator.com'],
+  ['Financial Times', 'https://www.ft.com'], ['Techmeme', 'https://www.techmeme.com'], ['The Verge', 'https://www.theverge.com'],
+  ['The Atlantic', 'https://www.theatlantic.com'], ['Nature', 'https://www.nature.com'], ['The Economist', 'https://www.economist.com'],
+  ['Bloomberg', 'https://www.bloomberg.com'], ['Associated Press', 'https://apnews.com'], ['Maclean\'s', 'https://macleans.ca'],
+  ['The Globe and Mail', 'https://www.theglobeandmail.com'], ['Wired', 'https://www.wired.com'], ['Quanta Magazine', 'https://www.quantamagazine.org']]
+const HEADS = {
+  'Top stories': [['Central bank holds rates steady as inflation cools for a third straight month', 'Maya Okafor'], ['Port strike ends after eleven days', 'Daniel Reyes'],
+    ['Wildfire season arrives early across the northern forests, and crews say they are already stretched thin', 'Ingrid Solheim'], ['Parliament passes housing bill on a narrow vote', 'Tomás Herrera'],
+    ['What the new transit map means for commuters east of the river', 'Priya Natarajan'], ['Ferry operator orders four electric vessels', 'Callum Fraser'],
+    ['School boards weigh a four-day week as teacher shortages deepen', 'Aisha Rahman'], ['Storm leaves 40,000 without power', 'Lena Fischer']],
+  'World': [['Ceasefire talks resume in Geneva with both delegations present for the first time since spring', 'Hana Suzuki'], ['Drought empties a reservoir that supplies three cities', 'Omar Haddad'],
+    ['Election commission certifies result after recount', 'Chiara Bianchi'], ['Record monsoon floods the delta', 'Arjun Mehta'],
+    ['Border crossing reopens to freight after six weeks', 'Katya Morozova'], ['Summit ends without a joint statement', 'Pierre Lambert']],
+  'Science': [['A telescope catches the earliest galaxy yet seen, and it is brighter than the models allow', 'Noor Siddiqui'], ['New battery chemistry survives 10,000 cycles', 'Erik Lindqvist'],
+    ['Why sea otters are returning to the outer coast', 'Grace Whitfield'], ['Gene therapy trial restores hearing in five children', 'Samuel Adeyemi'],
+    ['Mathematicians settle a 60-year-old packing problem', 'Yuki Tanaka'], ['The quiet comeback of the night train', 'Mateo Alvarez']]
+}
+let n = 0
+const page = `<!doctype html><meta charset="utf-8"><title>The Daily Gazette</title><body><h1>The Daily Gazette</h1>` +
+  Object.entries(HEADS).map(([sec, list]) => `<section><h2>${sec}</h2><ul>` + list.map(([t, by]) =>
+    `<li><a href="/a${++n}.html">${t}</a> <span class="byline">${by}</span> <time datetime="2026-12-12T08:00:00Z">Dec 12</time></li>`).join('\n') + `</ul></section>`).join('\n')
+const FPORT = 8177
+const fixture = http.createServer((req, res) => {
+  res.setHeader('content-type', 'text/html; charset=utf-8')
+  res.end(/^\/a\d+/.test(req.url) ? `<!doctype html><title>Story</title><article><h1>Story</h1>${'<p>Body copy for the reader. </p>'.repeat(30)}</article>` : page)
+})
+await new Promise(r => fixture.listen(FPORT, '127.0.0.1', r))
+
+async function boot (port, name) {
+  const env = new Env({ display: ':96', cdpPort: port, screen: '1700x1100x24' })
+  if (process.env.XVFB_PRELOAD) {
+    env.up = async function () {
+      this.xvfb = spawn('Xvfb', [this.display, '-screen', '0', this.screen, '-xkbdir', process.env.XVFB_XKBDIR], { stdio: 'ignore', env: { ...process.env, LD_PRELOAD: process.env.XVFB_PRELOAD } })
+      this.procs.push(this.xvfb); await sleep(1200)
+      this.wm = spawn('openbox', [], { stdio: 'ignore', env: { ...process.env, DISPLAY: this.display } })
+      this.procs.push(this.wm); await sleep(700)
+    }
+  }
+  const data = path.join(env.extraEnv.XDG_DATA_HOME, 'WireCopy'); fs.mkdirSync(data, { recursive: true })
+  fs.writeFileSync(path.join(data, 'bookmarks.json'), JSON.stringify({ version: 1, bookmarks: SITES.map(([name, url]) => ({ name, url })) }))
+  fs.writeFileSync(path.join(env.extraEnv.WIRECOPY_SHELL_USERDATA, 'window-bounds.json'), JSON.stringify({ x: 0, y: 0, width: W, height: H }))
+  env.shot = n => { const wid = env.x('search', '--name', 'Wire Copy').trim().split('\n')[0]; env.shotWindow(`${name}-${n}`, wid) }
+  await env.up(); env.launchShell()
+  const term = await attach(port, 'term.html', 'terminal pane')
+  await sleep(6000); env.activate()
+  const lt0 = await findTarget(port, t => t.url.includes('launcher.html'), 20000, 'launcher pane')
+  const la = await Cdp.connect(lt0.webSocketDebuggerUrl)
+  for (let i = 0; i < 40 && !(await la.eval('!!window.__launcherReady').catch(() => false)); i++) await sleep(250)
+  return { env, term, la, port }
+}
+// what the user is looking at: which pane is up, its screen, the selected title, and whether anything clips
+const PANE = `(() => { const d = document.documentElement; const g = document.querySelector('#grid');
+  const rows = [...document.querySelectorAll('#grid .card:not(.empty):not(.pair), #grid .half')];
+  const hs = [...new Set(rows.map(c => Math.round(c.getBoundingClientRect().height)))];
+  const clipped = rows.filter(c => c.scrollHeight > c.clientHeight + 1).length;
+  const sel = document.querySelector('#grid .selected .card-title');
+  const title = (document.querySelector('#apptitle') || document.querySelector('#pagetitle') || {}).textContent;
+  return JSON.stringify({ screen: d.dataset.screen || null, mode: d.dataset.mode, title: (title || '').slice(0, 40), rows: rows.length, heights: hs.join('/'), clipped,
+    gridScrolls: g ? g.scrollHeight > g.clientHeight + 1 : null, pageScrolls: document.querySelector('#stage').scrollHeight > document.querySelector('#stage').clientHeight + 1,
+    selected: sel ? sel.textContent.trim().slice(0, 40) : null }) })()`
+async function panes (a) {
+  const st = await a.term.eval('window.__wc && window.__wc.state ? window.__wc.state() : null').catch(() => null)
+  const out = { launcherShown: st && st.launcherShown, linkTreeShown: st && st.linkTreeShown }
+  try { out.launcher = JSON.parse(await a.la.eval(PANE)) } catch (e) { out.launcher = String(e.message).slice(0, 60) }
+  try {
+    if (!a.lt) { const t = await findTarget(a.port, t => t.url.includes('linktree.html'), 3000, 'link-tree pane'); a.lt = await Cdp.connect(t.webSocketDebuggerUrl) }
+    out.linktree = JSON.parse(await a.lt.eval(PANE))
+  } catch (e) { out.linktree = String(e.message).slice(0, 60) }
+  return out
+}
+// a step is ['name', key|'type:text'|number(ms wait), ...]; a screenshot and the pane facts follow each step
+async function tour (a, steps, log = console.log) {
+  for (const [name, ...acts] of steps) {
+    for (const act of acts) {
+      if (typeof act === 'number') await sleep(act)
+      else if (act.startsWith('type:')) { a.env.type(act.slice(5)); await sleep(300) } else { a.env.key(act); await sleep(450) }
+    }
+    await sleep(900)
+    if (name.startsWith('-')) continue
+    const p = await panes(a)
+    const shown = p.linkTreeShown ? 'linktree' : (p.launcherShown ? 'launcher' : 'terminal')
+    log(`${name}: shows=${shown} ` + JSON.stringify(shown === 'linktree' ? p.linktree : shown === 'launcher' ? p.launcher : {}))
+    a.env.shot(name)
+  }
+}
+
+const T = s => 'type:' + s
+const facts = async (a, label) => {
+  const p = await panes(a)
+  const shown = p.linkTreeShown ? 'linktree' : (p.launcherShown ? 'launcher' : 'terminal')
+  const pane = shown === 'linktree' ? a.lt : a.la
+  const m = shown === 'terminal' ? null : await pane.eval('JSON.stringify(window.__metrics && window.__metrics())').catch(() => null)
+  console.log(`${label}: ${shown} ${JSON.stringify(shown === 'linktree' ? p.linktree : p.launcher)}\n      metrics ${m}`)
+}
+const keys = async (a, ...acts) => { for (const act of acts) { if (typeof act === 'number') await sleep(act); else if (act.startsWith('type:')) { a.env.type(act.slice(5)); await sleep(300) } else { a.env.key(act); await sleep(450) } } await sleep(900) }
+const taller = (pane, css) => pane.eval(`(() => { const s = document.createElement('style'); s.id = 'probe-css'; s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); document.documentElement.style.setProperty('--probe', String(Date.now())); return 1 })()`)
+const undo = pane => pane.eval(`(() => { const s = document.getElementById('probe-css'); if (s) s.remove(); document.documentElement.style.setProperty('--probe', String(Date.now())); return 1 })()`)
+
+const TOURS = {
+  launcher: [
+    ['launcher'],
+    ['launcher-url-typing', T('o'), T('exam')],
+    ['-', 'Escape', 'Down'],
+    ['launcher-command', T(':'), T('rou')],
+    ['-', 'Escape', 'Down'],
+    ['launcher-help', T('?')],
+    ['-', 'Escape', 'Down'],
+    ['command-reference', T(':'), T('help'), 'Return', 1200],
+    ['-', 'Escape', 'Down'],
+    ['settings', T('c'), 1200],
+    ['-', 'Escape', 800, 'Down'],
+    ['extension', T('e'), 1500],
+    ['-', 'Escape', 800, 'Down'],
+    ['add-bookmark', T('a'), 1200],
+    ['-', 'Escape', 800, 'Escape', 'Down'],
+    ['mail', T('g'), T('m'), 1500],
+    ['-', 'Escape', 800, 'Down'],
+    ['documents', T('g'), T('d'), 1500],
+    ['-', 'Escape', 800, 'Down'],
+    ['audio', T('P'), 2500],
+    ['-', 'Escape', 800, 'Down'],
+    ['logs', T(':'), T('logs'), 'Return', 1500],
+    ['-', 'Escape', 800, 'Down'],
+    ['theme-2-launcher', 'ctrl+p', 1200],
+    ['theme-2-settings', T('c'), 1200],
+    ['-', 'Escape', 800, 'Down', 'ctrl+p', 'ctrl+p', 'ctrl+p', 1200],
+    ['reading-list-empty', T('2'), 'Return', 1500],
+    ['-', 'Escape']
+  ],
+  routines: [
+    ['routines-empty', T('3'), 'Return', 1500],
+    ['routine-naming', T('Morning brief')],
+    ['routine-add-site', 'Return', 1500],
+    ['routine-page', 'Escape', 1200],
+    ['routine-help', T('?')],
+    ['-', 'Escape'],
+    ['routine-schedule', 'Down', 'Return', 1200],
+    ['-', 'Escape'],
+    ['routines-home', 'Escape', 1200]
+  ],
+  stories: [
+    ['-', T('1'), 'Return', 6000],
+    ['stories'],
+    ['stories-help', T('?')],
+    ['-', 'Escape'],
+    ['stories-search', T('/'), T('port')],
+    ['-', 'Escape'],
+    ['-', T('j'), T('s'), T('j'), T('s'), T('j'), T('s'), 800],
+    ['stories-saved'],
+    ['article', T('j'), 'Return', 5000],
+    ['article-help', T('?')],
+    ['-', 'Escape'],
+    ['-', 'Escape', 1500],
+    ['audio-page', T('P'), 2500],
+    ['-', 'Escape', 800],
+    ['layout-wizard', T('g'), T('l'), 2500],
+    ['-', 'Escape', 800],
+    ['-', 'Escape', 1500],
+    ['launcher-after'],
+    ['reading-list', 'Down', T('2'), 'Return', 2500],
+    ['reading-list-help', T('?')],
+    ['-', 'Escape']
+  ]
+}
+
+async function geometry (a) {
+  await sleep(1500)
+  await facts(a, 'launcher')
+  a.env.shot('launcher')
+  await taller(a.la, 'html[data-screen="launcher"] .card{min-height:70px !important;max-height:84px !important}')
+  await sleep(1800)
+  await facts(a, 'launcher, rows made 70px in the stylesheet only')
+  a.env.shot('launcher-taller')
+  await keys(a, 'Down', 'Down', 'Right')
+  await facts(a, 'launcher taller, after Down Down Right')
+  await undo(a.la); await sleep(1800)
+  await facts(a, 'launcher, stylesheet back')
+  await keys(a, T('3'), 'Return', 1500)
+  await facts(a, 'routines (empty)')
+  await keys(a, T('Morning brief'), 'Return', 1500)
+  await facts(a, 'add a site')
+  await taller(a.la, '.card{min-height:200px !important;max-height:240px !important}')
+  await sleep(1800)
+  await facts(a, 'add a site, tiles made 200px in the stylesheet only')
+  a.env.shot('addsite-taller')
+  await undo(a.la); await sleep(1500)
+  await keys(a, 'Escape', 1200)
+  await facts(a, 'routine page')
+  await keys(a, 'Escape', 1200, 'Escape', 1200)
+  await facts(a, 'launcher again')
+  await keys(a, 'Down', T('1'), 'Return', 6000)
+  await facts(a, 'stories')
+  a.env.shot('stories')
+  await taller(a.lt, '.card{min-height:130px !important;max-height:150px !important}')
+  await sleep(1800)
+  await facts(a, 'stories, rows made 130px in the stylesheet only')
+  a.env.shot('stories-taller')
+  await keys(a, T('j'), T('j'), T('j'), T('j'), T('j'), T('j'), T('j'), T('j'))
+  await facts(a, 'stories taller, after j x8')
+  await undo(a.lt); await sleep(1800)
+  await facts(a, 'stories, stylesheet back')
+}
+
+let port = 9330
+for (const name of CASES.length ? CASES : ['launcher', 'routines', 'stories']) {
+  let a
+  try {
+    a = await boot(++port, PREFIX)
+    if (name === 'geometry') await geometry(a)
+    else if (TOURS[name]) await tour(a, TOURS[name], l => console.log(`[${name}] ${l}`))
+    else console.log(`unknown case ${name}; one of geometry, ${Object.keys(TOURS).join(', ')}`)
+  } catch (e) { console.log(`[${name}] FAILED ${e.message}`) } finally { try { a?.env.down() } catch {} await sleep(1500) }
+}
+fixture.close()
+console.log('screenshots: ' + OUT + '/' + PREFIX + '-*.png')
+process.exit(0)

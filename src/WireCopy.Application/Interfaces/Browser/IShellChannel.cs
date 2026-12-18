@@ -46,6 +46,16 @@ public interface IShellChannel
         remove { }
     }
 
+    /// <summary>
+    /// Raised when a pane reports what it measured on itself (workspace-knw9x.1): how tall its
+    /// grid and its rows are. The app counts rows from the report.
+    /// </summary>
+    event Action<PaneMetricsReport>? PaneMetricsReported
+    {
+        add { }
+        remove { }
+    }
+
     /// <summary>Takes the address of the page waiting to be read aloud. False when none waits.</summary>
     bool TryTakePageToRead(out string url)
     {

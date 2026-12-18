@@ -81,7 +81,7 @@ done
 # missing from BOTH hand-maintained file lists (here and package.json build.files), so a
 # packaged build shipped a launcher and link tree that 404'd — invisible because
 # gate-p7-packaged only checked that the TUI boots (workspace-2dmuu).
-for d in launcher linktree handle; do
+for d in launcher linktree handle theme; do
   cp -R "$HERE/$d" "$STAGE/app/"
 done
 cp "$HERE"/fonts/* "$STAGE/app/fonts/"

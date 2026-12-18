@@ -1823,6 +1823,25 @@ app.whenReady().then(() => {
   // Drawer-handle click (workspace-2dmuu). Sender-guarded like the overlay acks. This
   // is the ONLY renderer→main message the handle can send, and all it does is put a
   // '|' on the TUI's stdin — the shell never decides the drawer's state.
+  // workspace-knw9x.1: a pane measured its grid and rows after painting; pass it to the app,
+  // which counts rows from it. Only from the two panes, and only plain numbers and short words.
+  ipcMain.on('wc:paneMetrics', (e, m) => {
+    const from = [state.launcherView, state.linkView].some(v => v && !v.webContents.isDestroyed() && v.webContents === e.sender)
+    if (!from || !m || typeof m !== 'object' || !state.channelServer) return
+    const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0)
+    state.channelServer.broadcast('paneMetrics', {
+      pane: m.pane === 'linktree' ? 'linktree' : 'launcher',
+      key: String(m.key || '').slice(0, 80),
+      cols: Math.trunc(num(m.cols)),
+      rows: Math.trunc(num(m.rows)),
+      gridPx: num(m.gridPx),
+      markTopPx: num(m.markTopPx),
+      markBottomPx: num(m.markBottomPx),
+      rowMinPx: num(m.rowMinPx),
+      rowMaxPx: num(m.rowMaxPx),
+      sectionPx: num(m.sectionPx)
+    })
+  })
   ipcMain.on('wch:toggle', e => {
     if (!state.handleView || e.sender !== state.handleView.webContents) return
     requestDockToggle()

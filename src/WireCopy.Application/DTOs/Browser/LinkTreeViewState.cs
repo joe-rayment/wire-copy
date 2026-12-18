@@ -15,6 +15,9 @@ namespace WireCopy.Application.DTOs.Browser;
 /// </summary>
 public sealed record LinkTreeViewState
 {
+    /// <summary>Echoed back with what the pane measures on itself for this page (workspace-knw9x.1).</summary>
+    public PaneGeometryEcho? Geometry { get; init; }
+
     /// <summary>"normal" | "routine" (S6).</summary>
     public string Mode { get; init; } = "normal";
 

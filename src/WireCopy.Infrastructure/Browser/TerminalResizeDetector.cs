@@ -29,7 +29,7 @@ public sealed class TerminalResizeDetector : IResizeDetector
         new BoundedChannelOptions(1)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
-            SingleWriter = true
+            SingleWriter = false
         });
 
     private bool _fallbackLogged;
@@ -75,6 +75,9 @@ public sealed class TerminalResizeDetector : IResizeDetector
             }
         }
     }
+
+    /// <inheritdoc />
+    public void Nudge() => _channel.Writer.TryWrite(true);
 
     public void Dispose()
     {

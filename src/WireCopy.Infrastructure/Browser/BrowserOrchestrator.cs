@@ -191,6 +191,16 @@ public partial class BrowserOrchestrator : IBrowserService
         {
             _shellChannel.DocumentsWaiting += OnDocumentsWaiting;
             _shellChannel.PageToReadWaiting += OnPageToReadWaiting;
+
+            // workspace-knw9x.1: a pane has measured itself; when the frame on screen was
+            // drawn from other numbers it is drawn again, as after a resize.
+            _shellChannel.PaneMetricsReported += report =>
+            {
+                if (UI.Renderers.PaneGeometry.Report(report))
+                {
+                    _resizeDetector.Nudge();
+                }
+            };
         }
 
         _dockSpotlight.StatusMessageSink = message => _navigationService.SetStatusMessage(message);

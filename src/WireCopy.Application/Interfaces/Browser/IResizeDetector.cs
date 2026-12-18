@@ -18,4 +18,12 @@ public interface IResizeDetector : IDisposable
     /// Starts polling for resize events.
     /// </summary>
     Task StartAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Asks for the screen to be drawn again as after a resize, although the terminal's size
+    /// has not changed: a pane has reported sizes the last frame did not know (workspace-knw9x.1).
+    /// </summary>
+    void Nudge()
+    {
+    }
 }

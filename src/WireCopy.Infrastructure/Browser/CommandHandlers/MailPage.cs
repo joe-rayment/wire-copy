@@ -34,10 +34,12 @@ internal static class MailPage
         var cells = items.Count > 0
             ? items.Select(i => new TileCell { Tile = TileFor(i, now) }).ToList()
             : EmptyCells(status, every ?? UsualEvery);
-        var rows = LauncherRenderer.PaneListRowsPerPage(
-            note is null ? options : options with { ShowSetupHint = true },
-            items.Count,
-            threeLines: cells.Exists(c => c.Tile is { Detail: not null } or { Alert: not null }));
+        var third = cells.Exists(c => c.Tile is { Detail: not null } or { Alert: not null });
+        var rows = LauncherRenderer.PaneRows(
+            options,
+            new PaneShape("mail", Bar: false, Hint: note is not null, Lines: third ? 3 : 2),
+            cells.Count,
+            columns: 1);
 
         // Every page has the same number of rows, blank ones included: the rows share the page's
         // height, so two mails alone would otherwise be drawn far apart.

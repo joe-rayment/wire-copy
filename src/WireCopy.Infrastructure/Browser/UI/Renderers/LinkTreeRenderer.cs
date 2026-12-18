@@ -43,6 +43,9 @@ internal class LinkTreeRenderer
     /// </summary>
     internal const int WrappedCardLines = 4;
 
+    /// <summary>The story list's page, as the pane echoes it back with what it measured (workspace-knw9x.1).</summary>
+    internal const string GeometryKey = "stories";
+
     private const string Reset = "\x1b[0m";
     private const string Bold = "\x1b[1m";
     private const string Dim = "\x1b[2m";
@@ -246,7 +249,32 @@ internal class LinkTreeRenderer
     /// terminal lines, so one admitted row costs what the pane actually draws.
     /// </summary>
     internal static int ShellPaneCellHeight(int terminalWidth)
-        => Math.Max(1, (int)Math.Round(ShellPaneCardStridePx(terminalWidth * PaneCellPx) / PaneLinePx));
+        => CellHeightFor(ShellPaneCardStridePx(terminalWidth * PaneCellPx));
+
+    /// <summary>
+    /// The story pane's grid and row sizes for this terminal size (workspace-knw9x.1): what the
+    /// pane measured on itself, or, for a frame drawn before it has, the sizes last probed by
+    /// hand. The "more below" mark is paid for on every page; the "more above" one is a line
+    /// of the list's own budget once the list is scrolled (see the admission loops).
+    /// </summary>
+    internal static PaneBudget ShellPane(int terminalWidth, int terminalHeight)
+    {
+        var m = PaneGeometry.For(PaneGeometry.LinkTree, GeometryKey, terminalWidth, terminalHeight);
+        if (m is not null)
+        {
+            return new PaneBudget(m.GridPx - m.MarkBottomPx, m.RowMinPx, m.RowMinPx, m.RowMaxPx);
+        }
+
+        var w = terminalWidth * PaneCellPx;
+        return new PaneBudget(
+            ((terminalHeight + 0.5) * PaneLinePx) - ShellPaneChromePx(w),
+            ShellPaneCardStridePx(w),
+            ShellPaneMinRowPx,
+            ShellPaneMaxRowPx);
+    }
+
+    /// <summary>A row's height in the lines the list counts in: the terminal draws the card that many lines tall.</summary>
+    internal static int CellHeightFor(double stridePx) => Math.Max(1, (int)Math.Round(stridePx / PaneLinePx));
 
     /// <summary>
     /// How many story ROWS the pane can actually draw: its grid height divided by the
@@ -263,9 +291,8 @@ internal class LinkTreeRenderer
     /// </remarks>
     internal static int ShellPaneRows(int terminalWidth, int terminalHeight)
     {
-        var w = terminalWidth * PaneCellPx;
-        var gridPx = ((terminalHeight + 0.5) * PaneLinePx) - ShellPaneChromePx(w);
-        return RowsForGridPx(gridPx, ShellPaneCardStridePx(w));
+        var pane = ShellPane(terminalWidth, terminalHeight);
+        return PanePxModel.RowsForGridPx(pane.GridPx, pane.StridePx, pane.MinPx, pane.MaxPx);
     }
 
     /// <summary>
@@ -290,11 +317,13 @@ internal class LinkTreeRenderer
     /// keeps card rows exact and leaves headers the slack they actually need.
     /// </remarks>
     internal static int ShellPaneGridLines(int terminalWidth, int terminalHeight)
+        => GridLinesFor(ShellPane(terminalWidth, terminalHeight));
+
+    internal static int GridLinesFor(PaneBudget pane)
     {
-        var w = terminalWidth * PaneCellPx;
-        var gridPx = ((terminalHeight + 0.5) * PaneLinePx) - ShellPaneChromePx(w);
-        var cellHeight = ShellPaneCellHeight(terminalWidth);
-        var rows = RowsForGridPx(gridPx, ShellPaneCardStridePx(w));
+        var gridPx = pane.GridPx;
+        var cellHeight = CellHeightFor(pane.StridePx);
+        var rows = PanePxModel.RowsForGridPx(gridPx, pane.StridePx, pane.MinPx, pane.MaxPx);
 
         // The budget has to do two things at once: never let a card row past
         // ShellPaneRows, and never let a SECTION HEADER cost one. Headers are priced in
@@ -316,7 +345,8 @@ internal class LinkTreeRenderer
         // above would admit a row the headers have already used the room for, and the
         // grid would scroll (workspace-6rx3v: six 109px rows plus two headers in 667px).
         // The grid itself, in lines, is therefore the most the budget can be.
-        return Math.Max(cellHeight, Math.Min(budget, (int)(gridPx / PaneLinePx)));
+        // The grid in lines, at what one of a row's lines takes in the pane.
+        return Math.Max(cellHeight, Math.Min(budget, (int)(gridPx / (pane.StridePx / cellHeight))));
     }
 
     /// <summary>
@@ -349,9 +379,10 @@ internal class LinkTreeRenderer
         // (much taller) chrome. Terminal mode draws the same four-line story the pane
         // does (workspace-6rx3v); before that a tile was a quarter of the screen tall.
         var terminalCellHeight = availableHeight < 15 ? compactCellHeight : WrappedCardLines;
-        var cellHeight = shellPane ? ShellPaneCellHeight(terminalWidth) : terminalCellHeight;
-        var paneBudgetLines = shellPane
-            ? ShellPaneGridLines(terminalWidth, terminalHeight)
+        PaneBudget? pane = shellPane ? ShellPane(terminalWidth, terminalHeight) : null;
+        var cellHeight = pane is { } sized ? CellHeightFor(sized.StridePx) : terminalCellHeight;
+        var paneBudgetLines = pane is { } budgeted
+            ? GridLinesFor(budgeted)
             : int.MaxValue;
 
         // In shell mode PaneBudgetLines is the single binding budget, so VisibleRows
@@ -1225,6 +1256,7 @@ internal class LinkTreeRenderer
         var progress = options.CacheProgress;
         return new LinkTreeViewState
         {
+            Geometry = new PaneGeometryEcho { Key = GeometryKey, Cols = options.TerminalWidth, Rows = options.TerminalHeight },
             Mode = options.UiMode,
             ModeVariant = options.UiModeVariant,
             Title = page.Metadata.Title,

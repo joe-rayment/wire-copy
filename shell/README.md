@@ -77,26 +77,41 @@ Two further rules the handle does not share with its siblings:
   a transition (the opaque stage covers the real one). Both load `handle/handle.css`, and both
   clip the bar's bloom to the same 8px window, or the hand-off pops when the overlay drops.
 
-The display-only rule still binds `launcher/` and `linktree/` — they render, they never talk back.
+The display-only rule still binds `launcher/` and `linktree/`: they render, and the only thing
+they say back is what they measured on themselves (below).
 
-**The px-mirror contract — the one thing to get right when restyling.** Each pane's responsive
-`clamp()`s exist twice: once in CSS, once as px arithmetic in C# that converts terminal cells to
-design px (`PaneCellPx` 11.2 / `PaneLinePx` 21.0 in `LinkTreeRenderer`). Change one without the
-other and the pane silently disagrees with the TUI:
+**Who knows how tall things are (`theme/pane-metrics.js`, `PaneGeometry`).** The app decides how
+many rows a page holds; the stylesheet decides how tall a row is. The app no longer keeps a copy
+of the stylesheet's sizes. After every paint a pane measures itself and reports:
 
-- **Columns** — `LauncherRenderer.ShellPaneColumns` / `LinkTreeRenderer.ShellPaneColumns` mirror
-  the grid's `auto-fill` track. The pushed count *is* the rendered track count, and it is the
-  same count arrow keys move through, so a mismatch sends the selection to a card the user isn't
-  looking at. The link tree's track is `clamp(420px,40vw,700px)`: one wide column in the docked
-  split, two on a laptop window, three only past ~2250px.
-- **Rows** — `ShellPaneCardStridePx` / `ShellPaneChromePx` / `ShellPaneCellHeight` /
-  `ShellPaneGridLines` feed `LinkTreeLayout.PaneBudgetLines`, the ceiling both admission loops
-  honour. The pane spends 240–320px on its CRT masthead, rules and footer where the terminal
-  spends five lines, and its cards are a fixed 165–242px, so a window budgeted in terminal lines
-  alone admits a row the pane then slices in half at its clipping edge.
+| field | what it is |
+|---|---|
+| `gridPx` | the grid's height when no "more" mark is showing |
+| `markTopPx`, `markBottomPx` | what each "more" mark takes from the grid when it shows |
+| `rowMinPx`, `rowMaxPx` | the bounds a row is drawn between |
+| `sectionPx` | what a section header takes (story list) |
+| `key`, `cols`, `rows` | echoed from `state.geometry`: which screen and which terminal size the numbers are for |
 
-`gate-linktree-html.mjs` pins all of it against the running app — including that no card is
-clipped (A11, D*d) and that the C# px estimate still tracks the real pane (A12).
+It travels `wclau/wclt.reportMetrics` → `ipcMain 'wc:paneMetrics'` → the channel event
+`paneMetrics` → `IShellChannel.PaneMetricsReported` → `PaneGeometry.Report`. The renderers ask
+`PaneGeometry.For(pane, key, cols, rows)` and count rows from the answer
+(`LauncherRenderer.PaneRows`, `LinkTreeRenderer.ShellPane`). A frame drawn before the pane has
+reported for that screen and size uses an estimate (`LauncherRenderer.EstimatePane`, the
+constants in `LinkTreeRenderer`); when the report then disagrees, the frame is drawn again
+through the resize path (`IResizeDetector.Nudge`). So:
+
+- **Restyling needs no change in C#.** Change a size in the stylesheet and the row counts follow.
+  `node shell/gates/probe-screens.mjs geometry` shows it on the running app: it makes rows taller
+  in the stylesheet only and prints the counts before and after.
+- **The estimates only matter for one frame.** If they drift far from the stylesheet the first
+  frame on a screen is redrawn a moment later with a different row count; re-fit them from the
+  probe's `metrics` lines when that becomes visible.
+- **Columns are still the app's.** Tile grids are always two columns
+  (`ResponsiveGrid.FixedColumns`); the pushed count *is* the rendered track count and the count
+  arrow keys move through.
+- **The story list still counts in lines.** Its admission loops price a row at
+  `round(rowMinPx / 21.9)` lines and a header at two or three, inside a budget made from the
+  measured grid (`LinkTreeRenderer.GridLinesFor`). The terminal draws the same window underneath.
 
 ## Key cue (`launcher/cue.css`, `launcher/cue.js`)
 
