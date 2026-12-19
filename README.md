@@ -186,6 +186,8 @@ Checked by `shell/gates/probe-speak.mjs` (`--read`, `--none`, `--mac`, `--docume
 For reading along in your own browser: Wire Copy's voice reads the page while you look at it where you already are, the way a deck is read out while you turn the slides.
 
 - **Drag the address onto the window.** In Safari, Chrome or Firefox, drag the little icon at the left of the address bar (or any link) onto Wire Copy. While it is over the window the app says *Drop to read aloud*.
+- **Or drag it onto the icon.** The Wire Copy icon in the Dock takes the address too, so the window does not have to be in view: the icon of the running app, the `./run` droplet (which also starts the app when it is not running), and the packaged app's icon. On Linux the `Wire Copy.desktop` launcher takes it.
+- **Or name it:** `./run https://example.com/story` starts the app, or hands the address to the app already running.
 - **Or drop a saved address.** Dragging an address to the desktop or a Finder window makes a `.webloc` file. Drop it on the window, on the Dock icon of the packaged app, or on the `./run` droplet, or run `./run page.webloc`.
 - The page opens in the reader and the voice starts with its headline. An address that points at a section (`…/page#install`) starts there. The keys are those of [Read aloud](#read-aloud-shiftf): `Space` or `Shift+F` stops, `j` / `k` skip, `<` / `>` change the rate.
 - The live page stays hidden: you follow along in your own browser. When the page stops at a sign-in, a robot check or a cookie wall, the reader says so and the `|` key pulses; deal with it in the live page and the reading starts by itself as soon as the page gets through.
@@ -195,9 +197,10 @@ For reading along in your own browser: Wire Copy's voice reads the page while yo
 **Limits**
 
 - Wire Copy reads its own copy of the page. Being signed in to the site in your browser does not sign Wire Copy in: sign in once in the live page (`|`), as for any site.
-- Wire Copy does not take the keyboard when something is dropped on it, so you stay where you were. To use the keys, click its window first.
-- Dragging a browser *tab* does nothing: browsers only let a tab move between their own windows. Drag the address instead.
-- The Dock icon takes `.webloc` files, not an address dragged straight onto it; and none of this has been tried on a Mac yet (there is none where this is built).
+- Wire Copy does not take the keyboard when something is dropped on its window, so you stay where you were. To use the keys, click its window first.
+- What the icon and the window take is an *address*. Whether dragging a browser *tab* carries one is the browser's choice: Chrome and Firefox do not hand a dragged tab to anything outside themselves (the tab tears off into a window of its own), so with them drag the little icon at the left of the address bar. A browser that does put the tab's address on the drag is taken like any other address.
+- For the Dock to offer an address to an icon, the app has to tell macOS that it opens web addresses (`http`, `https`), as a browser does. `./run` adds that to the two bundles it works with — Electron's own, whose icon wears the Wire Copy picture while the app runs, and the droplet — and the packaged app declares it. A side effect: macOS lists them among the apps that could be the default web browser. Nothing makes any of them the default.
+- None of the Dock's side has been tried on a Mac (there is none where this is built): what is run here is everything after the address is handed over, the Linux launcher, and the step that adds the declaration, on copies of the Mac's files.
 
 Checked by `shell/gates/probe-layout-body.mjs`, which runs the finder in Chromium on fixture pages shaped like a news article, a documentation page, a wiki article, a forum thread, a product page and an article behind a cookie wall, and compares what it finds with `shell/gates/fixtures/layout-body/expect.json`; and by `shell/gates/probe-read-page.mjs` (`--drop`, `--fragment`, `--webloc`, `--gate`), which drags a link from another app onto the real app with real pointer events and compares, passage by passage, what a stand-in speech program was asked to say with that body.
 

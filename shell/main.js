@@ -274,11 +274,27 @@ function showDropHint (on, kind) {
   }
 }
 // ── Pages read aloud ────────────────────────────────────────────────────────────────
-// A web address dropped on the window, or a .webloc dropped on the window or the icon:
+// A web address dropped on the window or on the icon, or a .webloc dropped on either:
 // the reader loads the page and reads it aloud from where its text starts. The live
 // pane stays as it was: the person follows along in their own browser. Only the newest
 // address waits for the TUI; the address is never logged.
+//
+// EVERY way an address can arrive ends in readPageAloud(): dropped on the window
+// (drop.js), dropped on the Dock icon of the running or the starting app (macOS open-url;
+// the bundle claims http and https, see scripts/claim-web-addresses.js), named on the
+// command line (`./run <address>`, which is what the droplet and a desktop launcher run
+// when an address is dropped on them), or sent by a second launch (workspace-johgm).
 const pagesToRead = { waiting: null, handedAt: 0, handed: '' }
+// Web addresses named on a command line: every argument that is an http(s) address.
+function pagesInArgv (argv) {
+  const found = []
+  for (const arg of (argv || []).slice(1)) {
+    if (typeof arg !== 'string' || !/^https?:\/\//i.test(arg)) continue
+    const href = webAddress(arg)
+    if (href) found.push(href)
+  }
+  return found
+}
 function webAddress (url) {
   try {
     const u = new URL(String(url || ''))
@@ -338,8 +354,8 @@ ipcMain.on('drag:inside', (_e, on) => tellDragInside(on))
 
 // One instance only: the TUI owns a shared browser profile + wirecopy.db.
 // app.exit (not quit): quit() is async and pre-ready it can leave the process lingering.
-// A second launch that names files hands them to the running app and leaves.
-if (!app.requestSingleInstanceLock({ documents: documentsInArgv(process.argv, process.cwd()) })) {
+// A second launch that names files or web addresses hands them to the running app and leaves.
+if (!app.requestSingleInstanceLock({ documents: documentsInArgv(process.argv, process.cwd()), pages: pagesInArgv(process.argv) })) {
   app.exit(0)
 } else {
   app.on('second-instance', (_e, _argv, _cwd, extra) => {
@@ -348,6 +364,14 @@ if (!app.requestSingleInstanceLock({ documents: documentsInArgv(process.argv, pr
       state.win.focus()
     }
     if (extra && Array.isArray(extra.documents)) openDocuments(extra.documents)
+    if (extra && Array.isArray(extra.pages)) for (const url of extra.pages) readPageAloud(url)
+  })
+  // macOS: a web address dropped on the Dock icon (a browser's address, a link, a tab the
+  // browser hands over as its address). Registered before 'ready' for the same reason as
+  // open-file: the address that starts the app arrives during start-up.
+  app.on('open-url', (e, url) => {
+    e.preventDefault()
+    readPageAloud(url)
   })
   // macOS: a file dropped on the Dock or Finder icon, or opened with the app. Registered
   // before 'ready' because the launching file arrives during start-up.
@@ -360,6 +384,8 @@ if (!app.requestSingleInstanceLock({ documents: documentsInArgv(process.argv, pr
   })
   // Files named at launch wait here until the TUI says hello (the window does not exist yet).
   documents.waiting.push(...documentsInArgv(process.argv, process.cwd()))
+  // So does a web address named at launch; one voice, so the last one named is read.
+  pagesToRead.waiting = pagesInArgv(process.argv).pop() || null
 }
 
 const state = {

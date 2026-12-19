@@ -1,5 +1,6 @@
 #!/bin/bash
-# Makes the Wire Copy droplet: an icon that takes dropped documents (workspace-80vp3).
+# Makes the Wire Copy droplet: an icon that takes dropped documents (workspace-80vp3) and
+# dropped web addresses (workspace-johgm).
 #
 #   scripts/make-droplet.sh [output directory]      default: shell/deps/<platform>-<arch>
 #
@@ -11,11 +12,16 @@
 # The file is read where it lies and held in memory only; nothing about it is written
 # here: no copy, no log line, no list of recent files.
 #
+# A web address dropped on it — a browser's address, a link, a tab the browser hands over
+# as its address — runs `./run <address>` the same way, and the page is read aloud.
+#
 #   macOS  "Wire Copy.app"      an AppleScript droplet — keep it in the Dock
-#   Linux  "Wire Copy.desktop"  a launcher that takes files — put it on the desktop or dock
+#   Linux  "Wire Copy.desktop"  a launcher that takes files and addresses — put it on the desktop or dock
 #
 # GUI launchers start with a bare PATH (no Homebrew, no nvm), and ./run needs node: the
 # PATH of the shell that ran this script is baked into the droplet.
+#
+# Prints the droplet's path as its LAST line; anything it has to say first goes before it.
 set -e
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 case "$(uname -s)" in Darwin) plat=darwin ;; *) plat=linux ;; esac
@@ -31,7 +37,8 @@ if [ "$plat" = darwin ]; then
     as_string() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
     script="$(mktemp -t wirecopy-droplet).applescript"
     cat > "$script" <<APPLESCRIPT
--- Wire Copy droplet (made by scripts/make-droplet.sh). Runs ./run with the dropped files.
+-- Wire Copy droplet (made by scripts/make-droplet.sh). Runs ./run with the dropped files
+-- or the dropped web address.
 property launchLine : "PATH=" & quoted form of "$(as_string "$PATH")" & " /bin/bash " & quoted form of "$(as_string "$ROOT/run")"
 
 on run
@@ -45,6 +52,11 @@ on open theFiles
 	end repeat
 	do shell script launchLine & fileArgs & " >/dev/null 2>&1 &"
 end open
+
+-- A web address dropped on the icon. (make-droplet.sh adds the claim of http and https to Info.plist.)
+on open location theAddress
+	do shell script launchLine & " " & quoted form of (theAddress as text) & " >/dev/null 2>&1 &"
+end open location
 APPLESCRIPT
     rm -rf "$app"
     osacompile -o "$app" "$script"
@@ -56,6 +68,14 @@ APPLESCRIPT
         done
         touch "$app"
     fi
+    # macOS offers a dragged web address only to an icon whose app claims http and https,
+    # and osacompile's Info.plist claims files alone. The claim is added, the bundle signed
+    # again (the icon and the Info.plist changed after osacompile signed it) and macOS told.
+    if ! claim="$(node "$ROOT/scripts/claim-web-addresses.js" "$app" 2>&1)"; then
+        echo "wirecopy: the droplet takes files but not a web address dragged onto it: $claim"
+    elif [ "$claim" != "claimed" ]; then
+        echo "${claim%claimed}" | sed '/^$/d'
+    fi
     echo "$app"
 else
     desktop="$OUT/Wire Copy.desktop"
@@ -65,12 +85,13 @@ else
         echo "[Desktop Entry]"
         echo "Type=Application"
         echo "Name=Wire Copy"
-        echo "Comment=Drop a PDF, Word or PowerPoint file here to read it privately (memory only, nothing saved)"
-        echo "Exec=env $(exec_quote "PATH=$PATH") $(exec_quote "$ROOT/run") %F"
+        echo "Comment=Drop a PDF, Word or PowerPoint file here to read it privately (memory only, nothing saved), or a web address to have its page read aloud"
+        # %U, not %F: a launcher that takes files only is never handed a web address.
+        echo "Exec=env $(exec_quote "PATH=$PATH") $(exec_quote "$ROOT/run") %U"
         echo "Icon=$ROOT/shell/build/icon.png"
         echo "Terminal=false"
         echo "Categories=Office;Viewer;"
-        echo "MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.presentationml.presentation;"
+        echo "MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.presentationml.presentation;x-scheme-handler/http;x-scheme-handler/https;"
     } > "$desktop"
     chmod +x "$desktop"
     echo "$desktop"

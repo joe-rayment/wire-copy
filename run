@@ -54,16 +54,29 @@ fi
 # Documents (workspace-80vp3): `./run report.pdf notes.docx` opens the app — or hands the
 # files to the app already running — and reads them in memory only. Every argument must be
 # a file that exists; the paths are passed on as arguments and never echoed or logged here.
+#
+# Web addresses (workspace-johgm): `./run https://…` opens the app — or hands the address
+# to the app already running — and the page is read aloud. This is what the icon runs when
+# an address is dropped on it (the macOS droplet, the Linux launcher), so a launcher that
+# hands a file over as a file:// address is understood too.
 documents=()
+pages=()
 for arg in "$@"; do
     case "$arg" in
+        http://*|https://*) pages+=("$arg"); continue ;;
+        file://*)
+            # file://host/path or file:///path, with %XX for the bytes a path may not hold bare.
+            file="${arg#file://}"
+            file="/${file#*/}"
+            file="$(printf '%b' "${file//\%/\\x}")" ;;
         /*) file="$arg" ;;
         *) file="$CALLER_DIR/$arg" ;;
     esac
     if [ ! -f "$file" ]; then
-        echo "wirecopy: '$arg' is not a file. Usage:" >&2
+        echo "wirecopy: '$arg' is not a file or a web address. Usage:" >&2
         echo "  ./run                            launch the desktop app" >&2
         echo "  ./run <file>...                  read PDF, Word or PowerPoint files privately (memory only, nothing saved)" >&2
+        echo "  ./run <web address>              read that page aloud (https://… or http://…)" >&2
         echo "  ./run run-recipe <name>          unattended recipe run (no shell)" >&2
         echo "  ./run resolve-section <args>     unattended section resolve (no shell)" >&2
         exit 1
@@ -137,16 +150,34 @@ if [ ! -x "$DEPS_DIR/node_modules/.bin/electron" ] || [ ! -f "$DEPS_DIR/node_mod
         && npx electron-rebuild -f -w node-pty \
         && touch node_modules/.wc-pty-rebuilt) || exit 1
 fi
+# The app's own Dock icon (macOS, workspace-johgm). `./run` launches Electron's own bundle;
+# its icon wears the Wire Copy picture while the app runs but the bundle declares nothing,
+# so the Dock refuses a web address dragged onto it. The bundle is told once that it opens
+# web addresses (scripts/claim-web-addresses.js says how and what follows from it); an
+# address dropped on the icon then reaches the running app and its page is read aloud.
+if [ "$(uname)" = "Darwin" ]; then
+    electron_app="$DEPS_DIR/node_modules/electron/dist/Electron.app"
+    if ! grep -q '<string>https</string>' "$electron_app/Contents/Info.plist" 2>/dev/null; then
+        claim="$(node scripts/claim-web-addresses.js "$electron_app" 2>&1)" \
+            || echo "wirecopy: the app's Dock icon will not take a web address dragged onto it (the window and the droplet do): $claim" >&2
+    fi
+fi
+
 # The droplet (workspace-80vp3): the icon this way of running the app takes dropped
-# documents on — Electron's own Dock icon refuses them. Made once, and again when its
-# recipe changes; scripts/make-droplet.sh says why it exists and what it holds.
+# documents on — Electron's own Dock icon refuses them — and web addresses too, also when
+# the app is not running. Made once, and again when its recipe changes;
+# scripts/make-droplet.sh says why it exists and what it holds.
 droplet="$DEPS_DIR/Wire Copy.desktop"
 [ "$(uname)" = "Darwin" ] && droplet="$DEPS_DIR/Wire Copy.app"
-if [ ! -e "$droplet" ] || [ scripts/make-droplet.sh -nt "$droplet" ]; then
+if [ ! -e "$droplet" ] || [ scripts/make-droplet.sh -nt "$droplet" ] || [ scripts/claim-web-addresses.js -nt "$droplet" ]; then
     if made="$(bash scripts/make-droplet.sh "$DEPS_DIR" 2>&1)"; then
-        echo "wirecopy: to read a PDF, Word or PowerPoint file privately, drop it on \"$made\" (keep that icon in the Dock) or on the app's window" >&2
+        # The last line is the droplet; any line before it is something the script had to say.
+        nl=$'\n'
+        made_path="${made##*$nl}"
+        [ "$made_path" != "$made" ] && echo "${made%$nl*}" >&2
+        echo "wirecopy: to read a PDF, Word or PowerPoint file privately, or to have a web page read aloud, drop the file or the address on \"$made_path\" (keep that icon in the Dock) or on the app's window" >&2
     else
-        echo "wirecopy: could not make the document droplet — dropping on the window and ./run <file> still work: $made" >&2
+        echo "wirecopy: could not make the droplet — dropping on the window, ./run <file> and ./run <web address> still work: $made" >&2
     fi
 fi
 
@@ -184,5 +215,5 @@ if [ "${WIRECOPY_SHELL_DEBUG:-}" != "1" ]; then
     shell_noise+=( -e "^\[shell\] " )
 fi
 boot_mark exec-electron
-exec "${launch[@]}" "$DEPS_DIR/node_modules/.bin/electron" shell "${shell_flags[@]}" "${documents[@]}" \
+exec "${launch[@]}" "$DEPS_DIR/node_modules/.bin/electron" shell "${shell_flags[@]}" "${documents[@]}" "${pages[@]}" \
     2> >(tee -a "$shell_stderr_log" | grep --line-buffered -v "${shell_noise[@]}" >&2)

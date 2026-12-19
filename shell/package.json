@@ -77,7 +77,17 @@
       ],
       "identity": null,
       "icon": "build/icon.icns",
-      "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
+      "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+      "protocols": [
+        {
+          "name": "Web address",
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "role": "Viewer"
+        }
+      ]
     },
     "fileAssociations": [
       {

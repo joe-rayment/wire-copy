@@ -207,7 +207,12 @@ runtime deps, and runs electron-builder. The package:
 - declares PDF, Word, PowerPoint and `.webloc` files, so the Dock icon / file manager hands
   them over; a `.webloc` is read by `link-file.js` (XML and binary property lists) and its
   page is read aloud (`readPage` on the control channel, as a web address dropped on the
-  window is; drop.js tells a link dragged in from outside from one dragged inside the app).
+  window is; drop.js tells a link dragged in from outside from one dragged inside the app);
+- declares on macOS that it opens web addresses (`build.mac.protocols`: `http`, `https`),
+  which is what makes the Dock offer its icon an address dragged out of a browser; the
+  address arrives as `open-url` and its page is read aloud. An address named on the
+  command line, or sent by a second launch, is read the same way. (`./run` adds the same
+  declaration to the two bundles it works with: `scripts/claim-web-addresses.js`.)
 
 macOS artifacts (zip, arm64/x64, unsigned per the v1 install plan) build with the same
 script **on a mac host** — cross-building from linux can't produce the native node-pty
